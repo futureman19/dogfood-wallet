@@ -72,7 +72,7 @@ export function markInboxTip(root: string, outpoint: string): string[] {
 }
 
 /** Drop marked outpoints from a UTXO list before coin selection. */
-export function excludeInboxTips<T extends { tx_hash: string; tx_pos: number }>(utxos: T[], tips: Set<string>): T[] {
+export function excludeInboxTips<T extends { tx_hash: string; tx_pos: number }>(utxos: T[], tips: ReadonlySet<string>): T[] {
   if (tips.size === 0) return utxos;
   return utxos.filter((u) => !tips.has(`${u.tx_hash}.${u.tx_pos}`));
 }

@@ -8,6 +8,7 @@ import {loadVault,vaultPaths} from './vault';
 import {evaluateBridgeSwap,usageFromLog} from './policy';
 import {gateAgentSend,loadPolicyEnvelope} from './brc181';
 import {defaultFetchUtxos,defaultFetchTxHex,selectUtxos} from './send';
+import {excludeInboxTips,loadInboxTips} from './inbox-tips';
 import {deriveEvmAddress,BASE_RPC} from './evm';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH=/^[0-9a-f]{64}$/;
@@ -83,7 +84,7 @@ export async function fundBridge(opts:{root:string;providers:BridgeProvider[];fr
   initialize(opts.root);const vault=loadVault(opts.root),pocket=deriveEvmAddress(vault.key);
   const usage=usageFromLog(rows(opts.root).map(r=>JSON.stringify(r.asset==='bridge-bsv'?{...r,amount:r.amount+(r.fee??0)}:r)),new Date(),'bridge-bsv');
   let amount=opts.fromAmountSats;
-  if(amount===undefined){decision(evaluateBridgeSwap(vault.policy.bridge,vault.policy.killfileOn,1,usage));const balance=await usdcBalance(fetchFn,pocket);const utxos=await defaultFetchUtxos(vault.address,fetchFn);const plan=planRebalance({usdcBalance:balance,bsvBalanceSats:utxos.reduce((a,u)=>a+u.value,0),thresholds:loadBridgeConfig(vaultPaths(opts.root).bridge).thresholds});if(!plan)return {state:'not-needed' as const,intentId:''};amount=plan.fromAmountSats;}
+  if(amount===undefined){decision(evaluateBridgeSwap(vault.policy.bridge,vault.policy.killfileOn,1,usage));const balance=await usdcBalance(fetchFn,pocket);const utxos=excludeInboxTips(await defaultFetchUtxos(vault.address,fetchFn),loadInboxTips(opts.root));const plan=planRebalance({usdcBalance:balance,bsvBalanceSats:utxos.reduce((a,u)=>a+u.value,0),thresholds:loadBridgeConfig(vaultPaths(opts.root).bridge).thresholds});if(!plan)return {state:'not-needed' as const,intentId:''};amount=plan.fromAmountSats;}
   decision(evaluateBridgeSwap(vault.policy.bridge,vault.policy.killfileOn,amount,usage));
   const quote=await bestQuote(opts.providers,{fromAmountSats:amount});const provider=opts.providers.find(p=>p.name===quote.provider)!;
   const baseBoundary=await captureBoundary(fetchFn);
@@ -95,7 +96,7 @@ export async function fundBridge(opts:{root:string;providers:BridgeProvider[];fr
    let order:BridgeOrder;
    try{order=bindCreate(validateOrder(await provider.create({quote,payoutAddress:pocket})),quote,pocket);}catch(e){const id=(e as any)?.candidateOrderId;if(typeof id==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(id))save(dir,'candidate.json',{orderId:id});throw e;}
    save(dir,'order.json',order);checkHistory(opts.root,guard.id);
-   const utxos=await defaultFetchUtxos(vault.address,fetchFn);const seen=new Set<string>();for(const u of utxos){const op=u.tx_hash+':'+u.tx_pos;if(!HASH.test(u.tx_hash)||!Number.isSafeInteger(u.tx_pos)||u.tx_pos<0||!Number.isSafeInteger(u.value)||u.value<=0||seen.has(op))fail();seen.add(op);}
+   const utxos=excludeInboxTips(await defaultFetchUtxos(vault.address,fetchFn),loadInboxTips(opts.root));const seen=new Set<string>();for(const u of utxos){const op=u.tx_hash+':'+u.tx_pos;if(!HASH.test(u.tx_hash)||!Number.isSafeInteger(u.tx_pos)||u.tx_pos<0||!Number.isSafeInteger(u.value)||u.value<=0||seen.has(op))fail();seen.add(op);}
    const {chosen,fee,total}=selectUtxos(utxos,amount);if(!Number.isSafeInteger(total)||!chosen.length||total<amount+fee)fail();
    const change=total-amount-fee,actualFee=fee+(change>1?0:change);
    decision(evaluateBridgeSwap(vault.policy.bridge,vault.policy.killfileOn,amount+actualFee,usage));

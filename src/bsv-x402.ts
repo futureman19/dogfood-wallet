@@ -2,6 +2,7 @@ import type { PaymentIntent } from "./payment-guard";
 import { P2PKH, Transaction, type PrivateKey } from "@bsv/sdk";
 import { evaluateSend, type Policy, type Usage } from "./policy";
 import { defaultFetchTxHex, defaultFetchUtxos, selectUtxos } from "./send";
+import { excludeInboxTips } from "./inbox-tips";
 import { gateAgentSend, type PolicyEnvelope } from "./brc181";
 
 export class BsvX402Error extends Error {
@@ -70,6 +71,10 @@ export async function settleBsvX402(opts: {
    *  showing as spendable; masking them here avoids building on dead coins.
    *  Best-effort: the merchant's replay ledger remains the hard guard. */
   ownSpendTxids?: string[];
+  /** S9: received inbox-tip outpoints (`txid.vout`) to exclude from coin
+   *  selection so a payment never re-spends (transfers) an inbox tip. The
+   *  caller loads the vault's inbox-tips store and injects it here. */
+  inboxTips?: ReadonlySet<string>;
 }): Promise<BsvSettleResult> {
   const fetchFn = opts.fetchFn ?? fetch;
   const first = await fetchFn(opts.url);
@@ -113,7 +118,8 @@ export async function settleBsvX402(opts: {
     }
   }
   const liveUtxos = spentByUs.size ? utxos.filter((u) => !spentByUs.has(`${u.tx_hash}:${u.tx_pos}`)) : utxos;
-  const { chosen, fee, total } = selectUtxos(liveUtxos, req.satoshis);
+  const selectableUtxos = opts.inboxTips && opts.inboxTips.size ? excludeInboxTips(liveUtxos, opts.inboxTips) : liveUtxos;
+  const { chosen, fee, total } = selectUtxos(selectableUtxos, req.satoshis);
   if (!Number.isSafeInteger(total) || !chosen.length || total < req.satoshis + fee) {
     throw new BsvX402Error("INSUFFICIENT", "REJECTED: insufficient BSV for payment and fee.");
   }

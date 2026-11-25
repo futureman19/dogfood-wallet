@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Certificate, KeyDeriver, LockingScript, MasterCertificate, P2PKH, PrivateKey, ProtoWallet, Transaction, UnlockingScript } from "@bsv/sdk";
 import { evaluateAllowanceFund, evaluateSweep, estimateFee, MAX_SPLIT_OUTPUTS } from "./policy";
 import { defaultBroadcast, defaultFetchTxHex, defaultFetchUtxos, selectUtxos, type Utxo } from "./send";
+import { excludeInboxTips, loadInboxTips } from "./inbox-tips";
 import { loadUsage, loadVault, vaultPaths } from "./vault";
 
 export const AGENT_ALLOWANCE_PROTOCOL_ID = [2, "agent allowance"] as const;
@@ -464,7 +465,12 @@ async function fundAllowanceGuarded(opts: FundOptions, guard: PaymentGuard): Pro
   const allowanceId = generateAllowanceId();
   const keys = deriveAllowanceKeys(vault.key, agentIdentity, allowanceId);
 
-  const utxos = await (opts.fetchUtxos ?? defaultFetchUtxos)(vault.address);
+  let utxos: Utxo[];
+  try {
+    utxos = excludeInboxTips(await (opts.fetchUtxos ?? defaultFetchUtxos)(vault.address), loadInboxTips(opts.root));
+  } catch (error) {
+    return { ok: false, code: "INBOX_TIPS", message: error instanceof Error ? error.message : String(error) };
+  }
   const seen = new Set<string>();
   let available = 0;
   for (const u of utxos) {

@@ -2,7 +2,8 @@ import { P2PKH, Spend, Transaction } from "@bsv/sdk";
 import { settleX402, type CompletedTransaction, type SettleX402Result } from "./delegator";
 import { loadPolicyEnvelope } from "./brc181";
 import { inspectPaymentHold, withPaymentGuard } from "./payment-guard";
-import { defaultFetchTxHex } from "./send";
+import { defaultFetchTxHex, defaultFetchUtxos } from "./send";
+import { excludeInboxTips, loadInboxTips } from "./inbox-tips";
 import { loadUsage, loadVault, vaultPaths } from "./vault";
 import { p2pkhAddressFromLock, type X402Challenge } from "./x402";
 
@@ -20,7 +21,10 @@ export async function delegateX402(root: string, opts: {
         challenge: ch, method: opts.method, path: opts.path, broadcast: opts.broadcast,
         policy: vault.policy, usage: loadUsage(root, new Date(), "bsv"), envelope: loaded.envelope,
         brc181SpentTotal: loadUsage(root, new Date(), "brc181-bsv").spentLifetime,
-        fund: opts.vaultFund ? { key: vault.key, address: vault.address } : undefined,
+        fund: opts.vaultFund ? { key: vault.key, address: vault.address,
+          // S9: exclude received inbox tips from vault funding coin selection.
+          fetchUtxos: async (address: string) => excludeInboxTips(await defaultFetchUtxos(address), loadInboxTips(root)),
+        } : undefined,
         guarded: true,
         beforeSign: () => guard.reserve({ asset: "bsv", amount: ch.amount_sats,
           to: p2pkhAddressFromLock(ch.payee_locking_script_hex)!, fee: 0 }),

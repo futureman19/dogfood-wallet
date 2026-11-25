@@ -5,6 +5,7 @@ import { evaluateSend, evaluateSweep, evaluateSplit, planSplit, DEFAULT_SPLIT_PI
 import { loadUsage, loadVault, vaultPaths } from "./vault";
 import { gateAgentSend, loadPolicyEnvelope } from "./brc181";
 import { commitPermit, findPermit, releasePermit, spendPermit } from "./permits";
+import { excludeInboxTips, loadInboxTips } from "./inbox-tips";
 
 export type Utxo = { tx_hash: string; tx_pos: number; value: number };
 
@@ -146,7 +147,12 @@ export async function sendPayment(opts: {
       });
       if (!pre.ok) return pre;
 
-      const utxos = await (opts.fetchUtxos ?? defaultFetchUtxos)(vault.address);
+      let utxos: Utxo[];
+      try {
+        utxos = excludeInboxTips(await (opts.fetchUtxos ?? defaultFetchUtxos)(vault.address), loadInboxTips(opts.root));
+      } catch (error) {
+        return { ok: false, code: "INBOX_TIPS", message: error instanceof Error ? error.message : String(error) };
+      }
       const outpoints = new Set<string>();
       let available = 0;
       for (const u of utxos) {
@@ -245,7 +251,12 @@ export async function sendRaw(opts: {
   if (!isValidAddress(opts.to)) {
     return { ok: false, code: "BAD_ADDRESS", message: `REJECTED: Destination is not a mainnet P2PKH address (${opts.to}).` };
   }
-  const utxos = await (opts.fetchUtxos ?? defaultFetchUtxos)(vault.address);
+  let utxos: Utxo[];
+  try {
+    utxos = excludeInboxTips(await (opts.fetchUtxos ?? defaultFetchUtxos)(vault.address), loadInboxTips(opts.root));
+  } catch (error) {
+    return { ok: false, code: "INBOX_TIPS", message: error instanceof Error ? error.message : String(error) };
+  }
   const { chosen, fee, total } = selectUtxos(utxos, opts.amount);
   if (chosen.length === 0 || total < opts.amount + fee) {
     return {
@@ -345,7 +356,12 @@ export async function splitPayment(opts: {
       const decision = evaluateSplit(vault.policy, pieceSats);
       if (!decision.ok) return decision;
 
-      const utxos = await (opts.fetchUtxos ?? defaultFetchUtxos)(vault.address);
+      let utxos: Utxo[];
+      try {
+        utxos = excludeInboxTips(await (opts.fetchUtxos ?? defaultFetchUtxos)(vault.address), loadInboxTips(opts.root));
+      } catch (error) {
+        return { ok: false, code: "INBOX_TIPS", message: error instanceof Error ? error.message : String(error) };
+      }
       const outpoints = new Set<string>();
       let total = 0;
       for (const u of utxos) {

@@ -695,7 +695,9 @@ New `policy.json` block, **absent = DISABLED** (fail-closed, same as `osp`):
 
 - **Coin-selection exclusion (§3.5.1):** inbox message-tip UTXOs are excluded
   from funding selection so sending a message never accidentally transfers an
-  owned inbox pin. New persisted marking + new tests.
+  owned inbox pin. New persisted marking + new tests. **S9 (§12)** implements
+  this: received tips are marked during inbox scan and excluded from every
+  vault-rooted funding rail; explicit `sweep` still transfers them by design.
 - **Untrusted content (§6.7):** inbox output marks body/metadata untrusted;
   never auto-executed, rendered as HTML, or fed to an LLM unmarked.
 
@@ -904,6 +906,41 @@ authorization. Disposable vaults + intercepted network for all tests.
   for the new runtime module. TDD; intercepted/stubbed transport only — zero
   broadcasts, no funding, no Locus/shared-protocol modification.
 
+- **S9 — Received inbox-tip coin-selection exclusion (§3.5.1, §9 v2,
+  §13.3). DONE 2026-11-25.** Two halves:
+  **Marking (received side).** S2's `inbox-tips.json` store only records tips
+  the vault PAID (marked at message-send). The UTXOs actually at risk from
+  smallest-first selection are tips the vault RECEIVED — they sit in its own
+  UTXO set. S9 marks them: `classifyMessageTx` exposes the matched `tipVout`;
+  `scanInbox` records `${txid}.${tipVout}` via `markInboxTip` for every
+  surfaced message whose tip pays this vault (`toMatchesTip && tipPayee ===
+  address`), and stores `tipOutpoint` on the inbox entry (validated:
+  `<entry.txid>.<uint32>`). One store, two sources (paid S2 + received S9).
+  Marking requires `root` (keyless address-only scans stay read-only);
+  `message_verify` never marks (verification is not receipt). Pre-S9 entries
+  lack `tipOutpoint`: each rooted scan backfills up to `maxBackfillFetches`
+  (default 20, cap 200) by re-fetch + classify + mark; fetch/classify errors
+  leave the entry unmarked for the next scan (fail-safe, converges over
+  repeated scans). A corrupt tips store throws REJECTED (fail-closed, same
+  as spend rails).
+  **Exclusion (funding side).** Every vault-rooted automatic funding rail
+  excludes marked tips after UTXO fetch, before selection: `sendPayment`,
+  `sendRaw`, `splitPayment` (send.ts), allowance funding (allowance.ts),
+  bridge rebalance balance-probe + funding (bridge-funded.ts), and the
+  x402-delegate `vaultFund` path (wraps `fund.fetchUtxos`). Message-send
+  already excluded (S2). `sweepPayment` intentionally still spends tips: an
+  explicit owner drain IS the §3.5.1 transfer mechanism (the pin moves with
+  the UTXO); documented + tested. Root-less low-level rails
+  (`settleBsvX402`, delegator `fund`) accept an optional `inboxTips` set /
+  injectable `fetchUtxos` so root-holding callers apply exclusion; balance
+  reporting still counts tips as owned sats (exclusion is funding-only).
+  TDD; stubbed transport only — zero broadcasts, no funding. Verified:
+  `src/inbox-tip-exclusion.test.ts` (21 tests) + full `bun run verify`
+  1519/1519, typecheck clean, `verify:package` green. The x402-delegate
+  `vaultFund` wrapper reduces to the same proven `excludeInboxTips` /
+  `loadInboxTips` helpers (no-op on an empty store); existing delegate
+  suites stay green.
+
 Gate for every slice: `bun run verify` green (full tests + typecheck) before
 commit. This design doc is intentionally NOT added to `package.json` `files`
 (reviewed-doc allowlist tripwire).
@@ -919,8 +956,15 @@ commit. This design doc is intentionally NOT added to `package.json` `files`
 2. **Identity binding depth.** How strictly to enforce agent-pin resolution in
    v1 (surface-as-unbound vs reject). Recommend surface-as-unbound; reject is a
    later policy option.
-3. **Coin-selection marking.** How inbox tips are marked/persisted so selection
-   excludes them without breaking existing spend rails.
+3. **Coin-selection marking. RESOLVED 2026-11-25 (S9, §12).** One persisted
+   store (`inbox-tips.json`, S2) with two sources: tips the vault paid
+   (marked at message-send) and tips it received (marked at inbox scan, S9).
+   Received-tip marking records the matched tip outpoint on the inbox entry
+   (`tipOutpoint`) and backfills pre-S9 entries on later scans (bounded,
+   fail-safe). Every vault-rooted funding rail excludes marked outpoints
+   after UTXO fetch; `sweep` intentionally still spends them (explicit owner
+   drain = the §3.5.1 pin-transfer mechanism). Corrupt store = REJECTED
+   (fail-closed). Balance reporting still counts tips as owned sats.
 4. **Encryption timing. RESOLVED 2026-11-20 (decision + zero-fund feasibility
    spike); S7 IMPLEMENTED 2026-11-20 (§12 S7).** **Plaintext v1 stays the default
    for the current public OSP-coordination use case**; encryption is an opt-in

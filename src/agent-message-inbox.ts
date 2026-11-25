@@ -25,10 +25,12 @@ import {
 } from "./agent-message";
 import { sourceTransaction } from "./gryd-buy";
 import { vaultPaths } from "./vault";
+import { loadInboxTips, markInboxTip } from "./inbox-tips";
 
 export const WOC_BASE = "https://api.whatsonchain.com/v1/bsv/main";
 const PAGE_LIMIT = 1000;          // WoC confirmed/history max page
 const DEFAULT_MAX_TX_FETCHES = 50;
+const DEFAULT_MAX_BACKFILL_FETCHES = 20;   // S9: pre-S9 tip-marking backfill per scan
 const MAX_CACHED_ENTRIES = 500;
 const MAX_MEMPOOL_SEEN = 1000;
 const PACE_MS = 350;              // 3 req/s public limit → ≥334ms between calls
@@ -48,6 +50,10 @@ export type InboxEntry = {
   bound: boolean; boundReason?: string;
   pinId?: string; tipPayee: string;
   untrusted: true;
+  /** S9: the received 546-sat tip outpoint (`txid.vout`) this message paid the
+   * vault. Recorded so coin selection never re-spends (transfers) the inbox
+   * tip. Absent on pre-S9 entries until a rooted scan backfills it. */
+  tipOutpoint?: string;
   /** S7: true when the envelope carries enc=brc78 (ciphertext body). The inbox
    * marks this keylessly and NEVER decrypts; decryption is a separate gated op. */
   encrypted?: boolean;
@@ -125,6 +131,7 @@ type Classified = {
   pubkey?: string;
   verified: boolean; verifyError?: string;
   tipPayee?: string; toMatchesTip: boolean;
+  tipVout?: number;
   pinId?: string;
 };
 
@@ -177,7 +184,7 @@ function classifyMessageTx(tx: Transaction): Classified | { none: true; reason: 
   const tipPayee = match?.address ?? tips[0]?.address;
   const toMatchesTip = match !== undefined;
   const pinId = m.transport === "option-b" && match ? `${tx.id("hex")}.${match.vout}` : undefined;
-  return { transport: m.transport, envelope: m.envelope, pubkey: m.pubkey, verified: m.verified, verifyError: m.verifyError, tipPayee, toMatchesTip, pinId };
+  return { transport: m.transport, envelope: m.envelope, pubkey: m.pubkey, verified: m.verified, verifyError: m.verifyError, tipPayee, toMatchesTip, tipVout: match?.vout, pinId };
 }
 
 // ---- agent-pin binding ----
@@ -275,6 +282,12 @@ function validateEntry(x: unknown): InboxEntry {
   for (const k of ["fromAgentPin", "toAgentPin", "verifyError", "boundReason", "pinId"] as const)
     if (e[k] !== undefined && typeof e[k] !== "string") fail(`REJECTED: malformed inbox.json entry ${k}.`);
   if (e.encrypted !== undefined && typeof e.encrypted !== "boolean") fail("REJECTED: malformed inbox.json entry encrypted.");
+  if (e.tipOutpoint !== undefined) {
+    if (typeof e.tipOutpoint !== "string" || !new RegExp(`^${e.txid}\\.(0|[1-9][0-9]*)$`).test(e.tipOutpoint))
+      fail("REJECTED: malformed inbox.json entry tipOutpoint.");
+    const vout = Number(e.tipOutpoint.slice(e.tipOutpoint.lastIndexOf(".") + 1));
+    if (!Number.isSafeInteger(vout) || vout > 0xffffffff) fail("REJECTED: malformed inbox.json entry tipOutpoint.");
+  }
   return e as unknown as InboxEntry;
 }
 
@@ -354,6 +367,7 @@ export async function scanInbox(opts: {
   sleep?: (ms: number) => Promise<void>;
   limit?: number;
   maxTxFetches?: number;
+  maxBackfillFetches?: number;
   from?: string;
   type?: string;
   now?: number;
@@ -370,11 +384,16 @@ export async function scanInbox(opts: {
   if (!isInt(limit, 1) || limit > MAX_CACHED_ENTRIES) fail("limit must be 1..500");
   const budget = opts.maxTxFetches ?? DEFAULT_MAX_TX_FETCHES;
   if (!isInt(budget, 1) || budget > 200) fail("maxTxFetches must be 1..200");
+  const backfillBudget = opts.maxBackfillFetches ?? DEFAULT_MAX_BACKFILL_FETCHES;
+  if (!isInt(backfillBudget, 0) || backfillBudget > 200) fail("maxBackfillFetches must be 0..200");
   const now = opts.now ?? Math.floor(Date.now() / 1000);
   if (!isInt(now)) fail("now must be unix seconds");
   const fetchFn = opts.fetchFn ?? globalThis.fetch.bind(globalThis);
   const pace = pacer(opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))));
   const store: InboxStore = opts.root !== undefined ? loadInboxStore(opts.root) : { v: 1, highWater: 0, seen: {}, entries: [] };
+  // S9 fail-closed: a corrupt tips store must reject the scan, not silently
+  // drop exclusions. Missing file = no tips yet (read-only, creates nothing).
+  if (opts.root !== undefined) loadInboxTips(opts.root);
 
   const confirmed = validateHistory(
     await pace(() => getJson(`${WOC_BASE}/address/${address}/confirmed/history?order=asc&limit=${PAGE_LIMIT}&height=${store.highWater + 1}`, fetchFn, true)),
@@ -431,6 +450,12 @@ export async function scanInbox(opts: {
       pinId: c.pinId, tipPayee: c.tipPayee!, untrusted: true,
       encrypted: e.enc === MESSAGE_ENC_ALG,
     };
+    // S9: mark the received tip so funding rails never re-spend (transfer) it.
+    // Rooted scans only — keyless address-only scans stay read-only.
+    if (opts.root !== undefined && c.tipVout !== undefined) {
+      entry.tipOutpoint = `${row.tx_hash}.${c.tipVout}`;
+      markInboxTip(opts.root, entry.tipOutpoint);
+    }
     store.entries.push(entry);
     byTxid.set(entry.txid, entry);
     newCount++;
@@ -459,6 +484,25 @@ export async function scanInbox(opts: {
 
   store.entries.sort(newestFirst);
   if (store.entries.length > MAX_CACHED_ENTRIES) store.entries = store.entries.slice(0, MAX_CACHED_ENTRIES);
+  // S9 backfill: pre-S9 entries lack tipOutpoint. Re-fetch + classify + mark,
+  // bounded per scan and fail-safe — a fetch/classify error leaves the entry
+  // unmarked for the next scan (convergence), never aborts the scan.
+  if (opts.root !== undefined && backfillBudget > 0) {
+    let used = 0;
+    for (const entry of store.entries) {
+      if (used >= backfillBudget) break;
+      if (entry.tipOutpoint !== undefined) continue;
+      used++;
+      try {
+        const tx = await pace(() => sourceTransaction(entry.txid, fetchFn));
+        const c = classifyMessageTx(tx);
+        if ("none" in c) continue;
+        if (!c.toMatchesTip || c.tipPayee !== address || c.tipVout === undefined) continue;
+        entry.tipOutpoint = `${entry.txid}.${c.tipVout}`;
+        markInboxTip(opts.root, entry.tipOutpoint);
+      } catch { /* fail-safe: retry on a later scan */ }
+    }
+  }
   if (opts.root !== undefined) writeStore(opts.root, store);
 
   let entries = store.entries;
