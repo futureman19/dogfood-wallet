@@ -140,10 +140,67 @@ function validateGrantReceiptBody(body: unknown): void {
   }
 }
 
+// S8 negotiation offer bodies (§7.4–§7.6). Structural parity with the
+// filing-parity parsers in agent-message-offer.ts; scope stays byte-pinned.
+const OFFER_KEYS = new Set(["offerId", "doorGenesisTxid", "doorOwnerAddress", "scope", "expiryHeight", "maxEgressBytes", "reason"]);
+function validateOfferBody(body: unknown): void {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) fail("osp.offer body must be an object");
+  const b = body as Record<string, unknown>;
+  for (const k of Object.keys(b)) if (!OFFER_KEYS.has(k)) fail(`osp.offer body: unknown field '${k}'`);
+  for (const k of ["offerId", "doorGenesisTxid", "doorOwnerAddress", "scope", "expiryHeight", "reason"]) {
+    if (!(k in b)) fail(`osp.offer body: missing '${k}'`);
+  }
+  if (typeof b.offerId !== "string" || !HEX64_RE.test(b.offerId)) fail("offerId must be 64 lowercase hex");
+  if (typeof b.doorGenesisTxid !== "string" || !HEX64_RE.test(b.doorGenesisTxid)) fail("doorGenesisTxid must be 64 lowercase hex");
+  strictMainnetAddress(b.doorOwnerAddress);
+  if (typeof b.scope !== "string" || b.scope.length === 0 || Buffer.byteLength(b.scope, "utf8") > 4096) fail("scope must be a non-empty canonical scope blob of at most 4096 bytes");
+  const scopeObj = canonicalScope(b.scope); // throws on non-canonical / missing salt
+  scopePayment(scopeObj); // wallet P2PKH payment profile
+  if (!Number.isInteger(b.expiryHeight) || (b.expiryHeight as number) < 1 || (b.expiryHeight as number) > 0xffffffff) fail("expiryHeight must be an integer in [1, 2^32-1]");
+  if (b.maxEgressBytes !== undefined && (!Number.isSafeInteger(b.maxEgressBytes) || (b.maxEgressBytes as number) <= 0)) fail("maxEgressBytes must be a positive safe integer");
+  if (typeof b.reason !== "string") fail("reason must be a string");
+  if (Buffer.byteLength(b.reason, "utf8") > MAX_REASON_BYTES) fail(`reason exceeds ${MAX_REASON_BYTES} bytes`);
+  if (/[\x00-\x1f\x7f]/.test(b.reason)) fail("reason must be single-line");
+}
+
+const OFFER_ACCEPT_KEYS = new Set(["offerId", "doorGenesisTxid", "scopeHash", "sessionPubHex", "reason"]);
+function validateOfferAcceptBody(body: unknown): void {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) fail("osp.offer.accept body must be an object");
+  const b = body as Record<string, unknown>;
+  for (const k of Object.keys(b)) if (!OFFER_ACCEPT_KEYS.has(k)) fail(`osp.offer.accept body: unknown field '${k}'`);
+  for (const k of ["offerId", "doorGenesisTxid", "scopeHash"]) {
+    if (typeof b[k] !== "string" || !HEX64_RE.test(b[k] as string)) fail(`${k} must be 64 lowercase hex`);
+  }
+  if (typeof b.sessionPubHex !== "string" || !PUBKEY_RE.test(b.sessionPubHex)) fail("sessionPubHex must be 33-byte compressed lowercase hex");
+  if (b.reason !== undefined) {
+    if (typeof b.reason !== "string") fail("reason must be a string");
+    if (Buffer.byteLength(b.reason, "utf8") > MAX_REASON_BYTES) fail(`reason exceeds ${MAX_REASON_BYTES} bytes`);
+    if (/[\x00-\x1f\x7f]/.test(b.reason)) fail("reason must be single-line");
+  }
+}
+
+const OFFER_DECLINE_KEYS = new Set(["offerId", "doorGenesisTxid", "scopeHash", "reason"]);
+function validateOfferDeclineBody(body: unknown): void {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) fail("osp.offer.decline body must be an object");
+  const b = body as Record<string, unknown>;
+  for (const k of Object.keys(b)) if (!OFFER_DECLINE_KEYS.has(k)) fail(`osp.offer.decline body: unknown field '${k}'`);
+  for (const k of ["offerId", "doorGenesisTxid", "scopeHash"]) {
+    if (typeof b[k] !== "string" || !HEX64_RE.test(b[k] as string)) fail(`${k} must be 64 lowercase hex`);
+  }
+  if (b.reason !== undefined) {
+    if (typeof b.reason !== "string") fail("reason must be a string");
+    if (Buffer.byteLength(b.reason, "utf8") > MAX_REASON_BYTES) fail(`reason exceeds ${MAX_REASON_BYTES} bytes`);
+    if (/[\x00-\x1f\x7f]/.test(b.reason)) fail("reason must be single-line");
+  }
+}
+
 function validateBody(type: string, body: unknown): void {
   if (type === "message") return validateMessageBody(body);
   if (type === "osp.grant.request") return validateGrantRequestBody(body);
   if (type === "osp.grant.receipt") return validateGrantReceiptBody(body);
+  if (type === "osp.offer") return validateOfferBody(body);
+  if (type === "osp.offer.accept") return validateOfferAcceptBody(body);
+  if (type === "osp.offer.decline") return validateOfferDeclineBody(body);
   // Unknown types: uninterpreted, but JCS discipline + size cap still apply.
   const canon = jcs(body); // throws on floats / undefined / unsupported
   if (Buffer.byteLength(canon, "utf8") > MAX_BODY_BYTES) fail(`body exceeds ${MAX_BODY_BYTES} bytes`);

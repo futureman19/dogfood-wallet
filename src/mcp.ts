@@ -70,11 +70,11 @@ export function createServer(root: string) {
     "agent_message",
     {
       description:
-        "Send a signed on-chain agent message with a 546-sat dust-safe recipient inbox tip. Types: 'message' (default, plain text), 'osp.grant.request' / 'osp.grant.receipt' (S4 typed bodies as JSON text, validated at filing parity before any key or chain access). Requires an explicit policy.messages block; absent = DISABLED. Fail-closed caps: maxPerDay, maxBodyBytes, optional recipients allowlist; killfile freezes sends. Body is public and permanent — never secrets. Ambiguous broadcast outcome = PAYMENT_HELD; no automatic retry.",
+        "Send a signed on-chain agent message with a 546-sat dust-safe recipient inbox tip. Types: 'message' (default, plain text), 'osp.grant.request' / 'osp.grant.receipt' (S4 typed bodies as JSON text, validated at filing parity before any key or chain access), 'osp.offer' / 'osp.offer.accept' / 'osp.offer.decline' (S8 negotiation offers — coordination hints, never auto-file). Requires an explicit policy.messages block; absent = DISABLED. Fail-closed caps: maxPerDay, maxBodyBytes, optional recipients allowlist; killfile freezes sends. Body is public and permanent — never secrets. Ambiguous broadcast outcome = PAYMENT_HELD; no automatic retry.",
       inputSchema: {
         to: z.string().describe("Recipient mainnet P2PKH address"),
-        body: z.string().describe("Message body: UTF-8 text for type 'message'; JSON text of the typed object for osp.grant.* types (within policy.messages.maxBodyBytes)"),
-        type: z.string().optional().describe("Message type: 'message' (default), 'osp.grant.request', 'osp.grant.receipt'. Unknown types reject BAD_TYPE."),
+        body: z.string().describe("Message body: UTF-8 text for type 'message'; JSON text of the typed object for osp.grant.* / osp.offer* types (within policy.messages.maxBodyBytes)"),
+        type: z.string().optional().describe("Message type: 'message' (default), 'osp.grant.request', 'osp.grant.receipt', 'osp.offer', 'osp.offer.accept', 'osp.offer.decline'. Unknown types reject BAD_TYPE."),
         encryptTo: z.string().optional().describe("Compressed recipient pubkey hex (02/03 + 64 hex) whose P2PKH address equals `to`. When set, the body is BRC-78 encrypted (enc=brc78): ciphertext is public, plaintext stays private to the recipient. Mismatch rejects ENCRYPT before any network."),
         expiryHeight: z.number().int().nonnegative().optional().describe("Optional chain height after which the encrypted message expires (bound into the ciphertext; requires encryptTo)."),
       },

@@ -72,6 +72,7 @@
     "src/agent-message-crypto.ts",
     "src/agent-message-decrypt.ts",
     "src/agent-message-osp.ts",
+    "src/agent-message-offer.ts",
     "src/inbox-tips.ts",
     "src/allowance.ts",
     "src/auth-sign.ts",

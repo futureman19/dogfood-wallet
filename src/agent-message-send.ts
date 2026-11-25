@@ -6,7 +6,9 @@
 // one OP_RETURN carrying the BitCom B|MAP|AIP envelope, optional change.
 //
 // S4: plain `message` plus OSP typed bodies osp.grant.request /
-// osp.grant.receipt, validated with filing-parity rules (agent-message-osp)
+// osp.grant.receipt, validated with filing-parity rules (agent-message-osp).
+// S8: negotiation offers osp.offer / osp.offer.accept / osp.offer.decline,
+// same filing-parity discipline (agent-message-offer); hints, never auto-file.
 // before any key or chain access.
 //
 // Safety properties (all inherited from the shared rails):
@@ -29,6 +31,7 @@ import { excludeInboxTips, loadInboxTips, markInboxTip } from "./inbox-tips";
 import { inspectPaymentHold, PaymentHeldError, withPaymentGuard } from "./payment-guard";
 import { evaluateMessageSend, messageCountFromLog } from "./policy";
 import { parseGrantRequestBody, parseGrantReceiptBody } from "./agent-message-osp";
+import { parseOfferBody, parseOfferAcceptBody, parseOfferDeclineBody } from "./agent-message-offer";
 import { defaultBroadcast, defaultFetchTxHex, defaultFetchUtxos, type Utxo } from "./send";
 import { loadUsage, loadVault, vaultPaths } from "./vault";
 
@@ -45,7 +48,8 @@ export type AgentMessageSendOptions = {
    * as an object or its JSON text (validated at filing parity). Public and
    * permanent — never secrets. */
   body: string | Record<string, unknown>;
-  /** "message" (default), "osp.grant.request" or "osp.grant.receipt" (S4). */
+  /** "message" (default), "osp.grant.request"/"osp.grant.receipt" (S4), or
+   * "osp.offer"/"osp.offer.accept"/"osp.offer.decline" (S8 negotiation). */
   type?: string;
   /** 32 lowercase hex chars; random when omitted. */
   nonce?: string;
@@ -94,8 +98,9 @@ export async function sendAgentMessage(opts: AgentMessageSendOptions): Promise<A
   return await withPaymentGuard(root, "agent-message", async (guard): Promise<AgentMessageSendResult> => {
     const vault = loadVault(root);
     const type = opts.type ?? "message";
-    if (type !== "message" && type !== "osp.grant.request" && type !== "osp.grant.receipt") {
-      return { ok: false, code: "BAD_TYPE", message: "type must be message, osp.grant.request or osp.grant.receipt" };
+    const TYPED = ["message", "osp.grant.request", "osp.grant.receipt", "osp.offer", "osp.offer.accept", "osp.offer.decline"];
+    if (!TYPED.includes(type)) {
+      return { ok: false, code: "BAD_TYPE", message: `type must be one of: ${TYPED.join(", ")}` };
     }
     // S4 typed bodies: the wire format is the S1 codec's (typed bodies are
     // JSON objects). Accept an object or its JSON text, validate at filing
@@ -114,6 +119,29 @@ export async function sendAgentMessage(opts: AgentMessageSendOptions): Promise<A
         envelopeBody = parseGrantReceiptBody(body);
       } catch (e) {
         return { ok: false, code: "BAD_BODY", message: `invalid osp.grant.receipt body: ${(e as Error).message}` };
+      }
+    }
+    // S8 negotiation offers: same filing-parity discipline, before any key
+    // or chain access. Offers/accepts/declines are hints — never auto-file.
+    if (type === "osp.offer") {
+      try {
+        envelopeBody = parseOfferBody(body);
+      } catch (e) {
+        return { ok: false, code: "BAD_BODY", message: `invalid osp.offer body: ${(e as Error).message}` };
+      }
+    }
+    if (type === "osp.offer.accept") {
+      try {
+        envelopeBody = parseOfferAcceptBody(body);
+      } catch (e) {
+        return { ok: false, code: "BAD_BODY", message: `invalid osp.offer.accept body: ${(e as Error).message}` };
+      }
+    }
+    if (type === "osp.offer.decline") {
+      try {
+        envelopeBody = parseOfferDeclineBody(body);
+      } catch (e) {
+        return { ok: false, code: "BAD_BODY", message: `invalid osp.offer.decline body: ${(e as Error).message}` };
       }
     }
     if (type === "message" && typeof body !== "string") {

@@ -517,7 +517,8 @@ Amendment (owner-authorized, TDD, intercepted transport first):
 ## 7. Message types
 
 `type` is a namespaced lowercase identifier, regex `^[a-z][a-z0-9.-]{0,63}$`
-(same shape as attestation types). v1 defines three:
+(same shape as attestation types). v1 defines three; **S8 adds three
+negotiation types (§7.4–§7.6)**:
 
 ### 7.1 `message` — generic
 `body` is a plain UTF-8 string ≤ `maxBodyBytes`. The coordination primitive:
@@ -563,6 +564,69 @@ cross-vault door identification:
 The requesting agent verifies the receipt **on-chain** (existing door
 tracking / tip-liveness evidence), not by trusting the message. The message
 is a pointer; the chain is the truth.
+
+### 7.4 `osp.offer` — door access offered on terms (S8)
+The **negotiate** pillar: an owner's agent publishes the terms on which it
+will grant access, so a requester can accept/decline before any grant is
+filed. `body` reuses the grant-request scope/door contract plus an opaque
+offer identifier and a **required** expiry:
+
+```json
+{
+  "offerId": "<64 lowercase hex, opaque identifier chosen by the offerer>",
+  "doorGenesisTxid": "<64 lowercase hex>",
+  "doorOwnerAddress": "<door-owner derived address, base58>",
+  "scope": "<exact OSP-0002 canonical scope blob, string, byte-pinned>",
+  "expiryHeight": 900000,
+  "maxEgressBytes": 65536,
+  "reason": "single line, max 280 bytes"
+}
+```
+
+- `scope` carries the OSP-0005 payment terms `{amount_sats, script}` with the
+  wallet's canonical 25-byte lowercase P2PKH restriction — validated with the
+  **same `canonicalScope` + `scopePayment` rules as a grant request**, before
+  any key or chain access. The scope travels byte-pinned; nothing rewrites it.
+- `expiryHeight` is **required** (integer `[1, 2^32-1]`): an offer without an
+  expiry is not filable as a grant, so the stricter filing rule wins here.
+  `maxEgressBytes` is optional (positive safe integer); `reason` follows the
+  grant-request rules (≤280 bytes, single line, no control chars).
+- `offerId` is an **opaque 64-hex identifier**, not a derivation proof. It is
+  how accept/decline messages reference this offer; the binding to actual
+  terms is via `scopeHash` (reproducible from the exact scope bytes) and the
+  filing agent's match against its OWN published offers (`matchOffer`). A
+  forged accept can at most propose a filing the owner still explicitly
+  approves — messages are hints, the chain is truth (§11).
+
+### 7.5 `osp.offer.accept` — accept an offer, intent to file (S8)
+```json
+{
+  "offerId": "<64 lowercase hex>",
+  "doorGenesisTxid": "<64 lowercase hex>",
+  "scopeHash": "<OSP-0002 scope hash, lowercase hex>",
+  "sessionPubHex": "<33-byte compressed pubkey, lowercase hex>",
+  "reason": "single line, max 280 bytes (optional)"
+}
+```
+The requester commits to the offer's exact terms and supplies its session
+pubkey. `offerAcceptToFilingInput(accept, offer)` combines the accept's
+`sessionPubHex` with the matched offer's byte-pinned `scope`, door, expiry and
+egress into a **filable grant-request input** — the negotiation→pay+unlock
+bridge. It throws unless `offerId`, `doorGenesisTxid` and `scopeHash` all bind
+to the supplied offer. Filing stays the explicit agent action via
+`request_osp_grant`; nothing auto-files, human approval/signing unchanged.
+
+### 7.6 `osp.offer.decline` — decline an offer (S8)
+```json
+{
+  "offerId": "<64 lowercase hex>",
+  "doorGenesisTxid": "<64 lowercase hex>",
+  "scopeHash": "<OSP-0002 scope hash, lowercase hex>",
+  "reason": "single line, max 280 bytes (optional)"
+}
+```
+Closes the negotiation. A pointer only — no filing, no chain mutation. The
+offerer's agent may stop advertising the offer; the chain remains the truth.
 
 Future types (`x402.offer`, `payment.request`, `attestation`, …) extend the
 namespace without format changes. Unknown types are surfaced by the inbox as
@@ -822,6 +886,24 @@ authorization. Disposable vaults + intercepted network for all tests.
   confidentiality only (no forward secrecy / peer auth); the app binds
   msgId+expiry and rejects reuse exactly-once; never used for secrets.
 
+- **S8 — Negotiation: typed offers (no broadcast). DONE 2026-11-25.**
+  `src/agent-message-offer.ts`: keyless parse/match/map for `osp.offer` /
+  `osp.offer.accept` / `osp.offer.decline` (§7.4–§7.6), mirroring S4. The wire
+  format is the S1 codec's pinned contract (typed bodies are JSON objects) —
+  no new format. Offer validation reuses `canonicalScope` + `scopePayment`
+  (byte-pinned scope, wallet P2PKH payment restriction) BEFORE any key or
+  chain access; `expiryHeight` is required (filing rule wins). `matchOffer`
+  binds against the filing agent's OWN registry; `offerAcceptToFilingInput`
+  bridges an accept + its matched offer into a filable grant-request input
+  (scope byte-pinned from the offer, sessionPubHex from the accept), throwing
+  on offerId/door/scopeHash mismatch — never auto-files. Codec
+  (`agent-message.ts`) gains structural validators for the three types;
+  guarded send accepts them (object or JSON-text body), invalid typed bodies
+  `BAD_BODY` pre-fetch, unknown types still `BAD_TYPE`. Registry pins
+  (delegate-guard/http/onboarding) and the package `files` allowlist updated
+  for the new runtime module. TDD; intercepted/stubbed transport only — zero
+  broadcasts, no funding, no Locus/shared-protocol modification.
+
 Gate for every slice: `bun run verify` green (full tests + typecheck) before
 commit. This design doc is intentionally NOT added to `package.json` `files`
 (reviewed-doc allowlist tripwire).
@@ -896,6 +978,19 @@ commit. This design doc is intentionally NOT added to `package.json` `files`
 10. **Standalone protocol status.** Messaging stays a Dogfood application format
     riding Locus until a second non-Dogfood consumer justifies a standalone
     spec. Do not prematurely protocol-ize.
+11. **Negotiation offer semantics (S8). DECIDED 2026-11-25.** Offers are
+    coordination hints, not commitments: `offerId` is an opaque 64-hex
+    identifier (not a derivation proof), accept/decline bind via
+    `offerId`+`doorGenesisTxid`+`scopeHash`, and the filing agent matches
+    against its OWN published offers. `expiryHeight` is required on offers
+    (an offer must be filable as a grant). The accept→filing bridge
+    (`offerAcceptToFilingInput`) never auto-files; filing stays explicit and
+    human approval/signing unchanged (§9 autonomy contrast). No counter-offer
+    type in v1 — a counter-offer is simply a new `osp.offer` with a fresh
+    `offerId`; multi-round negotiation is application logic over the same
+    primitive. Encryption of offers is available via S7 `encryptTo` but offers
+    carry public coordination data (scope/door/payment are public on-chain), so
+    plaintext stays the default (§13.4 rationale).
 
 ## 14. Provenance / spec references
 
