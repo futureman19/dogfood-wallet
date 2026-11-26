@@ -6,6 +6,7 @@ import { signObjectMintRequest, type SignedAgentRequest } from './gryd-agent';
 import { withPaymentGuard } from './payment-guard';
 import { loadVault } from './vault';
 import { defaultBroadcast } from './send';
+import { excludeInboxTips, loadInboxTips } from './inbox-tips';
 const WOC = 'https://api.whatsonchain.com/v1/bsv/main';
 const API = 'https://the-grid-api.fly.dev/api/v1';
 const DERIVATION = 'dogfood/gryd/property/v1';
@@ -53,7 +54,10 @@ export async function mintAgent(options: MintOptions): Promise<MintResult> {
     const property=propertyKey(vault.key), propertyAddress=property.toAddress(), mainLock=new P2PKH().lock(vault.address);
     if(propertyAddress===vault.address)throw new Error('Property/payment key collision');
     const fundingUrl=`${WOC}/address/${vault.address}/unspent`;
-    const coins=(await unspent(fundingUrl,fetchFn)).filter(u=>u.value>1).sort((a,b)=>a.value-b.value||a.tx_hash.localeCompare(b.tx_hash)||a.tx_pos-b.tx_pos);
+    // S9: received message-tip pins are owned inbox anchors — exclude them
+    // before smallest-first selection on the shared preview/broadcast path.
+    // Fail-closed on a corrupt store; only explicit sweep may spend tips.
+    const coins=excludeInboxTips(await unspent(fundingUrl,fetchFn),loadInboxTips(options.root)).filter(u=>u.value>1).sort((a,b)=>a.value-b.value||a.tx_hash.localeCompare(b.tx_hash)||a.tx_pos-b.tx_pos);
     const tx=new Transaction();
     tx.addOutput({satoshis:1,lockingScript:inscriptionScript(propertyAddress,'application/json',JSON.stringify(metadata))});
     tx.addOutput({satoshis:0,lockingScript:mainLock,change:true});

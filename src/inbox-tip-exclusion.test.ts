@@ -3,7 +3,7 @@
 // S2 inbox-tips store; (2) every vault-rooted funding rail EXCLUDES marked
 // tips from coin selection. Explicit sweep still transfers them by design.
 // Stubbed transport only — zero broadcasts, no funding, no key decryption.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,10 +14,13 @@ import {
 } from "./agent-message";
 import { scanInbox, loadInboxStore, type InboxEntry } from "./agent-message-inbox";
 import { loadInboxTips, markInboxTip } from "./inbox-tips";
-import { initVault, allowDestination, loadVault } from "./vault";
+import { initVault, allowDestination, loadVault, vaultPaths } from "./vault";
 import { sendPayment, sweepPayment, splitPayment, sendRaw } from "./send";
 import { fundAllowance } from "./allowance";
 import { settleBsvX402 } from "./bsv-x402";
+import { payX402 } from "./x402-pay";
+import { mintAgent } from "./gryd-mint";
+import { inspectPaymentHold } from "./payment-guard";
 import * as funded from "./bridge-funded";
 import { deriveEvmAddress } from "./evm";
 import type { Policy } from "./policy";
@@ -542,6 +545,161 @@ describe("S9 exclusion — bridge funding", () => {
       await funded.fundBridge({ root, providers: [provider], fetchFn });
       // available = 100000 - BRIDGE_FEE_RESERVE_SATS(1000) = 99000; tip excluded.
       expect(quoted).toBe(99000);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+});
+
+// ---- S9 integration regressions — production payX402 + Gryd mint ----------
+// Preflight at 4ec57e3 proved both production paths still selected marked
+// tips: payX402 never forwarded the exclusion set to settleBsvX402, and
+// mintAgent filtered only value>1 before smallest-first selection. These
+// pin the wired production boundaries (CLI/MCP share them); the injected
+// low-level controls above stay as the settle-layer oracle.
+
+describe("S9 exclusion — production payX402 orchestration", () => {
+  const MERCHANT = "https://merchant.example/v1/fortune";
+  function merchantDouble(c: ReturnType<typeof coins>, opts: { onlyTip?: boolean } = {}) {
+    const state = { payments: 0, raw: "" };
+    const requirement = { scheme: "bsv-direct", network: "bsv-main", satoshis: 100, payTo: TO };
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const u = String(input);
+      if (u === MERCHANT) {
+        const hex = new Headers(init?.headers).get("X-BSV-PAYMENT");
+        if (!hex) return Response.json({ accepts: [requirement] }, { status: 402 });
+        state.payments++; state.raw = hex;
+        return new Response("paid", { status: 200, headers: {
+          "X-PAYMENT-RESPONSE": Buffer.from(JSON.stringify({ success: true, network: "bsv-main", transaction: Transaction.fromHex(hex).id("hex") })).toString("base64"),
+        } });
+      }
+      if (u.endsWith("/unspent")) return Response.json(opts.onlyTip ? [c.utxos[0]!] : c.utxos);
+      const m = u.match(/\/tx\/([a-f0-9]{64})\/hex$/);
+      if (m) return new Response(c.hexFor(m[1]!));
+      throw new Error(`Unexpected network: ${u}`);
+    }) as typeof fetch;
+    return { fetchFn, state };
+  }
+
+  test("production payX402 selects the ordinary coin, never the marked tip", async () => {
+    const { root, address } = spendRoot();
+    try {
+      const c = coins(address);
+      markInboxTip(root, `${c.tipId}.0`);
+      const { fetchFn, state } = merchantDouble(c);
+      const mocked = spyOn(globalThis, "fetch").mockImplementation(fetchFn);
+      try {
+        const r = await payX402(root, MERCHANT);
+        if (!("txid" in r)) throw new Error("Expected BSV settlement");
+        expect(inputsOf(state.raw)).not.toContain(`${c.tipId}.0`);
+        expect(inputsOf(state.raw)).toContain(`${c.normalId}.0`);
+        expect(state.payments).toBe(1);
+        const rows = readFileSync(vaultPaths(root).log, "utf8").trim().split("\n").map(l => JSON.parse(l));
+        expect(rows).toEqual([expect.objectContaining({ asset: "bsv", amount: 100, to: TO, txid: r.txid })]);
+        expect(inspectPaymentHold(root).blocked).toBe(false);
+      } finally { mocked.mockRestore(); }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test("production payX402 with only marked tips is INSUFFICIENT and submits no payment", async () => {
+    const { root, address } = spendRoot();
+    try {
+      const c = coins(address);
+      markInboxTip(root, `${c.tipId}.0`);
+      const { fetchFn, state } = merchantDouble(c, { onlyTip: true });
+      const mocked = spyOn(globalThis, "fetch").mockImplementation(fetchFn);
+      try {
+        await expect(payX402(root, MERCHANT)).rejects.toMatchObject({ code: "INSUFFICIENT" });
+        expect(state.payments).toBe(0);
+        expect(inspectPaymentHold(root).blocked).toBe(false);
+      } finally { mocked.mockRestore(); }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test("production payX402 fails closed on a corrupt tips store", async () => {
+    const { root, address } = spendRoot();
+    try {
+      const c = coins(address);
+      writeFileSync(tipsPath(root), "{bad");
+      const { fetchFn, state } = merchantDouble(c);
+      const mocked = spyOn(globalThis, "fetch").mockImplementation(fetchFn);
+      try {
+        await expect(payX402(root, MERCHANT)).rejects.toThrow(/REJECTED/);
+        expect(state.payments).toBe(0);
+        expect(inspectPaymentHold(root).blocked).toBe(false);
+      } finally { mocked.mockRestore(); }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+});
+
+describe("S9 exclusion — Gryd origination mint", () => {
+  function mintDouble(c: ReturnType<typeof coins>, opts: { onlyTip?: boolean } = {}) {
+    let raw = "", broadcasts = 0;
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      const u = String(input);
+      if (u.endsWith("/unspent")) return Response.json(opts.onlyTip ? [c.utxos[0]!] : c.utxos);
+      const m = u.match(/\/tx\/([a-f0-9]{64})\/hex$/);
+      if (m) return new Response(c.hexFor(m[1]!));
+      throw new Error(`Unexpected network: ${u}`);
+    }) as typeof fetch;
+    const broadcast = async (r: string) => { broadcasts++; raw = r; return { txid: Transaction.fromHex(r).id("hex") }; };
+    return { fetchFn, broadcast, get raw() { return raw; }, get broadcasts() { return broadcasts; } };
+  }
+  const mintOpts = (root: string, d: ReturnType<typeof mintDouble>, extra: Record<string, unknown> = {}) =>
+    ({ root, name: "Scout", lat: 12.5, lng: -20, fetchFn: d.fetchFn, broadcast: d.broadcast, ...extra });
+
+  test("mint preview excludes the marked tip on the shared selection path", async () => {
+    const { root, address } = spendRoot();
+    try {
+      const c = coins(address, 3000);
+      markInboxTip(root, `${c.tipId}.0`);
+      const d = mintDouble(c);
+      const r = await mintAgent(mintOpts(root, d, { noBroadcast: true }));
+      expect(r.mode).toBe("preview");
+      if (r.mode !== "preview") throw new Error("mode");
+      expect(r.inputs[0]!.outpoint).toBe(`${c.normalId}_0`);
+      expect(r.inputs.some(i => i.outpoint === `${c.tipId}.0`)).toBe(false);
+      expect(JSON.stringify(r)).not.toMatch(/rawTx|signature/);
+      expect(d.broadcasts).toBe(0);
+      expect(existsSync(join(root, "gryd-mints"))).toBe(false);
+      expect(inspectPaymentHold(root).blocked).toBe(false);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test("mint broadcast never spends the marked tip", async () => {
+    const { root, address } = spendRoot();
+    try {
+      const c = coins(address, 3000);
+      markInboxTip(root, `${c.tipId}.0`);
+      const d = mintDouble(c);
+      const r = await mintAgent(mintOpts(root, d));
+      expect(r.mode).toBe("broadcast");
+      expect(inputsOf(d.raw)).not.toContain(`${c.tipId}.0`);
+      expect(inputsOf(d.raw)).toContain(`${c.normalId}.0`);
+      expect(d.broadcasts).toBe(1);
+      expect(inspectPaymentHold(root).blocked).toBe(false);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test("mint with only marked tips is INSUFFICIENT before reservation", async () => {
+    const { root, address } = spendRoot();
+    try {
+      const c = coins(address, 3000);
+      markInboxTip(root, `${c.tipId}.0`);
+      const d = mintDouble(c, { onlyTip: true });
+      await expect(mintAgent(mintOpts(root, d))).rejects.toThrow(/Insufficient main payment coins/);
+      expect(d.broadcasts).toBe(0);
+      expect(inspectPaymentHold(root).blocked).toBe(false);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test("corrupt tips store makes mint fail closed before broadcast", async () => {
+    const { root, address } = spendRoot();
+    try {
+      const c = coins(address, 3000);
+      writeFileSync(tipsPath(root), "{bad");
+      const d = mintDouble(c);
+      await expect(mintAgent(mintOpts(root, d))).rejects.toThrow(/REJECTED/);
+      expect(d.broadcasts).toBe(0);
+      expect(inspectPaymentHold(root).blocked).toBe(false);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });

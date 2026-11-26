@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { loadVault, loadUsage, vaultPaths } from "./vault";
 import { loadPolicyEnvelope } from "./brc181";
 import { findPermit, commitPermit, releasePermit, spendPermit } from "./permits";
+import { loadInboxTips } from "./inbox-tips";
 
 /** Shared CLI/MCP rail order. Only a typed UNSUPPORTED advances currencies. */
 export async function payX402(root: string, url: string) {
@@ -29,6 +30,11 @@ export async function payX402(root: string, url: string) {
         usage: loadUsage(root, new Date(), "bsv"),
         brc181SpentTotal: loadUsage(root, new Date(), "brc181-bsv").spentLifetime,
         ownSpendTxids: ownSpendTxids.slice(-10),
+        // S9: received message-tip pins are owned inbox anchors — exclude
+        // them from BSV coin selection exactly like the guarded send rails.
+        // Lazy like policyEnvelope: a corrupt tip store fails closed on the
+        // BSV path and never blocks an unrelated non-BSV rail.
+        get inboxTips() { return loadInboxTips(root); },
         permitHooks: {
           find: (to, amount) => findPermit(root, to, amount)?.id,
           commit: (id) => { commitPermit(root, id); },
