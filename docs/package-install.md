@@ -105,27 +105,48 @@ through `prepublishOnly` on ordinary manual publication; do not bypass lifecycle
 scripts for publishing. The workflow uses GitHub-hosted Ubuntu, Bun 1.3.9 and an
 OIDC-capable Node/npm toolchain. No npm token secret is used.
 
-After review and merge/push by Kimi, the human release owner must:
+Local candidate gates pass at the reviewed candidate
+`2086f0ca62285fa2139e680d8c1f3dd02589a31f`; this documentation has been
+reconciled for re-review. Hosted CI and native Linux launcher evidence remain
+unverified. A fresh independent re-review is required before push or any
+human npm phase.
 
-1. Create the free `dogfood` organization on npmjs.com for public packages.
-2. Enable two-factor authentication on the npm account.
-3. Configure the Trusted Publisher for `@dogfood/wallet`: GitHub repository
-   `futureman19/dogfood-wallet`, workflow filename `publish.yml`, and allow direct
-   publishing. The `v*` tag restriction is enforced by the GitHub workflow; do not
-   assume npm offers a tag-pattern field.
-4. Only after registry setup is ready, Kimi creates and pushes `v0.1.0` for the
-   first CI publication with provenance. Never reuse an already published version.
+After that re-review and the authorized merge/push, the human release owner
+must follow this manual-first sequence:
 
-**First-publication prerequisite:** npm's [trust documentation](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
-requires the package to exist before configuring a trusted publisher. For this
-unpublished name, the owner must confirm npm's supported bootstrap path before
-creating the release tag. If a human bootstrap publication consumes `0.1.0`, stop:
-the subsequent CI release needs a separately reviewed version bump, not a retry
-of `v0.1.0`. This slice does not create the organization, configure registry trust,
-bootstrap publication, create tags or publish anything. See the current
-[Trusted Publishing requirements](https://docs.npmjs.com/trusted-publishers/) before
-release; newly configured trust may expire if not validated promptly.
+1. Create and own the free `dogfood` organization on npmjs.com (free for
+   public packages), and enable two-factor authentication on the npm account.
+2. Run `npm login` (browser flow with 2FA), then from the repository root
+   manually publish the never-published `0.1.0`:
+   `npm publish --access public`. `prepublishOnly` runs
+   `bun run verify && bun run verify:package`; either gate failing aborts
+   publication. `--access public` is required for the first publish of a
+   scoped package; expect an OTP prompt if 2FA covers writes.
+3. Verify the registry package: `npm view @dogfood/wallet` shows 0.1.0, and
+   in a scratch dir `npm i -g @dogfood/wallet` runs `dogfood-wallet --help`.
+4. Only after the registry package exists and is verified, configure the
+   Trusted Publisher for `@dogfood/wallet`: GitHub repository
+   `futureman19/dogfood-wallet`, workflow filename `publish.yml` (exact,
+   case-sensitive), allowed action `npm publish`. The `v*` tag restriction is
+   enforced by the GitHub workflow; do not assume npm offers a tag-pattern
+   field.
+5. A later CI release requires a separately reviewed version bump and a
+   matching new tag. Never push `v0.1.0` for a first CI publication, and
+   never reuse a version consumed by the manual bootstrap.
+
+**Why manual first:** npm's [trust documentation](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
+requires the package to exist before configuring a trusted publisher — OIDC
+trusted publishing cannot create a brand-new package (npm/cli#8544). That is
+why `0.1.0` publishes by hand and every later release goes through the
+tag-triggered OIDC workflow. Local manual publishes cannot attach provenance
+(OIDC-only); CI releases carry it. Newly configured trust may expire if its
+first successful publish does not happen promptly (npm expires a new config
+after 2 days) — see the current
+[Trusted Publishing requirements](https://docs.npmjs.com/trusted-publishers/)
+before release. Nothing in the repository creates the organization,
+configures registry trust, publishes, or creates tags automatically.
 
 Dependency/license and security review, OS/ACL/durability and recovery acceptance,
 and explicit release authorization remain human gates. Local green checks do not
-prove registry authentication, provenance issuance or funded acceptance.
+prove registry authentication, provenance issuance, registry availability,
+native-Linux launcher acceptance, or funded acceptance.
