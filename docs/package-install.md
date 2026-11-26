@@ -58,8 +58,10 @@ executable, args `--no-install`, the absolute installed `src/cli.ts`, and `mcp`,
 plus explicit `DOGFOOD_WALLET_DIR`. For global npm installs, locate the package
 under `npm root -g` plus `/@dogfood/wallet/src/cli.ts`. No client cwd support is assumed. Global
 installation and native launchers outside Linux remain separate release gates.
-The existing Ubuntu CI package check directly executes the local installed launcher
-for help/doctor; it does not replace the launcher with `bun <bin-path>` on Linux.
+The package verifier's Ubuntu/Linux path directly executes the local installed
+launcher for help/doctor; it does not replace it with `bun <bin-path>` on Linux.
+This path passed locally under Ubuntu/WSL2 at `f320d007` (details below);
+that run does not establish GitHub-hosted CI acceptance.
 
 ## Reproducible acceptance
 
@@ -105,14 +107,41 @@ through `prepublishOnly` on ordinary manual publication; do not bypass lifecycle
 scripts for publishing. The workflow uses GitHub-hosted Ubuntu, Bun 1.3.9 and an
 OIDC-capable Node/npm toolchain. No npm token secret is used.
 
-Local candidate gates pass at the reviewed candidate
-`2086f0ca62285fa2139e680d8c1f3dd02589a31f`; this documentation has been
-reconciled for re-review. Hosted CI and native Linux launcher evidence remain
-unverified. A fresh independent re-review is required before push or any
-human npm phase.
+The reviewed release candidate is `f320d007ee2d5dd6abd11b9ef843b395bef4d4c6`;
+`main` == `origin/main` was verified there before this documentation-only
+evidence update. That candidate's reviewed docs-only reconciliation was already
+pushed. Full-suite/typecheck evidence (**1,526 tests passed**) belongs to product
+predecessor `2086f0ca62285fa2139e680d8c1f3dd02589a31f`, not a rerun at
+`f320d007`; the docs-only change's package tests were reviewed separately.
 
-After that re-review and the authorized merge/push, the human release owner
-must follow this manual-first sequence:
+**Native Linux launcher acceptance: PASS at `f320d007`.** Card `t_95444d59`
+passed unchanged `bun run verify:package` on Ubuntu 24.04.3 / WSL2, Linux x86_64,
+with official Bun 1.3.9. Installed `node_modules/.bin/dogfood-wallet` help/doctor
+ran directly via shebang/PATH, not `bun <bin-path>`. Both fetch-denying preload
+and auto-install-disable markers passed, using an explicit disposable never-funded
+vault and unrelated cwd. Installed CLI/address/status, MCP discovery/address/status
+and ALLOWLIST denial, 63 runtime-module imports and merchant missing-payee
+rejection passed. The controller reviewed the full 90-line package log and
+commands, verified a clean worktree/diff and confirmed tool/home/tmp cleanup.
+
+The `f320d007` package was **@dogfood/wallet@0.1.0 — 78 files, 243,841 packed
+bytes / 833,120 unpacked bytes**. These are that candidate's measured sizes,
+not sizes for a later tarball containing this documentation update. Retained WSL
+evidence is `/home/futureman19/.cache/t_95444d59/` (`commands.sh`, `install.log`,
+`verify-package.log`):
+
+- `verify-package.log` SHA-256:
+  `7b6fdf924280766fbd7bbff2b92629b85629bdea37de69d1694adcb7f935e3bc`.
+- `commands.sh` SHA-256:
+  `35a06d5b1ec1a9661b1bf45ccc6f6349663d1a6e16a8cf822923fe9e4177cdda`.
+
+Hosted CI, npm registry installation/publication, provenance issuance and
+trusted-publisher configuration remain unverified. Funded acceptance and explicit
+owner release authorization remain gated. Native Linux local-launcher acceptance
+does not prove global registry installation or acceptance on other platforms.
+
+Only after explicit release authorization, the human release owner must follow
+this manual-first sequence:
 
 1. Create and own the free `dogfood` organization on npmjs.com (free for
    public packages), and enable two-factor authentication on the npm account.
@@ -149,4 +178,4 @@ configures registry trust, publishes, or creates tags automatically.
 Dependency/license and security review, OS/ACL/durability and recovery acceptance,
 and explicit release authorization remain human gates. Local green checks do not
 prove registry authentication, provenance issuance, registry availability,
-native-Linux launcher acceptance, or funded acceptance.
+global registry-installed launcher acceptance, or funded acceptance.

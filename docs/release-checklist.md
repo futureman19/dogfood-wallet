@@ -1,21 +1,28 @@
 # First registry release checklist — @dogfood/wallet
 
-Status: **local candidate gates pass — documentation reconciled for re-review;
-NOT release-authorized.** The named local gates below pass at the exact
-candidate `2086f0ca62285fa2139e680d8c1f3dd02589a31f`. Hosted CI and native
-Linux launcher evidence remain unverified. Nothing here establishes registry
-availability, publication, provenance issuance, native-Linux acceptance, or
-final release authorization. A fresh independent re-review is required before
-push or any human npm phase.
+Status: **native Linux launcher acceptance PASS; NOT release-authorized.**
+The reviewed release candidate is `f320d007ee2d5dd6abd11b9ef843b395bef4d4c6`.
+Its native Linux package gate passed; full-suite/typecheck evidence belongs to
+product predecessor `2086f0ca`, not to a full-suite rerun at `f320d007`.
+Hosted CI, npm registry installation/publication, provenance, trusted-publisher
+configuration, funded acceptance and explicit owner release authorization remain
+unverified/gated. Local acceptance does not authorize the human npm phase.
 
 This document is operational, not product docs — it stays out of the package
 (the `files` allowlist controls what ships; this file is not in it).
 
-## Phase 0 — preflight (refreshed 2026-11-25 at exact candidate `2086f0ca`)
+## Phase 0 — preflight (refreshed 2026-11-25)
 
-Candidate: `2086f0ca62285fa2139e680d8c1f3dd02589a31f` (`main` == `origin/main`
-and working tree clean when dispatched). The evidence below is for that exact
-SHA and supersedes the earlier `ad6b878`-era preflight.
+Candidate: `f320d007ee2d5dd6abd11b9ef843b395bef4d4c6`; `main` == `origin/main`
+was verified there before this documentation-only evidence update. The reviewed
+`f320d007` documentation reconciliation was already pushed; it changed no product
+code and its package tests were reviewed separately. Evidence scopes are pinned
+below rather than implying every gate ran at the same SHA.
+
+### Product predecessor — `2086f0ca62285fa2139e680d8c1f3dd02589a31f`
+
+These historical product gates supersede the earlier `ad6b878`-era preflight.
+They are not full-suite/typecheck evidence at `f320d007`.
 
 - [x] Independent S9 repair review: focused inbox-tip exclusion tests
       **28/28**; full `bun test` **1526 passed / 0 failed** (9,586 expect
@@ -32,9 +39,6 @@ SHA and supersedes the earlier `ad6b878`-era preflight.
       MCP discovery, `message_decrypt` pin, address/status and ALLOWLIST
       denial, optional module imports, merchant missing-payee rejection.
       Network forbidden at smoke time.
-- [x] Pack inventory: **@dogfood/wallet@0.1.0 — 78 files, 243,389 B packed /
-      831,973 B unpacked** — exactly the `files` allowlist + package.json; no
-      tests/site/scripts/internal docs.
 - [x] Version decision: ship **0.1.0** as-is (never published; no bump needed
       for the manual bootstrap).
 - [x] Tag namespace clean (0 tags); local npm CLI 11.6.2 (≥11.5.1 ✓);
@@ -51,7 +55,39 @@ SHA and supersedes the earlier `ad6b878`-era preflight.
       test failures during a WoC rate-limit window; immediate re-run was
       clean. If `prepublishOnly` aborts at publish time, wait ~2 min and
       re-run `npm publish --access public`.
-- [ ] **Scope prerequisite (human):** registry search shows **0 packages
+### Native Linux package acceptance — `f320d007ee2d5dd6abd11b9ef843b395bef4d4c6`
+
+- [x] **PASS** — card `t_95444d59` ran the unchanged `bun run verify:package`
+      under Ubuntu 24.04.3 / WSL2, Linux x86_64, with official Bun 1.3.9.
+      The controller reviewed retained commands and the full 90-line package
+      log and verified a clean worktree/diff.
+- [x] Installed `node_modules/.bin/dogfood-wallet` help/doctor executed directly
+      through its shebang/PATH, **not** `bun <bin-path>`. Fetch-denying preload
+      and auto-install-disable markers passed for both, with an explicit
+      disposable never-funded vault and unrelated cwd.
+- [x] Installed CLI/address/status, MCP discovery/address/status/ALLOWLIST
+      denial, **63 runtime-module imports**, and merchant missing-payee
+      rejection passed.
+- [x] Candidate pack inventory: **@dogfood/wallet@0.1.0 — 78 files,
+      243,841 packed bytes / 833,120 unpacked bytes** at `f320d007`.
+      These replace the predecessor's package sizes; they do not describe a
+      later tarball rebuilt with this documentation update.
+- Retained WSL evidence: `/home/futureman19/.cache/t_95444d59/`
+      (`commands.sh`, `install.log`, `verify-package.log`). Tool/home/tmp
+      cleanup was confirmed.
+- `verify-package.log` SHA-256:
+      `7b6fdf924280766fbd7bbff2b92629b85629bdea37de69d1694adcb7f935e3bc`.
+- `commands.sh` SHA-256:
+      `35a06d5b1ec1a9661b1bf45ccc6f6349663d1a6e16a8cf822923fe9e4177cdda`.
+
+### Remaining release gates
+
+- [ ] Hosted CI acceptance; npm registry installation/publication, provenance
+      issuance and trusted-publisher configuration remain unverified.
+- [ ] Funded acceptance and explicit owner release authorization remain gated.
+      Native Linux local-launcher acceptance is not global registry-install
+      acceptance or evidence for other operating systems.
+- [ ] **Scope prerequisite (human):** the prior registry search showed **0 packages
       under `@dogfood`**. Before publishing, confirm you own (or create,
       free for public packages) the npm org `dogfood` at
       npmjs.com/org/create — a scoped first publish requires membership in
