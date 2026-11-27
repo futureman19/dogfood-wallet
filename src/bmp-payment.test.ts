@@ -1,11 +1,12 @@
 import { expect, spyOn, test } from 'bun:test';
-import { PrivateKey, Transaction } from '@bsv/sdk';
+import { MerklePath, PrivateKey, Transaction } from '@bsv/sdk';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import * as vault from './vault';
 import { acceptBmpOffer } from './bmp-agreement';
-import { decodeWire } from './bmp-agent-wire';
+import { verifyBmpAgent } from './bmp-agent';
+import { decodeWire, signWire } from './bmp-agent-wire';
 import { prepareBmpPayment } from './bmp-payment';
 import { inspectPaymentHold } from './payment-guard';
 const v = JSON.parse(readFileSync(new URL('../testdata/bmp-agent/positive.json', import.meta.url), 'utf8')),
@@ -28,7 +29,7 @@ const fee = { feeSats: 100, maxFeeSats: 100 },
     maxPerDaySats: 2600,
     maxFeeSats: 100,
   };
-async function fixture() {
+async function fixture(select = true) {
   const root = mkdtempSync(join(tmpdir(), 'd2-pay-'));
   const s = spyOn(PrivateKey, 'fromRandom').mockImplementation(() => new PrivateKey(1));
   try {
@@ -42,7 +43,7 @@ async function fixture() {
       JSON.stringify({ ...JSON.parse(readFileSync(join(root, 'policy.json'), 'utf8')), bmp: p }),
     );
   set(policy);
-  await acceptBmpOffer(root, decodeWire(wire('accept')), v.now, rows('accept'));
+  if (select) await acceptBmpOffer(root, decodeWire(wire('accept')), v.now, rows('accept'));
   return {
     root,
     set,
@@ -73,6 +74,71 @@ test('signed offline result and byte-identical keyless retry at daily cap', asyn
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+for (const delta of [600, 601]) test(`PAYMENT signed at +${delta} outlives ACK and replays unchanged`, async () => {
+  const { root } = await fixture();
+  try {
+    const h = rows('payment'), created = v.now + delta;
+    const pay = (at: number, history = h) => prepareBmpPayment(root, history, at, sources, fee);
+    const r = await pay(created);
+    const w = verifyBmpAgent(Buffer.from(r.envelopeHex, 'hex'), created + 1, h);
+    expect([w.created, w.expires]).toEqual([created, created + 86400]);
+    expect(await pay(created + 1)).toEqual(r);
+    const restart = freshProcess(root, false, created + 1);
+    expect(restart.exitCode).toBe(0);
+    expect(JSON.parse(restart.stdout.toString())).toEqual(r);
+    const proof = new MerklePath(101, [[{offset: 0, hash: sources[0].txid, txid: true}, {offset: 1, hash: sources[1].txid}]]);
+    const changedProof = [{ ...sources[0], merklePathHex: proof.toHex() }, ...sources.slice(1)];
+    await expect(prepareBmpPayment(root, h, created + 1, changedProof, fee)).rejects.toThrow('BMP_RETRY_CONFLICT');
+    const changed = h.map((row, i) => ({ ...row, receivedAt: row.receivedAt + Number(i === h.length - 1) }));
+    await expect(pay(created + 1, changed)).rejects.toThrow('BMP_RETRY_CONFLICT');
+    await expect(pay(v.now + 1001)).rejects.toThrow('expired');
+    await expect(pay(w.expires + 1)).rejects.toThrow('expired');
+    writeFileSync(join(root, 'STOP_SPENDING'), '');
+    await expect(pay(created + 1)).rejects.toThrow('STOP_SPENDING');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('retry after original PAYMENT expiry within a long payBy returns only the expired original', async () => {
+  const { root } = await fixture(false);
+  try {
+    const h = rows('request');
+    const extend = (id: string, scalar: number, change: (body: any) => void) => {
+      const w = decodeWire(wire(id));
+      change(w.payload.body);
+      const envelope = Buffer.from(signWire(w, w.action, new PrivateKey(scalar)));
+      h.push({ envelope, receivedAt: v.now });
+      return new Bun.CryptoHasher('sha256').update(envelope).digest('hex');
+    };
+    const deliverBy = v.now + 3 * 86400;
+    const requestHash = extend('request', 1, b => { b.deliverBy = deliverBy; });
+    const offerHash = extend('offer', 2, b => Object.assign(b.terms, { requestHash, deliverBy, payBy: deliverBy - 1 }));
+    const accept = decodeWire(wire('accept'));
+    accept.payload.body.offerHash = offerHash;
+    const envelope = Buffer.from(await acceptBmpOffer(root, accept, v.now, h));
+    h.push({ envelope, receivedAt: v.now });
+    const acceptHash = new Bun.CryptoHasher('sha256').update(envelope).digest('hex');
+    extend('ack', 2, b => Object.assign(b, { offerHash, acceptHash }));
+    const pay = (at: number) => prepareBmpPayment(root, h, at, sources, fee);
+    const original = await pay(v.now + 601);
+    const later = v.now + 601 + 86401;
+    const load = spyOn(vault, 'loadVault');
+    try {
+      expect(await pay(later)).toEqual(original);
+      expect(() => verifyBmpAgent(Buffer.from(original.envelopeHex, 'hex'), later, h)).toThrow('expired');
+      expect(load).not.toHaveBeenCalled();
+    } finally { load.mockRestore(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+test('ACK must already be fresh on receipt; no first preparation after payBy', async () => {
+  const { root } = await fixture();
+  try {
+    const h = rows('payment');
+    await expect(prepareBmpPayment(root, h, v.now + 1001, sources, fee)).rejects.toThrow('expired');
+    h[h.length - 1].receivedAt = v.now + 601;
+    await expect(prepareBmpPayment(root, h, v.now + 601, sources, fee)).rejects.toThrow();
+    expect(inspectPaymentHold(root).pending).not.toBe('valid');
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 test('holds, absent ACK, disabled policy, bad source and fee-inclusive caps deny before decryption', async () => {
   const { root, pay, set } = await fixture();
@@ -129,7 +195,7 @@ test('crash after transaction signing leaves durable raw and no second signature
   }
 });
 // Each invocation imports a fresh wallet module graph, not an in-process cache.
-function freshProcess(root: string, stopAfterReserve = false) {
+function freshProcess(root: string, stopAfterReserve = false, now = v.now) {
   return Bun.spawnSync(
     [
       process.execPath,
@@ -149,7 +215,7 @@ function freshProcess(root: string, stopAfterReserve = false) {
           root,
           stop: stopAfterReserve,
           history: rows('payment').map((r) => ({ ...r, envelope: r.envelope.toString('hex') })),
-          now: v.now,
+          now,
           sources,
           fee,
         }),

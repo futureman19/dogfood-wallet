@@ -71,7 +71,10 @@ function checkedHistory(history: BmpHistory, now: number) {
   // D1 authenticates all preceding rows at their local receive times, then the
   // final row in that context. Decode only those same immutable copies below.
   const verified = verifyBmpAgent(last.envelope, last.receivedAt, rows);
-  return [...rows.map((row) => decodeWire(row.envelope)), verified];
+  return {
+    entries: [...rows.map((row) => decodeWire(row.envelope)), verified],
+    historyHash: hash(JSON.stringify([...rows, last].map(r => [hash(r.envelope), r.receivedAt]))),
+  };
 }
 function select(entries: Entry[], kind: string, digest: string) {
   const e = entries.find((w) => w.action === kind && hash(w.envelope) === digest);
@@ -153,7 +156,7 @@ async function agree(
   return withPaymentGuard<Uint8Array>(root, 'bmp-agent-agree', async (guard) => {
     bmpEnabled(root);
     const w = prepareWire(input, action),
-      entries = checkedHistory(history, now);
+      { entries } = checkedHistory(history, now);
     need(w.created <= now + 300 && now <= w.expires, 'expired');
     const p = w.payload,
       requester = action === 'ACCEPT',
@@ -225,10 +228,10 @@ export function acknowledgeBmpAcceptance(root: string, input: Candidate, now: nu
 /** Public evidence only; the payment signer must acquire the guard and recheck policy. */
 export function resolveBmpPaymentAgreement(root: string, history: BmpHistory, now: number) {
   rootCheck(root);
-  const entries = checkedHistory(history, now),
+  const { entries, historyHash } = checkedHistory(history, now),
     ack = entries[entries.length - 1]!;
   need(ack.action === 'ACCEPT_ACK', 'BMP_ACK_REQUIRED');
-  need(now <= ack.expires, 'expired');
+  // checkedHistory authenticated the ACK at its trusted local receipt time.
   const {
     threadId,
     body: { offerHash, acceptHash },
@@ -261,6 +264,7 @@ export function resolveBmpPaymentAgreement(root: string, history: BmpHistory, no
     threadId: threadId as string,
     offerHash: offerHash as string,
     acceptHash: acceptHash as string,
+    historyHash,
     ackHash: hash(ack.envelope),
     terms,
   };

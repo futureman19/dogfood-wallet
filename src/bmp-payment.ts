@@ -16,6 +16,7 @@ import {
 import { withPaymentGuard } from './payment-guard';
 import { loadVault } from './vault';
 
+export type BmpPaymentSource = BmpTxSource;
 export type BmpPaymentResult = BmpTxSigned & { status: 'signed-not-broadcast'; envelopeHex: string };
 const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 function need(v: unknown, reason: string): asserts v {
@@ -40,7 +41,7 @@ export async function prepareBmpPayment(
   root: string,
   history: BmpHistory,
   now: number,
-  sources: readonly BmpTxSource[],
+  sources: readonly BmpPaymentSource[],
   feePolicy: BmpTxFee,
 ): Promise<BmpPaymentResult> {
   assertBmpRoot(root);
@@ -48,16 +49,21 @@ export async function prepareBmpPayment(
     bmpEnabled(root);
     const a = resolveBmpPaymentAgreement(root, history, now),
       { offerHash, acceptHash, requester, provider, threadId, ackHash } = a;
-    const entries = a.entries,
-      ack = entries[entries.length - 1]!;
+    const entries = a.entries;
     const { priceSats, paymentAddress } = a.terms,
       terms = { offerHash, acceptHash, requesterPubkey: requester.pubkey, paymentAddress, priceSats };
     const fee = { feeSats: feePolicy.feeSats, maxFeeSats: feePolicy.maxFeeSats };
     const handle = buildBmpPaymentTx(terms, sources, fee),
       { feeSats, outpoints } = handle,
       debit = priceSats + feeSats;
-    const pair = digest(offerHash + acceptHash),
-      fingerprint = digest(JSON.stringify([pair, ackHash, outpoints, fee.feeSats, fee.maxFeeSats]));
+    const pair = digest(offerHash + acceptHash);
+    const prior = readBmpRecord(root, `payment-${pair}`) as {
+      fingerprint: string;
+      created: number;
+      expires: number;
+      resultHash: string;
+      result: BmpPaymentResult;
+    } | null;
     const prefix = {
       profile: 'bmp-agent/1',
       messageId: digest('BMP PAYMENT ' + pair).slice(0, 32),
@@ -65,8 +71,10 @@ export async function prepareBmpPayment(
       from: requester,
       to: provider,
     };
-    const created = ack.created,
-      expires = ack.expires;
+    const created = prior ? prior.created : now, expires = created + 86400;
+    need(!prior || (prior.expires === expires && created <= now), 'BMP_RECORD');
+    const fingerprint = digest(JSON.stringify(['BMP-PAYMENT-V1', a.historyHash, terms, prefix, outpoints,
+      handle.parentProofs, fee, created, expires]));
     const wire = (txid: string, atomicBeef?: string) =>
       prepareWire(
         {
@@ -79,11 +87,7 @@ export async function prepareBmpPayment(
       );
     const placeholder = wire('00'.repeat(32));
     validateContext(placeholder.payload, 'PAYMENT', entries, now, expires);
-    const logs = matchingLogs(root, pair),
-      prior = readBmpRecord(root, `payment-${pair}`) as {
-        fingerprint: string;
-        result: BmpPaymentResult;
-      } | null;
+    const logs = matchingLogs(root, pair);
     const intent = readBmpRecord(root, `intent-${pair}`) as { fingerprint: string; id: string } | null;
     const claims = outpoints.map(
       (point) => readBmpRecord(root, `coin-${digest(point)}`) as { pair: string } | null,
@@ -101,7 +105,8 @@ export async function prepareBmpPayment(
       need(
         logs.length === 1 &&
           row.paymentId === intent.id &&
-          row.resultHash === digest(JSON.stringify(r)) &&
+          row.resultHash === prior.resultHash &&
+          prior.resultHash === digest(JSON.stringify(r)) &&
           row.amount === priceSats &&
           row.fee === feeSats &&
           row.status === 'signed-not-broadcast',
@@ -123,8 +128,9 @@ export async function prepareBmpPayment(
         vout: 0,
         paymentId: r.paymentId,
       });
-      const signed = readBmpRecord(root, `signed-${pair}`) as { rawTx: string } | null;
-      need(checked.feeSats === feeSats && signed?.rawTx === r.rawTx, 'BMP_RECORD');
+      const signed = readBmpRecord(root, `signed-${pair}`) as { rawTx: string; fingerprint: string; created: number; expires: number } | null;
+      need(checked.feeSats === feeSats && signed?.rawTx === r.rawTx &&
+        signed.fingerprint === fingerprint && signed.created === created && signed.expires === expires, 'BMP_RECORD');
       chargedDay = new Date(row.t).toISOString().slice(0, 10);
     } else
       need(
@@ -165,12 +171,13 @@ export async function prepareBmpPayment(
     gate();
     const { key } = loadVault(root);
     const tx = await signBmpPaymentTx(handle, key, gate, (rawTx) =>
-      writeBmpRecord(root, `signed-${pair}`, { fingerprint, rawTx }),
+      writeBmpRecord(root, `signed-${pair}`, { fingerprint, created, expires, rawTx }),
     );
     const w = wire(tx.txid, tx.atomicBeef);
     const envelopeHex = Buffer.from(signWire(w, 'PAYMENT', key, undefined, undefined, gate)).toString('hex');
     const result: BmpPaymentResult = { ...tx, status: 'signed-not-broadcast', envelopeHex };
-    writeBmpRecord(root, `payment-${pair}`, { fingerprint, result });
+    const resultHash = digest(JSON.stringify(result));
+    writeBmpRecord(root, `payment-${pair}`, { fingerprint, created, expires, resultHash, result });
     guard.log({
       t: new Date().toISOString(),
       kind: 'bmp-agent-pay',
@@ -182,7 +189,7 @@ export async function prepareBmpPayment(
       txid: tx.txid,
       bmpPaymentId: tx.paymentId,
       pair,
-      resultHash: digest(JSON.stringify(result)),
+      resultHash,
     });
     return result;
   });

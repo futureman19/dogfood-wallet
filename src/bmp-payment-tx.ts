@@ -1,7 +1,28 @@
 // C2 offline shape boundary. The caller authenticates the agreement and authorizes key access.
-import { Beef, LockingScript, P2PKH, PrivateKey, PublicKey, Spend, Transaction } from '@bsv/sdk';
+import {
+  BEEF_V1,
+  Beef,
+  BeefTx,
+  MerklePath,
+  LockingScript,
+  P2PKH,
+  PrivateKey,
+  PublicKey,
+  Spend,
+  Transaction,
+} from '@bsv/sdk';
 import { strictP2pkhAddress } from './osp-address';
-import { parseBmpRaw, decodeBmpBeef, need, MAX_BYTES, MAX_INPUTS, MAX_MONEY } from './bmp-payment-tx-wire';
+import {
+  parseBmpRaw,
+  decodeBmpBeef,
+  encodeBmpBeef,
+  parseParentPath,
+  bindsParent,
+  need,
+  MAX_BYTES,
+  MAX_INPUTS,
+  MAX_MONEY,
+} from './bmp-payment-tx-wire';
 export type BmpTxTerms = {
   offerHash: string;
   acceptHash: string;
@@ -9,7 +30,14 @@ export type BmpTxTerms = {
   paymentAddress: string;
   priceSats: number;
 };
-export type BmpTxSource = { rawTx: string; txid: string; vout: number; satoshis: number; sequence?: number };
+export type BmpTxSource = {
+  rawTx: string;
+  txid: string;
+  vout: number;
+  satoshis: number;
+  sequence?: number;
+  merklePathHex?: string;
+};
 export type BmpTxFee = { feeSats: number; maxFeeSats: number };
 export type BmpTxClaim = {
   offerHash: string;
@@ -20,7 +48,13 @@ export type BmpTxClaim = {
 };
 export type BmpTxVerified = { txid: string; paymentId: string; feeSats: number };
 export type BmpTxSigned = BmpTxVerified & { rawTx: string; atomicBeef: string };
-export type BmpTxPrepared = Readonly<{ feeSats: number; changeSats: number; outpoints: readonly string[] }>;
+export type BmpTxPrepared = Readonly<{
+  feeSats: number;
+  changeSats: number;
+  outpoints: readonly string[];
+  /** Unique parents in first-input order, with original validated proof bytes (not SDK-merged bytes). */
+  parentProofs: readonly (readonly [string, string | null])[];
+}>;
 
 const FINAL = 0xffffffff,
   p2pkh = new P2PKH();
@@ -143,7 +177,10 @@ export function verifyBmpPaymentTx(
   need(claim.paymentId === undefined || claim.paymentId === paymentId, 'payment-id');
   return { txid, paymentId, feeSats };
 }
-const prepared = new WeakMap<BmpTxPrepared, { tx: Transaction; a: BmpTxTerms; parents: string[] }>();
+const prepared = new WeakMap<
+  BmpTxPrepared,
+  { tx: Transaction; a: BmpTxTerms; parents: string[]; bundle: Beef }
+>();
 /** Keyless preflight/build. The mutable SDK transaction never escapes. */
 export function buildBmpPaymentTx(
   terms: BmpTxTerms,
@@ -158,10 +195,12 @@ export function buildBmpPaymentTx(
   const tx = new Transaction(1, [], [], 0),
     points = new Set<string>(),
     raws = new Map<string, string>(),
-    byId = new Map<string, Transaction>();
+    byId = new Map<string, Transaction>(),
+    byProof = new Map<string, MerklePath>(),
+    assignments = new Map<string, string>();
   let sum = 0,
     size = 0;
-  for (const { rawTx, txid, vout, satoshis, sequence } of sources) {
+  for (const { rawTx, txid, vout, satoshis, sequence, merklePathHex } of sources) {
     need(sequence === undefined || sequence === FINAL, 'sequence');
     need(hash(txid) && uint(vout, FINAL), 'missing-prevout');
     const point = `${txid}.${vout}`;
@@ -175,6 +214,20 @@ export function buildBmpPaymentTx(
       byId.set(txid, parent);
       raws.set(txid, rawTx);
     } else need(raws.get(txid) === rawTx, 'missing-prevout');
+    if (merklePathHex !== undefined) {
+      need(typeof merklePathHex === 'string' && merklePathHex.length <= MAX_BYTES * 2, 'merkle-path');
+      let path = byProof.get(merklePathHex);
+      if (!path) {
+        need((size += merklePathHex.length) <= MAX_BYTES * 2, 'merkle-path');
+        path = parseParentPath(merklePathHex);
+        byProof.set(merklePathHex, path);
+      }
+      need(
+        bindsParent(path, txid) && (!assignments.has(txid) || assignments.get(txid) === merklePathHex),
+        'merkle-path',
+      );
+      assignments.set(txid, merklePathHex);
+    }
     const coin = parent.outputs[vout];
     need(coin, 'missing-prevout');
     need(uint(satoshis, MAX_MONEY) && satoshis === coin.satoshis, 'prevout-value');
@@ -189,9 +242,31 @@ export function buildBmpPaymentTx(
   tx.addOutput({ satoshis: 0, lockingScript: s.commitment });
   if (changeSats) tx.addOutput({ satoshis: changeSats, lockingScript: s.payer });
   // Reserve space for base64 evidence and BMP JSON fields before any key access.
-  need(size / 2 + tx.inputs.length * 150 + raws.size + 256 <= 47000, 'encoding');
-  const handle = Object.freeze({ feeSats, changeSats, outpoints: Object.freeze([...points]) });
-  prepared.set(handle, { tx, a, parents: [...raws.values()] });
+  need(size / 2 + tx.inputs.length * 150 + raws.size * 4 + 256 <= 47000, 'encoding');
+  const parentProofs = Object.freeze(
+    [...raws.keys()].map((id) => Object.freeze([id, assignments.get(id) ?? null] as const)),
+  );
+  const handle = Object.freeze({ feeSats, changeSats, outpoints: Object.freeze([...points]), parentProofs });
+  // Merge compatible paths before key access. Avoid the SDK's implicit assignment
+  // of unmarked sibling leaves to transactions that supplied no proof.
+  const bundle = new Beef(BEEF_V1),
+    indices = new Map<string, number>();
+  for (const [hex, path] of byProof) indices.set(hex, bundle.mergeBump(path));
+  for (const path of bundle.bumps) parseParentPath(path.toHex()); // combined limits and roots
+  const pending = new Map(byId);
+  while (pending.size) {
+    const before = pending.size;
+    for (const [id, parent] of pending) {
+      if (parent.inputs.some((input) => pending.has(input.sourceTXID!))) continue;
+      const hex = assignments.get(id),
+        index = hex === undefined ? undefined : indices.get(hex);
+      if (index !== undefined) need(bindsParent(bundle.bumps[index], id), 'merkle-path');
+      bundle.txs.push(BeefTx.fromRawTx(Buffer.from(raws.get(id)!, 'hex'), index));
+      pending.delete(id);
+    }
+    need(pending.size < before, 'atomic-beef');
+  }
+  prepared.set(handle, { tx, a, parents: [...raws.values()], bundle });
   return handle;
 }
 /** Internal explicit-key primitive: caller must reserve before signing. */
@@ -214,9 +289,7 @@ export async function signBmpPaymentTx(
   const claim = { offerHash: a.offerHash, vout: 0 };
   const result = verifyBmpPaymentTx(a, rawTx, raws, claim);
   need(result.feeSats === handle.feeSats, 'fee');
-  const bundle = new Beef();
-  for (const raw of [...raws, rawTx]) bundle.mergeRawTx(Buffer.from(raw, 'hex'));
-  const atomicBeef = Buffer.from(bundle.toBinaryAtomic(result.txid)).toString('base64');
+  const atomicBeef = encodeBmpBeef(p.bundle, rawTx, result.txid);
   verifyBmpPaymentBeef(a, atomicBeef, { ...claim, paymentId: result.paymentId });
   return { ...result, rawTx, atomicBeef };
 }

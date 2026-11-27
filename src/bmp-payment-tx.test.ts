@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { Beef, PrivateKey, Transaction } from '@bsv/sdk';
+import { createHash } from 'node:crypto';
+import { Beef, MerklePath, PrivateKey, Transaction } from '@bsv/sdk';
 import { verifyBmpAgent } from './bmp-agent';
 import * as shape from './bmp-payment-tx';
 
@@ -111,4 +112,125 @@ test('offline source checks precede key use', () => {
   expect(() => build([s[0], s[0]])).toThrow(/^duplicate-input$/);
   expect(() => build(s, { feeSats: 101, maxFeeSats: 100 })).toThrow(/^fee$/);
   expect(() => build(s, { feeSats: 701, maxFeeSats: 701 })).toThrow(/^insufficient-value$/);
+});
+
+// C4 four-leaf fixture construction; independent hashes, not SDK-computed expectations.
+const digest = (b: Buffer) => createHash('sha256').update(createHash('sha256').update(b).digest()).digest();
+test('complementary and compound proofs yield the same root; missing/conflicting branches fail', async () => {
+  const s = funding(),
+    a = goldenTerms(),
+    ids = s.map((p: shape.BmpTxSource) => p.txid);
+  const leaves = [
+    digest(Buffer.from('coinbase')),
+    ...ids.map((id: string) => Buffer.from(id, 'hex').reverse()),
+    digest(Buffer.from('fourth')),
+  ];
+  const pair = (i: number) => digest(Buffer.concat(leaves.slice(i, i + 2)));
+  const root = digest(Buffer.concat([pair(0), pair(2)]))
+    .reverse()
+    .toString('hex');
+  const leaf = (i: number) => '0' + i + (i === 1 || i === 2 ? '02' : '00') + leaves[i].toString('hex');
+  const left = '650202' + leaf(0) + leaf(1) + '010100' + pair(2).toString('hex');
+  const right = '650202' + leaf(2) + leaf(3) + '010000' + pair(0).toString('hex');
+  const compound = '650204' + [0, 1, 2, 3].map(leaf).join('');
+  const build = (paths: string[]) =>
+    shape.buildBmpPaymentTx(
+      a,
+      s.map((p: shape.BmpTxSource, i: number) => ({ ...p, merklePathHex: paths[i] })),
+      proofsPolicy,
+    );
+  for (const bad of [compound + '010100' + '00'.repeat(32), '650203' + [0, 1, 2].map(leaf).join('') + '00'])
+    expect(() => build([bad, bad])).toThrow(/^merkle-path$/);
+  for (const paths of [
+    [left, right],
+    [compound + '00', compound + '00'],
+  ]) {
+    const result = await shape.signBmpPaymentTx(build(paths), new PrivateKey(1), () => {});
+    const b = Beef.fromBinaryStrict(Buffer.from(result.atomicBeef, 'base64'));
+    expect(b.bumps.length).toBe(1);
+    expect(b.txs.map((t) => t.bumpIndex)).toEqual([0, 0, undefined]);
+    for (const id of ids) expect(b.bumps[0].computeRoot(id)).toBe(root);
+  }
+});
+
+const proofsPolicy = { feeSats: positives[0].fee, maxFeeSats: positives[0].fee };
+const single = (id: string, h: number) => MerklePath.fromCoinbaseTxidAndHeight(id, h).toHex();
+for (const mode of ['none', 'partial', 'distinct', 'compound'] as const)
+  test(`V1 exact wire, subject last, SDK roundtrip: ${mode}`, async () => {
+    const sources: shape.BmpTxSource[] = funding(),
+      a = goldenTerms(),
+      c = positives[0];
+    const ids = sources.map((s) => s.txid);
+    const compound = new MerklePath(101, [
+      [
+        { offset: 0, hash: '11'.repeat(32) },
+        { offset: 1, hash: ids[0], txid: true },
+        { offset: 2, hash: ids[1], txid: true },
+        { offset: 3, hash: '44'.repeat(32) },
+      ],
+      [],
+    ]).toHex();
+    const paths =
+      mode === 'none'
+        ? []
+        : mode === 'compound'
+          ? [compound]
+          : ids.slice(0, mode === 'partial' ? 1 : 2).map((id, i) => single(id, 100 + i));
+    const index = (i: number) => (mode === 'compound' ? 0 : paths[i] ? i : undefined);
+    sources.forEach((s, i) => {
+      const n = index(i);
+      if (n !== undefined) s.merklePathHex = paths[n];
+    });
+    const handle = shape.buildBmpPaymentTx(a, sources, proofsPolicy);
+    const snapshot = sources.map((s) => [s.txid, s.merklePathHex ?? null] as const);
+    sources.forEach((s) => {
+      delete s.merklePathHex;
+    });
+    expect(handle.parentProofs).toEqual(snapshot);
+    expect(Object.isFrozen(handle.parentProofs) && handle.parentProofs.every(Object.isFrozen)).toBe(true);
+    const r = await shape.signBmpPaymentTx(handle, new PrivateKey(1), () => {});
+    expect(r.rawTx).toBe(c.raw);
+    const hex = Buffer.from(r.atomicBeef, 'base64').toString('hex');
+    const prefix = '01010101' + Buffer.from(r.txid, 'hex').reverse().toString('hex') + '0100beef';
+    const entries = sources.map((s, i) => s.rawTx + (index(i) === undefined ? '00' : '010' + index(i)));
+    const header = prefix + '0' + paths.length + paths.join('') + '03';
+    expect(hex).toBe(header + entries.join('') + r.rawTx + '00');
+    const decoded = Beef.fromBinaryStrict(Buffer.from(hex, 'hex'));
+    expect(decoded.atomicTxid).toBe(r.txid);
+    expect(decoded.txs.map((t) => t.txid)).toEqual([...ids, r.txid]);
+    expect(decoded.txs.map((t) => t.bumpIndex)).toEqual([index(0), index(1), undefined]);
+    expect(Buffer.from(decoded.toBinary()).toString('hex')).toBe(hex.slice(72));
+    const reject = (h: string) =>
+      expect(() => shape.verifyBmpPaymentBeef(a, Buffer.from(h, 'hex').toString('base64'), c)).toThrow(
+        /^atomic-beef$/,
+      );
+    reject(hex.slice(72));
+    reject(hex.slice(0, 72) + '0200beef' + hex.slice(80));
+    reject(header + r.rawTx + '00' + entries.join(''));
+    if (mode === 'distinct')
+      reject(header + sources[0].rawTx + '0101' + sources[1].rawTx + '0100' + r.rawTx + '00');
+  });
+
+test('preflight rejects unbound, malformed and oversized source proofs', () => {
+  const s = funding(),
+    a = goldenTerms(),
+    good = single(s[0].txid, 100);
+  for (const merklePathHex of [
+    null,
+    '',
+    'abcdg0',
+    good.toUpperCase(),
+    good + '00',
+    good.slice(0, -2),
+    'fd6400' + good.slice(2),
+    single(s[1].txid, 100),
+    good.slice(0, 8) + '00' + good.slice(10),
+    good.slice(0, 8) + '06' + good.slice(10),
+    '64ff',
+    '00'.repeat(65536),
+  ]) {
+    expect(() =>
+      shape.buildBmpPaymentTx(a, [{ ...s[0], merklePathHex } as shape.BmpTxSource, s[1]], proofsPolicy),
+    ).toThrow(/^merkle-path$/);
+  }
 });
