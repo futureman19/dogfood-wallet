@@ -14,6 +14,21 @@ Open source (MIT). Not a hosted wallet. Not a consumer portfolio app. No revenue
 - USDC on Base mainnet — [$0.001 settled by the wallet's own facilitator](https://basescan.org/tx/0xb5f3cb4356f37474dd5e3e80585c39d23958e1c03e706732b4eee8d76e9c43de)
 - USDC on Solana devnet — [fee-payer co-signed, payer needs no SOL](https://solscan.io/tx/25Ung41rJSNDtNVFuLLrsmZDnd3Lqf53vmENniQ3Eavf4PSCkWnJSRovP1Twy6ZGDpn6tLbX4YPCxVp9v7wACQpd?cluster=devnet)
 
+## BMP-0005 offline envelope library (D1)
+
+`src/bmp-agent.ts` verifies signed `bmp-agent/1` envelopes without a vault. Pass the receiver time in Unix seconds and, for contextual verification, ordered `{envelope, receivedAt}` records from your trusted local history. Pass an expected recipient to check its full principal. `null` history checks the individual envelope only; an empty array means no previous messages. History is bounded to 256 records / 4 MiB and isn't persisted. No root export, CLI command or MCP tool is provided.
+
+`signBmpAgent` takes an explicit absolute vault directory, validates the message and history before decryption, checks the sender against the vault key and honors `STOP_SPENDING`. Verification still works when signing is stopped. `ACCEPT`, `ACCEPT_ACK` and `PAYMENT` vault signing return `BMP_ACTION_GATED`. This slice does not construct or sign payment transactions, authorize ACCEPT_ACK, integrate the C3 SQLite store, validate SPV or identity evidence, transport messages, or broadcast. Wire vectors are not live interoperability or funded validation.
+
+From a source checkout with Bun and a disposable scratch directory (Bash):
+
+```bash
+export TMPDIR="$(mktemp -d)"; export TMP="$TMPDIR" TEMP="$TMPDIR" DOGFOOD_WALLET_DIR="$TMPDIR/unfunded"
+bun install --frozen-lockfile
+bun test src/bmp-agent*.test.ts
+bun run verify && bun run verify:package
+```
+
 ## Architecture
 
 DOGE owner treasury commands: `doge-address`, `doge-balance` and
