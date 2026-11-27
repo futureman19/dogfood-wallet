@@ -1,0 +1,16 @@
+# BMP-0005 D3A: read-only mainnet preflight
+
+From the Dogfood worktree run `bun --no-install scripts/bmp-d3a-preflight.ts` with no arguments. Use the telegram2 worker scratch directory for TMP, TEMP and TMPDIR, and set DOGFOOD_WALLET_DIR to an unused disposable scratch path for development tests. The harness does not use that variable. It creates two fresh explicitly rooted private QA vaults to exercise identity creation, then deletes them. **Never fund addresses from its report.** The funded card must create and protect its own fresh pair.
+
+The only live network reads are fixed WoC HTTPS mainnet GET routes. Responses are size/time bounded, redirects are errors, and 429 retries are paced and bounded. The harness checks treasury stop/lock state and uses only local public address metadata and the fixed read-only `atomic-test status` journal view. No default vault, unwrap of treasury material, signing of a payment, funding, or broadcast. The prospective broadcast boundary throws `BROADCAST_LOCKED` unconditionally. This script and its tests are not shipped in the package.
+
+The largest eligible confirmed non-mempool-spent treasury output must have the full original plain P2PKH lock, be at least 546 sats, and not be an atomic QA pool. `readEvidence` returns the accepted D2R source fields in memory, plus block header bytes and active-tip metadata. It checks txid, value, TSC proof converted to canonical BRC-74, header hash and Merkle root. WoC supplies the chain and unspent observations; this is neither an independent best-work chain nor a reservation. The public JSON report intentionally omits raw transactions, proofs, private paths and keys. A reported treasury source is **not** the future BMP payment input: that input will be a newly confirmed funding output owned by the requester.
+
+## Before any funded test
+
+- Controller review and a separate explicitly authorized card are required. Even a successful D3A does not authorize preparing spendable bytes.
+- Freeze a single 1,000-sat BMP payment with a 100-sat maximum payment fee. The one-input/two-output treasury projection is 226 sats (`10 + 148 + 2 × 34`), so funding the requester with 1,100 sats costs 1,326 sats including both fees. Treasury change is not spend. Never add the funding principal and payment principal twice. Refuse missing funds, dust change or projected debit over 1,500 sats. Verify actual inputs, outputs, fees and the exact funding outpoint under the treasury guard before signing; do not rely on this projection as a fee quote or bypass the guard if it cannot bind them.
+- Repeat public and journal checks, including reservations, unspent state and the killfile. Wait for the *new* funding parent to confirm and obtain its own proof. Supply its bytes and proof to D2R only under a fresh valid agreement, correct receive times and explicit bounded BMP policy. C4 independently needs trusted active headers, fresh conflict policy and its own evidence checks; a WoC snapshot is not delivery authorization.
+- Only the exact previously signed bytes may be retried for recovery. No replacement transaction, second payment, fallback funding source, automatic retry of a payment or deletion of holds.
+
+Offline: `bun test scripts/bmp-d3a*.test.ts src/bmp*.test.ts`, `bun run verify`, `bun run verify:package`.
