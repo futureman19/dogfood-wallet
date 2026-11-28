@@ -6,6 +6,8 @@ TypeScript source, not compiled Node JavaScript. **Bun >=1.3.9** must be install
 and available on PATH for generated launchers; 1.3.9 is the tested baseline.
 Node alone is not a supported runtime. npm installs the package; Bun runs the CLI.
 
+The package includes `src/chain-evidence.ts` and `src/chain-evidence-store.ts` as internal modules for [offline chain evidence](sovereignty-evidence.md). They add no package export, CLI command or MCP tool.
+
 ## Registry install (primary path)
 
 After the human-gated first registry release:
