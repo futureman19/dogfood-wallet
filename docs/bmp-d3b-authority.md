@@ -1,0 +1,30 @@
+# D3B controller interlock (Windows only)
+
+**Build/review: do not perform this procedure.** There is no grant writer in the runner and no environment unlock. `claimAuthority()` consumes the single slot before exposing a capability. The caller must retain that same capability and call `revalidate()` immediately before each authorized mutation (including funding, reconcile, signing and broadcast), after waits and without intervening asynchronous preparation. A throw means stop; do not catch and continue. A claim is not evidence of a successful payment.
+
+## Controller procedure — separate execution card only
+
+1. Kimi/telegram3 verifies the owner approvals and that this one run has never started. Review the complete runner, dependencies, operator and execution procedure. Push the **exact reviewed commit** to the expected repository's `main`. In the actual `C:\Users\futur\Desktop\dogfood-wallet-d3b-execution` checkout, verify `git remote get-url origin`, fetch `origin main` and independently compare the published `refs/heads/main`, local `refs/remotes/origin/main`, `HEAD`, and the approved full lowercase SHA. Verify `git status --porcelain=v1 -uall` is empty. The runner rechecks local refs, not the live remote. Do not use the build worktree. Use a trusted non-elevated Windows account, Git installation, dependencies and clean launch environment; stop other writers, runners and scratch pruning. Do not edit code or refs during execution.
+2. Use exactly `C:\Users\futur\.hermes\profiles\telegram2\cache\scratch\bmp-d3b-control` as the control directory. Verify the existing scratch parent and **every ancestor** is on the trusted local NTFS volume, is not a reparse point, and does not permit untrusted users to move/replace descendants. If the directory exists, any prior claim is known, or there is uncertainty about previous execution, **stop**. Do not reuse, replace, reset, or delete it. Set an external durable controller record on the execution card before issuing authority; never recreate a grant after cleanup, rollback, crash or uncertain power loss.
+3. Create that one directory atomically with a protected DACL **in the creation syscall**. In Windows PowerShell 5.1 as the runner user, obtain `$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value`. Use the existing reviewed `QaDirectory.Create` Win32 `CreateDirectoryW` wrapper (the `Add-Type` C# definition in `scripts/bmp-d3a-identities.ts`), with `$ds=[Security.AccessControl.DirectorySecurity]::new(); $ds.SetSecurityDescriptorSddlForm(('O:{0}D:P(A;OICI;FA;;;{0})' -f $sid))`. Pass the exact path and `$ds.GetSecurityDescriptorBinaryForm()` to the wrapper; **false**, including `ERROR_ALREADY_EXISTS`, is terminal. Never `mkdir` and tighten later. Do not run the QA identity routine itself. Verify owner and protected single current-user full-control ACE with object/container inheritance before proceeding.
+4. Set `$commit` to the independently reviewed SHA, `$issued` to `[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()` and `$expires` to `$issued + 7200000` (two hours for funding confirmation; maximum four hours). Create the following **ordered** value; all numeric values are JSON numbers. It must serialize to exactly one compact UTF-8 JSON object in the indicated key order, with no BOM, whitespace or trailing newline:
+
+   ```powershell
+   $body = [ordered]@{schema='BMP-D3B-ONE-RUN';commit=$commit;fundingCount=1;fundingSats=1100;fundingProjectedFeeSats=226;paymentCount=1;paymentSats=1000;paymentFeeSats=100;totalCapSats=1500;approval='Ill go with your recommended order';confirmation='I approve';issuedAt=$issued;expiresAt=$expires}
+   $bytes = [Text.UTF8Encoding]::new($false).GetBytes((ConvertTo-Json -InputObject $body -Compress))
+   ```
+
+5. Only the controller creates `authority.json`. Use the .NET Framework `FileStream` security-descriptor overload to set the file's protected DACL at creation, not a subsequent `Set-Acl`. With `$dir` set to the exact path above, perform this **once**:
+
+   ```powershell
+   $ErrorActionPreference = 'Stop'
+   $acl = [Security.AccessControl.FileSecurity]::new()
+   $acl.SetSecurityDescriptorSddlForm(('O:{0}D:P(A;;FA;;;{0})' -f $sid))
+   $f = [IO.FileStream]::new([IO.Path]::Combine($dir,'authority.json'), [IO.FileMode]::CreateNew, [Security.AccessControl.FileSystemRights]::FullControl, [IO.FileShare]::None, 4096, [IO.FileOptions]::WriteThrough, $acl)
+   try { $f.Write($bytes,0,$bytes.Length); $f.Flush($true) } finally { $f.Dispose() }
+   ```
+
+   Independently inspect the literal file path, raw bytes, owner, link count, reparse attributes and protected DACL. An error, partial write or mismatch is a stop, not permission to overwrite. Do not pre-create `claimed.json`. Authorize the separate runner invocation only after this readback.
+6. `claimed.json` is opened exclusively (`wx`) in the protected directory, inherits the single user-only ACE and is flushed before any capability returns. The immutable grant, file identities, marker contents, local checkout and both wall/elapsed time are checked again during execution. Expiry is exclusive. No second claim is permitted, even with the same content or after an unsuccessful attempt. Preserve the marker, grant and any holds. Windows file flush is not a transactional guarantee against directory/media loss or restoring an old backup. An absent marker is **not** proof that an earlier spend never happened. Timeout after funding is a held partial run, not permission for a second send, replacement or sweep.
+
+**Trust boundary:** telegram2 and telegram3 operate under the same Windows SID. The ACL excludes other ordinary accounts; it does not authenticate which agent wrote a file or restrain an administrator, the same user, or malicious code already executing in-process. Controller separation, protected ancestors and not recreating consumed state are procedural requirements, not cryptographic attribution. `revalidate()` cannot revoke an operation already dispatched. This build creates no live grant and tests only a separately compiled synthetic discriminator in a disposable repository.

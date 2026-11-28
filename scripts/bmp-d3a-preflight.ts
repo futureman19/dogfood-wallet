@@ -35,10 +35,11 @@ export function reservations(status: {policy:{address:string;network:string};pen
 }
 function treasuryReservations(){return reservations(JSON.parse(execFileSync(process.execPath,['--no-install',join(treasuryRoot,'treasury.ts'),'atomic-test','status'],{encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:15000})));}
 type Read=(url:string,options:RequestInit)=>Promise<Response>;
-export function mainnetReader(trace:Trace[], request:Read=(url,opts)=>fetch(url,opts),sleep=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms))){
+export function mainnetReader(trace:Trace[], request:Read=(url,opts)=>fetch(url,opts),sleep=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms)),requester?:string){
+ if(requester!==undefined && !/^1[1-9A-HJ-NP-Za-km-z]{25,34}$/.test(requester))throw Error('READ_ONLY_ROUTE');
  let used=false;
  return async(path:string,method='GET')=>{
-  if ((method!=='GET'&&method!=='HEAD')||typeof path!=='string'||/[^a-zA-Z0-9/]/.test(path)||!(path===`/address/${TREASURY}/unspent/all`||path==='/chain/tips'||/^\/tx\/[0-9a-f]{64}\/(hex|proof\/tsc)$/.test(path)||/^\/block\/[1-9][0-9]{0,9}\/header$/.test(path)))throw Error('READ_ONLY_ROUTE');
+  if ((method!=='GET'&&method!=='HEAD')||typeof path!=='string'||/[^a-zA-Z0-9/]/.test(path)||!(path===`/address/${TREASURY}/unspent/all`||(requester!==undefined&&path===`/address/${requester}/unspent/all`)||path==='/chain/tips'||/^\/tx\/[0-9a-f]{64}\/(hex|proof\/tsc)$/.test(path)||/^\/block\/[1-9][0-9]{0,9}\/header$/.test(path)))throw Error('READ_ONLY_ROUTE');
   if(used)await sleep(1200); used=true;
   const url=base+path;
   for(let attempt=0;attempt<3;attempt++){

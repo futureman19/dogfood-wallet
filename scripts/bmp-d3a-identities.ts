@@ -55,8 +55,7 @@ function checkPrivate(root: string, dirs: string[]) {
     }`);
 }
 
-/** Offline preflight only: neither returned address has a retained key. Never fund it. */
-export function createQaPair(): { requester: string; provider: string } {
+function createPair(retain: boolean): { root: string; requester: string; provider: string } {
   let owned: string | undefined;
   try {
     if (relative(scratch, realpathSync.native(scratch)) !== '' || !fs.lstatSync(scratch).isDirectory()) throw Error();
@@ -66,8 +65,9 @@ export function createQaPair(): { requester: string; provider: string } {
     const requester = join(root, 'requester'), provider = join(root, 'provider');
     for (const dir of [requester, provider]) mkdirSync(dir, { mode: 0o700 });
     checkPrivate(root, [root, requester, provider]);
-    const pair = { requester: initVault(requester).address, provider: initVault(provider).address };
+    const pair = { root, requester: initVault(requester).address, provider: initVault(provider).address };
     if (pair.requester === pair.provider) throw Error();
+    if (retain) owned = undefined; // Transfer ownership only after both vaults are complete.
     return pair;
   } catch {
     throw Error('QA identity preflight failed');
@@ -75,4 +75,15 @@ export function createQaPair(): { requester: string; provider: string } {
     if (owned) try { rmSync(owned, { recursive: true }); }
     catch { throw Error('QA identity cleanup failed'); }
   }
+}
+
+/** Offline preflight only: neither returned address has a retained key. Never fund it. */
+export function createQaPair(): { requester: string; provider: string } {
+  const { requester, provider } = createPair(false);
+  return { requester, provider };
+}
+
+/** The caller owns the private root and both vaults after success. */
+export function createRetainedQaPair(): { root: string; requester: string; provider: string } {
+  return createPair(true);
 }

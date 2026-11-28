@@ -36,13 +36,20 @@ function matchingLogs(root: string, pair: string) {
     .map((s) => JSON.parse(s))
     .filter((r) => r.kind === 'bmp-agent-pay' && r.pair === pair);
 }
-/** Offline only. now and receipt chronology are trusted local Unix seconds, not peer timestamps. */
+/** Live controller profile only: base D2R authenticates ACK freshness at receipt. */
+export function assertBmpLivePayWindow(notBefore: number, payBy: number, ackExpires: number): void {
+  const at = Math.floor(Date.now() / 1000);
+  need(at >= notBefore, 'clock rollback');
+  need(at <= payBy && at <= ackExpires, 'expired');
+}
+/** No transport. Without a controller, the injected local Unix time remains authoritative. */
 export async function prepareBmpPayment(
   root: string,
   history: BmpHistory,
   now: number,
   sources: readonly BmpPaymentSource[],
   feePolicy: BmpTxFee,
+  extraGate?: () => void,
 ): Promise<BmpPaymentResult> {
   assertBmpRoot(root);
   return withPaymentGuard(root, 'bmp-agent-pay', async (guard) => {
@@ -138,6 +145,8 @@ export async function prepareBmpPayment(
         'BMP_PRIOR_EXPOSURE',
       );
     function gate() {
+      // A synchronous controller may veto, never substitute for local policy.
+      need(extraGate?.() === undefined, 'BMP_GATE_MUST_BE_SYNCHRONOUS');
       bmpEnabled(root);
       const p = readBmpPolicy(root),
         day = new Date(),
@@ -150,6 +159,7 @@ export async function prepareBmpPayment(
           readBmpDailyDebit(root, day) - credit <= p.maxPerDaySats - debit,
         'BMP_POLICY',
       );
+      if (extraGate) assertBmpLivePayWindow(now, a.terms.payBy, entries[entries.length - 1].expires);
     }
     gate();
     if (prior) return prior.result;
