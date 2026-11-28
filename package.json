@@ -68,6 +68,8 @@
     "docs/x402-v1-client-funding-gap.md",
     "docs/package-install.md",
     "docs/sovereignty-evidence.md",
+    "docs/sovereignty-header-consensus.md",
+    "src/bsv-header-consensus.ts",
     "src/chain-evidence.ts",
     "src/chain-evidence-store.ts",
     "src/agent-message.ts",

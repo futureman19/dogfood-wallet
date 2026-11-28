@@ -1,0 +1,260 @@
+{
+  "windows": [
+    {
+      "start": 0,
+      "end": 2016,
+      "file": "0-2016.bin",
+      "source": "https://chaintracks-cdn-us-1.bsvb.tech/mainNet_0.headers",
+      "sourceSha256": "0cc5d81131cca61998461e72d3eaac2618faecc2f9522e0b13578464361b9d91",
+      "sha256": "64248320ec8b3e0bff8f70fad045763402cfddb8c53d9de930f26e4fdcf0c3df",
+      "oracle": "https://api.whatsonchain.com/v1/bsv/main/block/{}/header",
+      "vectors": [
+        {
+          "height": 0,
+          "hash": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+          "bits": "1d00ffff",
+          "merkleroot": "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b",
+          "chainwork": "0000000000000000000000000000000000000000000000000000000100010001"
+        },
+        {
+          "height": 1,
+          "hash": "00000000839a8e6886ab5951d76f411475428afc90947ee320161bbf18eb6048",
+          "bits": "1d00ffff",
+          "merkleroot": "0e3e2357e806b6cdb1f70b54c3a3a17b6714ee1f0e68bebb44a74b1efd512098",
+          "chainwork": "0000000000000000000000000000000000000000000000000000000200020002"
+        },
+        {
+          "height": 2016,
+          "hash": "00000000a141216a896c54f211301c436e557a8d55900637bbdce14c6c7bddef",
+          "bits": "1d00ffff",
+          "merkleroot": "572c6d6b54dda72004df004a95575a2b772acd8876e58f8c81c8a9cdae70e4ac",
+          "chainwork": "000000000000000000000000000000000000000000000000000007e107e107e1"
+        }
+      ]
+    },
+    {
+      "start": 30240,
+      "end": 32256,
+      "file": "30240-32256.bin",
+      "source": "https://chaintracks-cdn-us-1.bsvb.tech/mainNet_0.headers",
+      "sourceSha256": "0cc5d81131cca61998461e72d3eaac2618faecc2f9522e0b13578464361b9d91",
+      "sha256": "dec43a64455f2b7849a44f104c7ab7ec92cecd1d3c14eb5e1c794232425adc27",
+      "oracle": "https://api.whatsonchain.com/v1/bsv/main/block/{}/header",
+      "vectors": [
+        {
+          "height": 30240,
+          "hash": "000000000fa8bfa0f0dd32f956b874b2c7f1772c5fbedcb1b35e03335c7fb0a8",
+          "bits": "1d00ffff",
+          "merkleroot": "5533b5a4273dbe0c1972339148046f0197188a3515b6ff4d83b6c7652f340d70",
+          "chainwork": "0000000000000000000000000000000000000000000000000000762176217621"
+        },
+        {
+          "height": 32256,
+          "hash": "000000004f2886a170adb7204cb0c7a824217dd24d11a74423d564c4e0904967",
+          "bits": "1d00d86a",
+          "merkleroot": "64b5e5f5a262f47af443a0120609206a3305877693edfe03e994f20a024ab627",
+          "chainwork": "00000000000000000000000000000000000000000000000000007e01acd42dd2"
+        }
+      ]
+    },
+    {
+      "start": 478541,
+      "end": 478559,
+      "file": "478541-478559.bin",
+      "source": "https://chaintracks-cdn-us-1.bsvb.tech/mainNet_4.headers",
+      "sourceSha256": "d97efcfd2f99fe1e442c0eb7682df1b7afe8e06f0931c00e122674d3270a1ec3",
+      "sha256": "f80961e77158cddd81a653f227765d0018a4951e3eac8734b500f41c456b524b",
+      "oracle": "https://api.whatsonchain.com/v1/bsv/main/block/{}/header",
+      "vectors": [
+        {
+          "height": 478541,
+          "hash": "00000000000000000094abdb2dca7ed8c828f5c5f9c5840e9accfe1e6ef69fe0",
+          "bits": "18014735",
+          "merkleroot": "e11ab13baa9ab568ca45478a640186d90ec1c5a50cbb89f962b3fe1845756b09",
+          "chainwork": "000000000000000000000000000000000000000000743a89b552f376e0cd2524"
+        },
+        {
+          "height": 478558,
+          "hash": "0000000000000000011865af4122fe3b144e2cbeea86142e8ff2fb4107352d43",
+          "bits": "18014735",
+          "merkleroot": "5b65144f6518bf4795abd428acd0c3fb2527e4e5c94b0f5a7366f4826001884a",
+          "chainwork": "0000000000000000000000000000000000000000007447d69f7697924c4ee692"
+        },
+        {
+          "height": 478559,
+          "hash": "000000000000000000651ef99cb9fcbe0dadde1d424bd9f15ff20136191a5eec",
+          "bits": "18014735",
+          "merkleroot": "c896c91a0be4d3eed5568bab4c3084945e5e06669be38ec06b1c8ca4d84baaab",
+          "chainwork": "00000000000000000000000000000000000000000074489ee978b0489ded1f20"
+        }
+      ]
+    },
+    {
+      "start": 481824,
+      "end": 483853,
+      "file": "481824-483853.bin",
+      "source": "https://chaintracks-cdn-us-1.bsvb.tech/mainNet_4.headers",
+      "sourceSha256": "d97efcfd2f99fe1e442c0eb7682df1b7afe8e06f0931c00e122674d3270a1ec3",
+      "sha256": "48985ac36bef7d9a5da5d3c061bf891fce4e29cb3977d603e98442c5ce85031e",
+      "oracle": "https://api.whatsonchain.com/v1/bsv/main/block/{}/header",
+      "vectors": [
+        {
+          "height": 481824,
+          "hash": "000000000000000002dbf7775ee9cb3694a2a837e3e5f16d2bdaaaaf0f35f6a1",
+          "bits": "18040773",
+          "merkleroot": "8ae5db9120489c7118916de532d4e6054e34c9ae140d644a18ce4df840c2c975",
+          "chainwork": "0000000000000000000000000000000000000000007560a2cabba6eaf7a188b3"
+        },
+        {
+          "height": 483840,
+          "hash": "00000000000000000098963251fcfc19d0fa2ef05cf22936a182609f8d650346",
+          "bits": "1803c5d5",
+          "merkleroot": "5b1f03cf47358162b570a4436164358a3873a1c7349d16a049fd8c29d7411c31",
+          "chainwork": "000000000000000000000000000000000000000000760de21e8ee2c48aa3e320"
+        },
+        {
+          "height": 483852,
+          "hash": "000000000000000002908d41030b2e95b2306d8a1e331fca1a5b0066287813e1",
+          "bits": "1803c5d5",
+          "merkleroot": "8dee58bcc319c52df7c2a22ba6ab9f0e2e2d8330a50423e689527355e3fd6c1c",
+          "chainwork": "0000000000000000000000000000000000000000007611105f6cabfa48ecc140"
+        },
+        {
+          "height": 483853,
+          "hash": "000000000000000001d39a2ee084a4e48f8afa2c8159c5030a0afb59c8331453",
+          "bits": "1804b74a",
+          "merkleroot": "d75ee3e9f4b0192e0cdc4952af645cd73be28aee061f4f3d950040a0f206b2a2",
+          "chainwork": "000000000000000000000000000000000000000000761146a806de55cad8105b"
+        }
+      ]
+    },
+    {
+      "start": 503884,
+      "end": 504033,
+      "file": "503884-504033.bin",
+      "source": "https://chaintracks-cdn-us-1.bsvb.tech/mainNet_5.headers",
+      "sourceSha256": "4f39bad27ebab48baaef035d3fa335047efb885cc608f6ce30897ab2627f2d18",
+      "sha256": "55d39e4ce2a87822497966c1c2d17d62026e0c8996b7b11287c5c0ea2b423169",
+      "oracle": "https://api.whatsonchain.com/v1/bsv/main/block/{}/header",
+      "vectors": [
+        {
+          "height": 503884,
+          "hash": "00000000000000000776fb6d883320aee713c40ac31f7ba8fb90cae0d705b262",
+          "bits": "18086af5",
+          "merkleroot": "59e77ead20deac5d0fe01578919dd9bfd9d9296a3b54e9f300aefc5f3e67be64",
+          "chainwork": "0000000000000000000000000000000000000000007c9252468d6fc7aa51e743"
+        },
+        {
+          "height": 504031,
+          "hash": "0000000000000000011ebf65b60d0a3de80b8175be709d653b4c1a1beeb6ab9c",
+          "bits": "18021abd",
+          "merkleroot": "ab3dd7f110f3d17a490f4f9bb3697d1a8b621eac498bcd05fcd278b024c4eb7e",
+          "chainwork": "0000000000000000000000000000000000000000007caf3056159e6cf330bb47"
+        },
+        {
+          "height": 504032,
+          "hash": "00000000000000000343e9875012f2062554c8752929892c82a0c0743ac7dcfd",
+          "bits": "1805b42b",
+          "merkleroot": "8ebf2179d8b1ba0aaf5f15357f963b56f53a8c6207e0156b4b6def119be61bee",
+          "chainwork": "0000000000000000000000000000000000000000007caf5d3801a392ac1e2266"
+        },
+        {
+          "height": 504033,
+          "hash": "000000000000000002173d0ac7b3a30f2aac302449778d72386c785d2c370429",
+          "bits": "1805c8df",
+          "merkleroot": "a3367e8e2ad63c364dfe32007abb4940965bdcfedf816daf2c08ad2938867a9b",
+          "chainwork": "0000000000000000000000000000000000000000007caf89794b853da484d081"
+        }
+      ]
+    },
+    {
+      "start": 556619,
+      "end": 556767,
+      "file": "556619-556767.bin",
+      "source": "https://chaintracks-cdn-us-1.bsvb.tech/mainNet_5.headers",
+      "sourceSha256": "4f39bad27ebab48baaef035d3fa335047efb885cc608f6ce30897ab2627f2d18",
+      "sha256": "bdb0c53d3ece10720feb08a728a58a959839c7e1b975571ed8c0e776351e8451",
+      "oracle": "https://api.whatsonchain.com/v1/bsv/main/block/{}/header",
+      "vectors": [
+        {
+          "height": 556619,
+          "hash": "00000000000000000000682b55aee5915dd3b94b623cd58e54923d08d33c32b3",
+          "bits": "18018aef",
+          "merkleroot": "a3c22a12a8e52fdada5b9f4db00f04352911216f2f70883c3cc503379e001f13",
+          "chainwork": "000000000000000000000000000000000000000000d2e6bb6a6dc1d4c2fca232"
+        },
+        {
+          "height": 556766,
+          "hash": "00000000000000000102d94fde9bd0807a2cc7582fe85dd6349b73ce4e8d9322",
+          "bits": "18021d1a",
+          "merkleroot": "f093773ebea5c6a290d762d3d0b43eca7de94b5b25fd8a93c677f5fc63b3bf16",
+          "chainwork": "000000000000000000000000000000000000000000d3367b433e911be0f8dbb9"
+        },
+        {
+          "height": 556767,
+          "hash": "000000000000000001d956714215d96ffc00e0afda4cd0a96c96f8d802b1662b",
+          "bits": "18021fdb",
+          "merkleroot": "da2b9eb7e8a3619734a17b55c47bdd6fd855b0afa9c7e14e3a164a279e51bba9",
+          "chainwork": "000000000000000000000000000000000000000000d336f3c3e9334d7fa41ee6"
+        }
+      ]
+    },
+    {
+      "start": 661500,
+      "end": 661649,
+      "file": "661500-661649.bin",
+      "source": "https://chaintracks-cdn-us-1.bsvb.tech/mainNet_6.headers",
+      "sourceSha256": "3bb4a8c880f185e8c1d10b38ac13b83a47c12b6c9564a871adae98c593218889",
+      "sha256": "860370dc9962dd232e5e2cca1a0df35d1217752a59faf153ed9d2cf3b7c18e13",
+      "oracle": "https://api.whatsonchain.com/v1/bsv/main/block/{}/header",
+      "vectors": [
+        {
+          "height": 661500,
+          "hash": "000000000000000000964bfda3f50bceb23094a7aa402043f28799ae07671185",
+          "bits": "1806eeaf",
+          "merkleroot": "40c1b49eca95918dd40b8ce30ba17ae0a321245f93417145f446e8b0fae2f039",
+          "chainwork": "00000000000000000000000000000000000000000121b3a6a77a4db8a1cfcc64"
+        },
+        {
+          "height": 661647,
+          "hash": "00000000000000000526da549784a672b21dec916714510c9f89d6828d36957d",
+          "bits": "18072367",
+          "merkleroot": "ed00dd39c557eae98c1d1a26ae3b649f848f1b563f937aca161d02bb1f325a0a",
+          "chainwork": "00000000000000000000000000000000000000000121c7e88c4ca8d58da73f20"
+        },
+        {
+          "height": 661648,
+          "hash": "000000000000000005e812d9b0be2073835a6e5d7224c6881ee1f983ca3c694b",
+          "bits": "18071f67",
+          "merkleroot": "29f573dab513d92759d34d4e8c867a1a876ea43daa36dec325a78bdb55c197be",
+          "chainwork": "00000000000000000000000000000000000000000121c80c7d5970c8922da946"
+        },
+        {
+          "height": 661649,
+          "hash": "000000000000000006df4f0bb8d9c93c4b363872741e8fa5fd8d0493ba648f93",
+          "bits": "18070c23",
+          "merkleroot": "374db5cb67e3a53a18b63cabc36acd5dc73e2c925ab2f894107e2314e50ed7a3",
+          "chainwork": "00000000000000000000000000000000000000000121c830d0a74acd90a99349"
+        }
+      ]
+    }
+  ],
+  "siblings": [
+    {
+      "network": "BTC",
+      "height": 478559,
+      "source": "https://api.bitcore.io/api/BTC/mainnet/block/478559",
+      "hex": "02000020432d350741fbf28f2e1486eabe2c4e143bfe2241af6518010000000000000000188c31adc46b1a62864e9a12560523004fd038d875720b4537504565182ea65fb480805935470118babd8db7",
+      "hash": "00000000000000000019f112ec0a9982926f1258cdcc558dd7c3b7e5dc7fa148",
+      "sha256": "c3f98c5e91531faab1ad39eb9e89a013aee7193a423a054778fd99e144beb04b"
+    },
+    {
+      "network": "BCH",
+      "height": 556767,
+      "source": "https://api.bitcore.io/api/BCH/mainnet/block/556767",
+      "hex": "0000002022938d4ece739b34d65de82f58c72c7a80d09bde4fd9020100000000000000004419fd3ebb093486e3a662ec67455bf1ff06ec9052e59aba4d1b6bbd0511f31ca8b4ed5bdb1f021881f61ee9",
+      "hash": "0000000000000000004626ff6e3b936941d341c5932ece4357eeccac44e6d56c",
+      "sha256": "230986d394ad86064df89c0469bd57b7454a02867ac247f0ed318d7974b969f8"
+    }
+  ]
+}

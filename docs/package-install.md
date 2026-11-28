@@ -8,6 +8,8 @@ Node alone is not a supported runtime. npm installs the package; Bun runs the CL
 
 The package includes `src/chain-evidence.ts` and `src/chain-evidence-store.ts` as internal modules for [offline chain evidence](sovereignty-evidence.md). They add no package export, CLI command or MCP tool.
 
+The internal `src/bsv-header-consensus.ts` module supplies [mainnet header consensus primitives](sovereignty-header-consensus.md). It is not connected to the wallet or an active chain. The source-only historical fixtures are excluded from the 94-entry package inventory.
+
 ## Registry install (primary path)
 
 After the human-gated first registry release:
