@@ -16,8 +16,15 @@ const pin='a5a2509cac513935f830ea834e24aeeb60b1c860';
 const git='C:/Program Files/Git/cmd/git.exe',python=join(bmp,'poc/.venv/Scripts/python.exe');
 const env={SystemRoot:'C:\\Windows',PATH:'C:\\Program Files\\Git\\cmd;C:\\Windows\\System32',USERPROFILE:'C:\\Users\\futur',TEMP:'C:/Users/futur/.hermes/profiles/telegram2/cache/scratch',TMP:'C:/Users/futur/.hermes/profiles/telegram2/cache/scratch',GIT_NO_REPLACE_OBJECTS:'1',GIT_OPTIONAL_LOCKS:'0'};
 function proc(bin:string,args:readonly string[],input?:string){return spawnSync(bin,args,{shell:false,cwd:import.meta.dir,env,encoding:'utf8',input,timeout:120000,maxBuffer:2**20,windowsHide:true});}
+// T2 CLI and locked reconciliation implementation; T1 still binds the send plan.
+function requireBoundReconcile():true {
+ const pins={'treasury.ts':'2d13e68abd00ac72521c9c4f8f1a6d246471c1933104eb75810d5e147977f9a0','atomic-test/runtime.mjs':'a28ae64dc8ef71e23da897232bab727f652c9d9a2e2fb9834f088490d848567b','normal-send.mjs':'570994345765f86c7d1acd63bfd997ed95ddd6a4f11e3fab79316ae79ba1d3a6','expected-plan.mjs':'8b7d7dbab73ba0c2ada0ecc6e7f33f072efe441168a8370db07d15ab4d11310f'};
+ try {for(const [name,hash] of Object.entries(pins)){
+  const path=join(treasury,name);
+  if(relative(path,realpathSync.native(path))||!lstatSync(path).isFile()||createHash('sha256').update(readFileSync(path)).digest('hex')!==hash)throw Error();
+ }}catch{throw Error('OPERATOR_DRIFT');}return true;
+}
 function verifyPrograms(){
- for(const [name,hash] of Object.entries({'treasury.ts':'62d68cd45ee4101041a77890204005a50890e07a8ba8cac70a4fea8e6f616947','normal-send.mjs':'570994345765f86c7d1acd63bfd997ed95ddd6a4f11e3fab79316ae79ba1d3a6','expected-plan.mjs':'8b7d7dbab73ba0c2ada0ecc6e7f33f072efe441168a8370db07d15ab4d11310f'}))if(createHash('sha256').update(readFileSync(join(treasury,name))).digest('hex')!==hash)throw Error('OPERATOR_DRIFT');
  const head=proc(git,['-C',bmp,'rev-parse','HEAD']),status=proc(git,['-C',bmp,'status','--porcelain','-uall','--','poc']);
  if(head.status!==0||head.stdout.trim()!==pin||status.status!==0||status.stdout||proc(python,['-IB','-c',"import sys;sys.path.insert(0,'C:/Users/futur/Desktop/bmp/poc');from agent_state.store import Store;from agent_evidence.evaluator import atomic"]).status!==0)throw Error('RECEIVER_UNAVAILABLE');
 }
@@ -25,17 +32,26 @@ function save(root:string,name:string,value:unknown){const fd=openSync(join(root
 const delay=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 async function waitFile(file:string){for(let i=0;i<120;i++){try{const s=lstatSync(file);if(!s.isFile()||s.nlink!==1||s.size>8*1024*1024||relative(file,realpathSync.native(file)))throw Error('TRUST_FILE');return;}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}await delay(1000);}throw Error('TRUST_TIMEOUT');}
 const link=(id:unknown)=>typeof id==='string'&&/^[0-9a-f]{64}$/.test(id)?`https://whatsonchain.com/tx/${id}`:null;
-// T1 binds send, not reconcile. An outside precheck cannot constrain the operator's later lock.
-// Do not allow a live funding send until its entire recovery path is safely available.
-function requireBoundReconcile():void { throw Error('EXPECTED_TXID_RECONCILE_UNAVAILABLE'); }
+function fundingGuards(authority:ReturnType<typeof claimAuthority>,root:string,requester:string){
+ const identity=lstatSync(root,{bigint:true}),file=join(root,'requester','address.txt');
+ function verifyGuard(dir:string,address:string):true {
+  authority.revalidate();
+  if(dir!==root||address!==requester)throw Error('FUNDING_LOCKED');
+  const current=lstatSync(root,{bigint:true}),s=lstatSync(file);
+  if(!current.isDirectory()||!identity.ino||current.ino!==identity.ino||current.dev!==identity.dev||relative(file,realpathSync.native(file))||!s.isFile()||s.nlink!==1||s.size>128||readFileSync(file,'utf8')!==requester+'\n')throw Error('FUNDING_LOCKED');
+  return true;
+ }
+ return {verifyGuard,requireBoundReconcile};
+}
 async function run(){
- const authority=claimAuthority(); verifyPrograms(); requireBoundReconcile(); authority.revalidate();
+ const authority=claimAuthority(); requireBoundReconcile(); verifyPrograms(); authority.revalidate();
  const pair=createRetainedQaPair(),{root,requester,provider}=pair;
  save(authority.controlDir,'private-handoff.json',pair);
  const report={stage:'preflight',outcome:'stopped',hold:'none',principalSats:null as number|null,fundingFeeSats:null as number|null,paymentFeeSats:null as number|null,signedExposureSats:null as number|null,actualTotalSats:null as number|null,fundingTxid:null as string|null,paymentTxid:null as string|null,fundingHeight:null as number|null,paymentHeight:null as number|null,broadcast:'not-attempted',c4:'not-evaluated',c5:'not-evaluated',delivery:'withheld',receipt:'none',reason:null as string|null};
- function gate(){authority.revalidate();checkTreasuryStop();for(const d of ['requester','provider'])bmpEnabled(join(root,d));}
+ const guards=fundingGuards(authority,root,requester);
+ function gate(){guards.verifyGuard(root,requester);checkTreasuryStop();for(const d of ['requester','provider'])bmpEnabled(join(root,d));}
  try{
-  const fund=createFunding(async argv=>{verifyPrograms();gate();const out=proc(process.execPath,['--no-install',join(treasury,'treasury.ts'),...argv]);if(out.status!==0)throw Error(/\bRAW_UNKNOWN\b/.test(out.stderr||'')?'RAW_UNKNOWN':'OPERATOR_FAILED');return JSON.parse(out.stdout);});
+  const fund=createFunding(async argv=>{verifyPrograms();gate();requireBoundReconcile();const out=proc(process.execPath,['--no-install',join(treasury,'treasury.ts'),...argv]);if(out.status!==0)throw Error(/\bRAW_UNKNOWN\b/.test(out.stderr||'')?'RAW_UNKNOWN':'OPERATOR_FAILED');return JSON.parse(out.stdout);},guards);
   const f=await fund(root,requester,(name,d)=>{report.stage=name;save(root,name+'.json',d);if(typeof d.txid==='string'&&link(d.txid))report.fundingTxid=d.txid;if(typeof d.height==='number')report.fundingHeight=d.height;if(typeof d.fundingFee==='number')report.fundingFeeSats=d.fundingFee;report.hold=d.hold===false?'none':'funding';});
   report.stage='negotiation';gate();const a=await negotiate(root);
   const fresh=await readEvidence(mainnetReader([],undefined,undefined,requester),requester,(id,v)=>id!==f.txid||v!==f.source.vout);

@@ -1,8 +1,8 @@
-# D3B: one-payment QA runner — execution blocked
+# D3B: one-payment QA runner — build/review only
 
-**Do not issue the grant or run this revision live.** T1 binds the funding plan under the treasury lock. It does not bind `atomic-test reconcile` to the funding txid under that lock. Another authorized treasury operator could reconcile A and submit B between the last status read and acquisition of the reconciliation lock. A mismatch in the returned receipt is too late: the ledger for B has already changed. The runner refuses before creating vaults or funding. No environment flag removes this barrier. The funding test `unbound reconcile race` models this interleaving; it does not operate the treasury.
+**Do not issue a grant or run this candidate live.** Controller review of the exact Dogfood commit is still required. Installed treasury T2 (`5f7444633f504d7ab39ea639ed623bcac6b2f5a3`) compares `--expect-txid` under its spending lock before reconciliation mutates the ledger. T1 still binds the funding plan under that same lock. If another operator replaces pending A with B after funding, reconciliation of A must stop without altering B or sending again; this does not undo the original funding.
 
-To unblock, review and install an operator that compares the expected pending txid under its spending lock **before mutation**. Test that B remains untouched when A was expected, then wire the reviewed option, update the operator hashes and re-review the runner. Do not skip reconciliation or edit the ledger. No valid execution command exists for the current revision.
+The runner checks the exact CLI, `atomic-test/runtime.mjs`, `normal-send.mjs` and `expected-plan.mjs` SHA-256 pins before vault creation and again immediately before each operator invocation, including status. Funding revalidates the original consumed claim, retained directory identity and requester address. Missing files, stale code, changed authority or requester stop the run. The hash check assumes the installed programs and their dependencies remain under trusted local administration; it is not a filesystem execution lock. Never skip reconciliation, edit the ledger or retry a send after an ambiguous result.
 
 ## After that separate review only
 
@@ -12,5 +12,7 @@ To unblock, review and install an operator that compares the expected pending tx
 4. After `qualify-result.json`, take a fresh independent observation strictly later than `checkedAt` and publish `authorize.json` within 120 seconds. The reopened C5 database must authorize the same transaction as `CURRENT / zero-conf` before DELIVER/RECEIPT. This is zero-confirmation assurance, not finality. Only `public-report.json` is for sharing. Null payment height is unknown; no subsequent confirmation is claimed. A process death may leave only the private stage records. Preserve them and all holds; never recreate the claim or repeat funding/payment.
 
 ## Offline replay
+
+`scripts/bmp-d3b-run-guards.test.ts` reads only installed program source into scratch. With the reviewed installation present, exact T2 reaches a mock status sentinel; changed hashes, missing runtime, revoked claim and changed requester are refused. Set the test-only `D3B_TEST_T1_SOURCE` to the controller's code-only pre-T2 backup to replay the stale implementation check. This is not a runner option. The authority tests use an incompatible synthetic grant schema; no live grant is needed.
 
 Use the active profile's disposable scratch for `TEMP`, `TMP`, `TMPDIR` and an unused `DOGFOOD_WALLET_DIR`. Run `bun install --frozen-lockfile`, `bun test scripts/bmp*.test.ts src/bmp*.test.ts`, `bun run verify`, `bun run verify:package`, then `bun --no-install scripts/bmp-d3b-e2e.ts C:/Users/futur/Desktop/bmp` and the BMP venv's `python -B scripts/test_bmp_d3b_receiver.py`. No treasury transport is needed for the fixtures. The cross-language fixture alone uses artificial proof-of-work difficulty; production does not.
