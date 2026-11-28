@@ -21,19 +21,22 @@ export function compact(target: bigint): number {
   return size * 0x1000000 + mantissa;
 }
 /** Magnitude checks are separate from contextual exact-word comparison. */
-export function targetOf(bits: number): bigint {
-  if (!Number.isInteger(bits) || bits < 0 || bits > 0xffffffff) invalid("compact-word");
+const uint32 = (value: number) => Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
+function decodeTarget(bits: number, reject: (reason: string) => never): bigint {
+  if (!uint32(bits)) reject("compact-word");
   const t = BigInt(bits & 0x7fffff) << BigInt(8 * ((bits >>> 24) - 3));
-  if (!t) invalid("zero-target");
-  if (bits & 0x800000) invalid("negative-target");
-  if (t >= U256) invalid("overflow-target");
-  if (t > LIMIT) invalid("above-limit");
+  if (!t) reject("zero-target");
+  if (bits & 0x800000) reject("negative-target");
+  if (t >= U256) reject("overflow-target");
+  if (t > LIMIT) reject("above-limit");
   return t;
 }
+export function targetOf(bits: number): bigint { return decodeTarget(bits, invalid); }
 export function checkWork(hash: bigint, bits: number, expected: number): void {
+  decodeTarget(expected, missing);
   const target = targetOf(bits);
   if (bits !== expected) invalid("unexpected-bits");
-  if (hash < 0n || hash > target) invalid("insufficient-pow");
+  if (typeof hash !== "bigint" || hash < 0n || hash > target) invalid("insufficient-pow");
 }
 export function blockProof(bits: number): bigint { return U256 / (targetOf(bits) + 1n); }
 export function parseHeader(raw: Uint8Array) {
@@ -54,8 +57,7 @@ export interface BranchNode {
 function requireContext(n: BranchNode | undefined): asserts n is BranchNode {
   if (!n?.header || !Number.isSafeInteger(n.height) || n.height < 0 ||
       typeof n.chainwork !== "bigint" || n.chainwork <= 0n ||
-      !Number.isInteger(n.header.time) || n.header.time < 0 || n.header.time > 0xffffffff ||
-      !Number.isInteger(n.header.bits) || !n.header.hash || !n.header.previous) missing();
+      !uint32(n.header.time) || !uint32(n.header.bits) || !n.header.hash || !n.header.previous) missing();
 }
 function back(n: BranchNode, steps: number): BranchNode {
   requireContext(n);
@@ -77,10 +79,12 @@ export function medianTime(n: BranchNode): number {
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low,n));
 const capped = (t: bigint) => compact(t > LIMIT ? LIMIT : t);
 export function epochBits(bits: number, seconds: number): number {
-  return capped(targetOf(bits) * BigInt(clamp(seconds, 302400, 4838400)) / 1209600n);
+  if (!Number.isSafeInteger(seconds)) missing();
+  return capped(decodeTarget(bits, missing) * BigInt(clamp(seconds, 302400, 4838400)) / 1209600n);
 }
 export function emergencyBits(bits: number, elapsedMtp: number): number {
-  const t = targetOf(bits);
+  if (!Number.isSafeInteger(elapsedMtp)) missing();
+  const t = decodeTarget(bits, missing);
   return elapsedMtp < 43200 ? bits : capped(t + (t >> 2n));
 }
 /** Comparison order matters when timestamps tie; preserve selected block identity. */
@@ -92,7 +96,8 @@ export function suitable(end: BranchNode): BranchNode {
   return b;
 }
 export function cwBits(first: BranchNode, last: BranchNode): number {
-  if (typeof first.chainwork !== "bigint" || typeof last.chainwork !== "bigint") missing();
+  requireContext(first);
+  requireContext(last);
   const delta = last.chainwork - first.chainwork;
   if (delta <= 0n) missing();
   const span = BigInt(clamp(last.header.time - first.header.time, 43200, 172800));
@@ -109,11 +114,14 @@ export function expectedBits(parent: BranchNode): number {
   return emergencyBits(bits, medianTime(parent) - medianTime(back(parent,6)));
 }
 export function checkVersion(height: number, version: number): void {
+  if (!Number.isSafeInteger(height) || height < 0) missing();
+  if (!Number.isInteger(version) || version < -0x80000000 || version > 0x7fffffff) invalid("version");
   if ((height >= 227931 && version < 2) || (height >= 363725 && version < 3) ||
       (height >= 388381 && version < 4)) invalid("obsolete-version");
 }
 export function checkTime(time: number, mtp: number, now: number): void {
-  if (!Number.isSafeInteger(now) || now < 0) throw new RangeError("Unix seconds required");
+  if (!uint32(mtp) || !Number.isSafeInteger(now) || now < 0) missing();
+  if (!uint32(time)) invalid("timestamp");
   if (time <= mtp) invalid("median-time-past");
   if (time > now + 7200) throw new HeaderError("future", "future-time");
 }

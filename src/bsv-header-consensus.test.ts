@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import manifest from "../testdata/header-consensus/manifest.json";
-import { compact, targetOf, parseHeader, genesis, extend, checkTime, checkVersion, checkWork, medianTime,
+import { HeaderError, compact, targetOf, parseHeader, genesis, extend, checkTime, checkVersion, checkWork, medianTime,
   emergencyBits, expectedBits, epochBits, cwBits, suitable, blockProof, type BranchNode } from "./bsv-header-consensus";
 
 const digest = (b: Buffer) => createHash("sha256").update(b).digest("hex");
@@ -107,12 +107,53 @@ function synth(id: number,time:number,chainwork:bigint,parent?:BranchNode,height
 test('CW tied timestamps select the actual work endpoint, clamp span, truncate rate first', () => {
   const a=synth(0,2,11n), b=synth(1,2,19n,a), c=synth(2,1,29n,b);
   expect(suitable(c)).toBe(b);
-  const first=synth(0,0,1n), end=(span:number)=>synth(144,span,1n+((1n<<40n)*72n+71n));
+  const first=synth(0,1,1n), end=(span:number)=>synth(144,1+span,1n+((1n<<40n)*72n+71n));
   expect(cwBits(first,end(-1))).toBe(0x1c00ffff);
   expect(cwBits(first,end(180000))).toBe(0x1c03ffff);
   // Omitting the intermediate floor yields 1c1233ff instead.
-  expect(cwBits(first,synth(144,43200,1n+4348969597295n))).toBe(0x1c123400);
+  expect(cwBits(first,synth(144,43201,1n+4348969597295n))).toBe(0x1c123400);
   expect(() => expectedBits({...c,height:504031})).toThrow('insufficient-context');
+});
+
+function rejectsAs(kind: HeaderError['kind'], run: () => unknown) {
+  let caught: unknown;
+  try { run(); } catch (error) { caught = error; }
+  expect(caught).toBeInstanceOf(HeaderError);
+  expect((caught as HeaderError).kind).toBe(kind);
+}
+const bits = 0x1803c5d5;
+for (const [operand, call] of Object.entries({
+  median: (v: number) => checkTime(100, v, 101),
+  clock: (v: number) => checkTime(100, 99, v),
+  height: (v: number) => checkVersion(v, 1),
+  expectedWord: (v: number) => checkWork(0n, bits, v),
+  epochSpan: (v: number) => epochBits(bits, v),
+  emergencySpan: (v: number) => emergencyBits(bits, v),
+  epochParentBits: (v: number) => epochBits(v, 100),
+  emergencyParentBits: (v: number) => emergencyBits(v, 100),
+  cwFirstTime: (v: number) => cwBits(synth(1,v,1n), synth(145,43200,1n<<50n)),
+  cwLastTime: (v: number) => cwBits(synth(1,0,1n), synth(145,v,1n<<50n)),
+})) {
+  test(`unusable ${operand} is insufficient context`, () => {
+    for (const v of [NaN, undefined, null, Infinity, 1.5]) rejectsAs('insufficient-context', () => call(v as number));
+  });
+}
+test('absent CW endpoint or header is insufficient context', () => {
+  const node = synth(1,100,100n);
+  for (const bad of [undefined, {...node, header: undefined}, {...node, chainwork: undefined}]) {
+    rejectsAs('insufficient-context', () => cwBits(bad as unknown as BranchNode,node));
+    rejectsAs('insufficient-context', () => cwBits(node,bad as unknown as BranchNode));
+  }
+});
+test('malformed candidates are invalid, only a valid late time is retryable', () => {
+  for (const v of [NaN, undefined, 1.5, 2**32]) {
+    rejectsAs('invalid', () => checkTime(v as number, 99, 101));
+    rejectsAs('invalid', () => checkVersion(1, v as number));
+    rejectsAs('invalid', () => checkWork(0n, v as number, bits));
+  }
+  rejectsAs('invalid', () => checkWork(undefined as unknown as bigint, bits, bits));
+  rejectsAs('future', () => checkTime(7301, 90, 100));
+  checkTime(7301, 90, 101);
 });
 
 test("compact normalizes a high mantissa sign bit", () => {
