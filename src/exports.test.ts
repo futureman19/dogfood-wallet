@@ -20,6 +20,7 @@ describe("package library surface", () => {
     expect(manifest.exports).toEqual({
       ".": "./src/index.ts",
       "./mcp": "./src/mcp.ts",
+      "./bmp": "./src/bmp-e1a.ts",
       "./package.json": "./package.json",
     });
     expect(manifest.files).toContain("src/index.ts");

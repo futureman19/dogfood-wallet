@@ -63,6 +63,15 @@ test("every production import declares its own direct runtime dependency", () =>
   expect([...missing].sort()).toEqual([]);
 });
 
+test("BMP package inventory documents both runtime modules and excludes smoke vectors", () => {
+  const guide = readFileSync(resolve(root, "docs/package-install.md"), "utf8");
+  for (const path of ["src/bmp-e1a.ts", "src/bmp-e1a-input.ts"]) {
+    expect(manifest.files).toContain(path);
+    expect(guide).toContain(`\`${path}\``);
+  }
+  expect(isExcludedPackagePath("testdata/bmp-agent/positive.json")).toBe(true);
+});
+
 test("explicit package allowlist includes runtime and only reviewed public documentation", () => {
   expect(manifest.files?.slice().sort()).toEqual([...runtimeFiles, ...docs].sort());
   expect(manifest.bin).toEqual({ "dogfood-wallet": "src/cli.ts" });

@@ -2,6 +2,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { BMP_INPUT_MAX, bmpOperations, parseBmpInput, runBmp } from './bmp-e1a';
 import { defaultFetchUtxos, sendPayment } from "./send";
 import { decideX402, decodeChallengeHeader, buildProof, encodeProofHeader, inspectProof } from "./x402";
 import { delegateX402 } from "./x402-delegate";
@@ -16,6 +17,26 @@ function text(obj: unknown, isError = false) {
 
 export function createServer(root: string) {
   const server = new McpServer({ name: "dogfood-wallet", version: "0.1.0" });
+
+  const bmpDescription = {
+    verify: 'Verify a signed envelope without a vault. JSON fields: now, envelopeHex, optional history.',
+    status: 'Verify supplied history without a vault. JSON fields: now, history.',
+    recover: 'Inspect one named local record in the disposable directory. JSON field: recordKey. Never clears or returns the record.',
+    advertise: 'Sign an ADVERTISE envelope in the configured disposable vault.',
+    request: 'Sign a REQUEST envelope in the configured disposable vault.',
+    offer: 'Sign an OFFER envelope in the configured disposable vault.',
+  };
+  for (const op of bmpOperations) {
+    server.registerTool(`bmp_${op}`, {
+      description: `Offline BMP: ${bmpDescription[op]} No payment, broadcast or network transport.`,
+      inputSchema: z.strictObject({ input: z.string().max(BMP_INPUT_MAX).describe(
+        'UTF-8 JSON document (1 MiB maximum). For signing: {now,created,expires,payload,history}. History rows: {envelopeHex,receivedAt}.',
+      ) }, {error: 'Invalid BMP arguments'}),
+    }, async ({input}) => {
+      try { return text(await runBmp(op, parseBmpInput(input))); }
+      catch (e) { return text(e instanceof Error ? e.message : 'BMP_INPUT_INVALID', true); }
+    });
+  }
 
   server.registerTool(
     "address",

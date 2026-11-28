@@ -8,7 +8,9 @@ import { inspectDescriptor, lockingScriptHex, revocationScriptHex, fundAllowance
 import { fundRequest } from "./fund-request";
 import { verifyPolicyEnvelope } from "./brc181";
 import { allowDestination, defaultVaultDir, initVault, killVault, loadUsage, loadVault, statusVault, vaultPaths } from "./vault";
-import { readFileSync, existsSync } from "node:fs";
+import { constants, readFileSync, existsSync } from "node:fs";
+import { open } from "node:fs/promises";
+import { BMP_INPUT_MAX, bmpOperations, parseBmpInput, runBmp } from './bmp-e1a';
 
 function die(msg: string, code = 1): never {
   console.error(msg);
@@ -32,6 +34,7 @@ const HELP = `Dogfood Wallet — local BSV agent vault (mainnet)
   bun src/cli.ts balance
   bun src/cli.ts status
   bun src/cli.ts doctor
+${bmpOperations.map(op => `  bun src/cli.ts bmp-${op} (--stdin | --file <path>)`).join('\n')}
   bun src/cli.ts payment-inspect
   bun src/cli.ts allow <p2pkh-address>
   bun src/cli.ts send <to-address> <sats> [--max-fee <sats>] [--] [note]
@@ -91,6 +94,8 @@ const HELP = `Dogfood Wallet — local BSV agent vault (mainnet)
   bun src/cli.ts mcp-http
 
 Send --max-fee: optional nonnegative safe integer, decimal digits only; actual miner fee ceiling.
+BMP: read one UTF-8 JSON document (1 MiB maximum); no inline JSON, network or broadcast.
+bmp-verify and bmp-status are keyless; bmp-recover and signing require DOGFOOD_BMP_DISPOSABLE_DIR.
 Use -- before literal note tokens beginning with -. No preview or automatic retry.
 The LLM never sees the key. Policy lives in the signer.
 btc-send is human-only (never MCP), broadcasts by default; no automatic retry.
@@ -134,13 +139,51 @@ async function cmdBalance(root: string) {
   console.log(`Killfile: ${v.policy.killfileOn ? "ON (STOP_SPENDING)" : "off"}`);
 }
 
+async function bmpSource(path?: string) {
+  let file: Awaited<ReturnType<typeof open>> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    if (path !== undefined) {
+      if (/^[\\/]{2}/.test(path)) throw new Error(); // No UNC or device paths.
+      file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+      const stat = await file.stat();
+      if (!stat.isFile() || stat.size > BMP_INPUT_MAX) throw new Error();
+    }
+    const source = file ? file.createReadStream({ autoClose: false }) : process.stdin;
+    const read = async () => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of source) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        size += buf.length;
+        if (size > BMP_INPUT_MAX) throw new Error();
+        chunks.push(buf);
+      }
+      return new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(Buffer.concat(chunks, size));
+    };
+    return await Promise.race([read(), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { source.destroy(); reject(new Error()); }, 10000);
+    })]);
+  } catch { throw new Error('BMP_INPUT_INVALID'); }
+  finally { clearTimeout(timer); await file?.close().catch(() => {}); }
+}
+
 async function main() {
-  const root = defaultVaultDir();
   const [cmd, a, b, ...rest] = process.argv.slice(2);
   if (!cmd || cmd === "--help" || cmd === "-h") {
     console.log(HELP);
     return;
   }
+  if (cmd.startsWith('bmp-')) {
+    const op = bmpOperations.find(op => cmd === `bmp-${op}`);
+    if (!op) die('Unknown BMP command');
+    if (!(a === '--stdin' && b === undefined || a === '--file' && b && !b.startsWith('-') && !rest.length)) {
+      die(`Usage: bmp-${op} (--stdin | --file <path>)`);
+    }
+    console.log(JSON.stringify(await runBmp(op, parseBmpInput(await bmpSource(b)))));
+    return;
+  }
+  const root = defaultVaultDir();
   switch (cmd) {
     case "doge-address":
     case "doge-balance": {

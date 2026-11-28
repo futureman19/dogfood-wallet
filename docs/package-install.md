@@ -71,8 +71,12 @@ bun run verify
 bun run verify:package
 ```
 
-The last command needs npm and registry access for a fresh local Bun consumer
-install. It creates a real tarball and checks npm's JSON inventory against an
+The last command needs npm and, by default, registry access for a fresh local Bun
+consumer install. To rehearse without registry access, set `DOGFOOD_PACKAGE_BUN_CACHE`
+to the absolute path of a Bun cache containing the repository's locked dependency
+versions (normally the directory printed by `bun pm cache`). This mode uses those
+versions and blocks remote downloads; it does not test fresh semver resolution.
+The verifier creates a real tarball and checks npm's JSON inventory against an
 exact public allowlist, then installs into scratch with lifecycle scripts disabled.
 Runtime processes use `--no-install`, scrubbed environment and an explicitly
 selected unfunded vault, from unrelated cwd. For the native Linux launcher check,
@@ -80,13 +84,31 @@ a scratch-only `bunfig.toml` sets `install.auto = "disable"` and loads the fetch
 preload; a fresh marker verifies that preload ran for each help/doctor invocation.
 Other platforms report explicit-Bun bin checks, not native-launcher acceptance.
 It checks installed help/doctor,
-local addresses, MCP discovery/address/status and deny-by-default; imports optional
+local addresses, MCP discovery/address/status and deny-by-default. It checks the six
+BMP operations (verify, status, recover, advertise, request, offer) appear in CLI
+help and stdio MCP discovery, then verifies the same synthetic OFFER through
+`bmp-verify` and `bmp_verify` without a BMP vault. It imports optional
 runtime modules with fetch forbidden. It never calls balance, providers or chain
 endpoints, funds anything, publishes, or uses global installs. All generated
 vault material, tarballs and consumer files are deleted on success or failure.
 Set TEMP/TMP/TMPDIR to private scratch on Windows before running.
 
+### Offline BMP operations
+
+Use `dogfood-wallet bmp-<operation> --stdin` or `--file <path>` with one UTF-8 JSON object. In MCP, call `bmp_<operation>` with exactly `{"input":"<JSON document>"}`. The installed library exposes the same dispatcher and parser at `@dogfood/wallet/bmp`. The input limit is 1 MiB; history is an ordered array of at most 64 `{envelopeHex,receivedAt}` rows. Times are integer Unix seconds; envelope hex is lowercase.
+
+| Operation | Required input | Result |
+| --- | --- | --- |
+| `verify` | `now`, `envelopeHex`; optional `history` | Action, SHA-256, creation/expiry and whether context was checked. Omitting history does not verify agreement. |
+| `status` | `now`, `history` | Count, final authenticated action and digest (null for empty history). Receipt times come from the caller; this is not chain status. |
+| `recover` | `recordKey` | `present` or `absent` for one readable local record, its type and `readOnly:true`. No record contents, retry decision or settlement claim. |
+| `advertise`, `request`, `offer` | `now`, `created`, `expires`, `payload`, `history` | Signed action, envelope hex and SHA-256. Repeating the same valid fixture reproduces the same bytes; nothing is sent or persisted. |
+
+`verify` and `status` need no vault. For the other four, the **operator**, not the caller, must set `DOGFOOD_BMP_DISPOSABLE_DIR` to an absolute path to a separate disposable directory. For signing, provision an isolated, unfunded test vault there; never use an ordinary wallet or real keys. Do not share that directory with an untrusted writer. Signing honors `STOP_SPENDING` and refuses an existing payment hold. Recovery reads only `bmp/<recordKey>.json` (maximum 512 KiB); keys are `requester`, `provider`, `selection`, `intent`, `coin`, `signed` or `payment`, a hyphen and 64 lowercase hex digits. No operation broadcasts, reads a chain, clears a hold or grants spending authority.
+
 Only production modules and reviewed public operating docs/license are shipped.
+The BMP service (`src/bmp-e1a.ts`) and bounded input parser (`src/bmp-e1a-input.ts`)
+are shipped; the package does not need its source-tree test vectors at runtime.
 The owner-only deposit module `src/gryd-deposit.ts` and its operating contract
 `docs/gryd-deposit.md` are included; the synthetic deposit fixture and tests are
 source-development-only and are not runtime dependencies.

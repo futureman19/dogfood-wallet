@@ -21,6 +21,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./mcp": "./src/mcp.ts",
+    "./bmp": "./src/bmp-e1a.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -135,6 +136,8 @@
     "src/bmp-agent-context.ts",
     "src/bmp-agent-wire.ts",
     "src/bmp-agreement.ts",
+    "src/bmp-e1a-input.ts",
+    "src/bmp-e1a.ts",
     "src/bmp-payment.ts",
     "src/bmp-payment-tx.ts",
     "src/bmp-payment-tx-wire.ts",
