@@ -11,7 +11,9 @@ import {checkTreasuryStop, mainnetReader, plan, reservations, TREASURY} from './
 
 export type FundingOperator = (argv:readonly string[])=>Promise<unknown>;
 export type FundingStage = (name:string,details:Record<string,unknown>)=>void|Promise<void>;
-type Options={treasuryRoot?:string;get?:(path:string)=>Promise<string>;sleep?:(ms:number)=>Promise<void>};
+// Supply these capabilities only from the controller-verified runner. The guard binds
+// the consumed grant to the retained run directory and its fresh requester identity.
+type Options={verifyGuard?:(root:string,requester:string)=>true;requireBoundReconcile?:()=>true;treasuryRoot?:string;get?:(path:string)=>Promise<string>;sleep?:(ms:number)=>Promise<void>};
 type Evidence=Awaited<ReturnType<typeof readEvidence>>;
 type Status=Parameters<typeof reservations>[0];
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -51,7 +53,8 @@ export function createFunding(operator:FundingOperator, options:Options={}){
  let used=false;
  return async function fund(root:string,requester:string,stage:FundingStage){
   need(!used&&typeof operator==='function'&&typeof stage==='function','FUNDING_LOCKED');used=true;
-  p2pkhScriptHex(requester);need(requester!==TREASURY,'REQUESTER');
+  const verify=()=>{need(options.verifyGuard?.(root,requester)===true,'FUNDING_LOCKED');need(options.requireBoundReconcile?.()===true,'EXPECTED_TXID_RECONCILE_UNAVAILABLE');};
+  verify();p2pkhScriptHex(requester);need(requester!==TREASURY,'REQUESTER');
   const treasury=options.treasuryRoot??join(userInfo().homedir,'.hermes','agent-treasury');
   const reader=options.get??mainnetReader([],undefined,undefined,requester);
   const get=async(path:string)=>{const text=await reader(path);if(path.endsWith('/unspent/all'))need(!JSON.parse(text)['next-page'],'listing');return text;};
@@ -60,6 +63,7 @@ export function createFunding(operator:FundingOperator, options:Options={}){
   const clean=async()=>{checkTreasuryStop(treasury);need(readFileSync(join(treasury,'address.txt'),'utf8').trim()===TREASURY,'TREASURY_ADDRESS');need(ledger(treasury).pending===null,'TREASURY_PENDING');return reservations(await status());};
   const treasuryInput=await readEvidence(get,TREASURY,await clean());
   const {source}=treasuryInput,budget=plan(source.satoshis);
+  need(budget.fundingAmount===1100&&budget.fundingFee===226&&budget.total===1326,'FUNDING_PLAN_DRIFT');
   const expected={schema:'normal-send-v1',to:requester,amount:'1100',inputs:[{txid:source.txid,vout:String(source.vout),value:String(source.satoshis)}],fee:'226',change:String(source.satoshis-budget.total),maxFee:'226',totalBudget:String(budget.total)};
   const file=resolve(root,'funding-expected-plan.json'),fd=openSync(file,'wx',0o600);
   try{writeFileSync(fd,JSON.stringify(expected));fsyncSync(fd);}finally{closeSync(fd);}
@@ -67,7 +71,7 @@ export function createFunding(operator:FundingOperator, options:Options={}){
   need(!(await clean())(source.txid,source.vout),'RESERVED');checkTreasuryStop(treasury);
   let txid:string|undefined;
   try{
-   const ack=await operator(['send',requester,'1100','BMP-0005 D3B funding','--expect-plan',file]);
+   verify();const ack=await operator(['send',requester,'1100','BMP-0005 D3B funding','--expect-plan',file]);
    need(object(ack)&&hash(ack.txid)&&ack.phase==='submitted'&&ack.reconcileRequired===true,'AMBIGUOUS_FUNDING');txid=ack.txid;
    const held=async()=>{
     checkTreasuryStop(treasury);const s=await status(),p=s.pending;
@@ -80,7 +84,7 @@ export function createFunding(operator:FundingOperator, options:Options={}){
    const fees=accounting(treasuryInput,evidence,requester);
    await stage('funding-confirmed',{txid,height:evidence.header.height,...fees,hold:true});
    need(await held()===raw,'FUNDING_HOLD_DRIFT');checkTreasuryStop(treasury);
-   const reconciled=await operator(['atomic-test','reconcile']);
+   verify();const reconciled=await operator(['atomic-test','reconcile','--expect-txid',txid]);
    need(object(reconciled)&&reconciled.txid===txid&&reconciled.phase==='confirmed'&&reconciled.stage==='send','RECONCILE_DRIFT');
    await clean();const rows=ledger(treasury).history.filter(r=>object(r)&&r.txid===txid);
    need(rows.length===1&&checkReceipt(rows[0],'confirmed',txid,requester)===raw,'MISSING_RECONCILED_RECEIPT');
