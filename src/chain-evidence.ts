@@ -1,6 +1,11 @@
 import { ATOMIC_BEEF, BEEF_V1, Beef, Hash, Transaction, Utils, type ChainTracker } from "@bsv/sdk";
 
 export const MAX_PROOF = 64 * 1024;
+/** Standard trackers can verify inclusion. Negative knowledge is an optional, separate claim. */
+export interface EvidenceTracker extends ChainTracker {
+  /** Return noncanonical only for a known conflicting canonical root at this height in the current view. */
+  classifyRejectedRoot?(root: string, height: number, signal: AbortSignal): Promise<"noncanonical" | "unknown">;
+}
 export interface EvidenceInput {
   payload: Uint8Array | { hex: string } | { base64: string };
   txid: string;
@@ -102,7 +107,7 @@ export function archivedEvidence(input: EvidenceInput): Evidence {
     throw new EvidenceError("invalid evidence");
   }
 }
-export async function verifyEvidence(input: EvidenceInput, tracker: ChainTracker): Promise<Evidence> {
+export async function verifyEvidence(input: EvidenceInput, tracker: EvidenceTracker): Promise<Evidence> {
   let parsed: ReturnType<typeof inspect>;
   try {
     parsed = inspect(input);
@@ -129,8 +134,7 @@ export async function verifyEvidence(input: EvidenceInput, tracker: ChainTracker
       !((typeof context === "string" && context.length) || Number.isSafeInteger(context))
     )
       throw new Error();
-    // Only an explicit rejection of the selected root means orphaned. Other
-    // proof failures, transport errors and context changes are not reorg evidence.
+    // SDK false can mean missing data. Only affirmative negative knowledge may orphan.
     let orphan = false;
     const accepted = await beef.verify(
       {
@@ -139,7 +143,7 @@ export async function verifyEvidence(input: EvidenceInput, tracker: ChainTracker
           signal.throwIfAborted();
           const ok = await tracker.isValidRootForHeight(root, height, signal);
           if (ok === false && root === evidence.merkleRoot && height === evidence.blockHeight)
-            orphan = true;
+            orphan = (await tracker.classifyRejectedRoot?.(root, height, signal)) === "noncanonical";
           return ok === true;
         },
       },

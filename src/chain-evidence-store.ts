@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import type { ChainTracker } from "@bsv/sdk";
 import {
   archivedEvidence,
   EvidenceError,
@@ -9,6 +8,7 @@ import {
   verifyEvidence,
   type Evidence,
   type EvidenceInput,
+  type EvidenceTracker,
 } from "./chain-evidence";
 
 const MAGIC = Buffer.from("S1E1"),
@@ -219,7 +219,7 @@ export class EvidenceStore {
       }
     }
   }
-  async put(input: EvidenceInput, tracker: ChainTracker, expectedRevision?: number): Promise<Row> {
+  async put(input: EvidenceInput, tracker: EvidenceTracker, expectedRevision?: number): Promise<Row> {
     const evidence = await verifyEvidence(input, tracker),
       rows = this.#read(evidence.txid),
       last = rows.at(-1);
@@ -228,7 +228,7 @@ export class EvidenceStore {
     if (last && expectedRevision === undefined) conflict();
     return this.#commit(rows, { revision: rows.length + 1, status: "verified", evidence });
   }
-  async check(id: string, tracker: ChainTracker): Promise<Row> {
+  async check(id: string, tracker: EvidenceTracker): Promise<Row> {
     const rows = this.#read(id),
       last = rows.at(-1);
     if (!last) invalid();

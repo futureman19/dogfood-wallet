@@ -114,6 +114,26 @@ test("pending recheck cannot return an obsolete revision after another writer co
   await expect(pending).rejects.toThrow("conflict");
   expect((await store.check(old.input.txid, next.tracker)).revision).toBe(2);
 });
+test("ambiguous or failed root lookups leave historical evidence byte-for-byte unchanged", async () => {
+  const opts = sandbox(), { input, tracker } = fixture();
+  const open = () => new EvidenceStore(opts);
+  await open().put(input, tracker);
+  const path = join(opts.root, input.txid + ".s1"), original = readFileSync(path);
+  const absent = { ...tracker, isValidRootForHeight: async () => false };
+  let epoch = 0;
+  for (const view of [
+    absent,
+    { ...absent, classifyRejectedRoot: async () => "unknown" as const },
+    { ...absent, classifyRejectedRoot: async () => { throw Error("private details"); } },
+    { ...absent, getVerificationContext: () => epoch,
+      classifyRejectedRoot: async () => { epoch++; return "noncanonical" as const; } },
+  ]) {
+    await expect(open().check(input.txid, view)).rejects.toThrow("unavailable");
+    expect(readFileSync(path)).toEqual(original);
+    expect(open().history(input.txid)).toHaveLength(1);
+  }
+  expect(await open().check(input.txid, tracker)).toMatchObject({ status: "verified", revision: 1 });
+});
 test("encrypted restart, no duplicate, reorg with history, replacement requires revision", async () => {
   const opts = sandbox(),
     { input, tracker, rawTxHex } = fixture();
@@ -126,13 +146,17 @@ test("encrypted restart, no duplicate, reorg with history, replacement requires 
   expect(readFileSync(path)).toEqual(bytes);
   expect((await open().check(input.txid, tracker)).status).toBe("verified");
   const next = fixture(104, "33".repeat(32));
-  expect(await open().check(input.txid, next.tracker)).toMatchObject({
+  expect(await open().check(input.txid, {
+    ...next.tracker,
+    classifyRejectedRoot: async (root, height) =>
+      height === 101 && root === fixture().root ? "noncanonical" : "unknown",
+  })).toMatchObject({
     status: "orphaned",
     revision: 2,
     evidence: { rawTxHex },
   });
   await expect(open().put(next.input, next.tracker)).rejects.toThrow("conflict");
-  await expect(open().put(next.input, tracker, 2)).rejects.toThrow("noncanonical");
+  await expect(open().put(next.input, tracker, 2)).rejects.toThrow("unavailable");
   expect((await open().put(next.input, next.tracker, 2)).revision).toBe(3);
   expect(
     open()

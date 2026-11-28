@@ -72,7 +72,7 @@ test("tracks current roots and brackets asynchronous context changes", async () 
   let epoch = 0;
   await expect(
     verifyEvidence(input, { ...tracker, isValidRootForHeight: async () => false }),
-  ).rejects.toThrow("noncanonical");
+  ).rejects.toThrow("unavailable");
   await expect(
     verifyEvidence(input, { ...tracker, getVerificationContextToken: async () => String(epoch++) }),
   ).rejects.toThrow("unavailable");
