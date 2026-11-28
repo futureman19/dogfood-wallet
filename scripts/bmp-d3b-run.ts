@@ -1,7 +1,7 @@
 // Private developer script. No CLI/MCP export, grant writer, resume switch or injected authority.
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {openSync,closeSync,writeFileSync,fsyncSync,readFileSync,lstatSync,realpathSync} from 'node:fs';
+import {openSync,closeSync,writeFileSync,fsyncSync,readFileSync,lstatSync,fstatSync,realpathSync,type BigIntStats} from 'node:fs';
 import {join,relative} from 'node:path';
 import {claimAuthority} from './bmp-d3b-authority';
 import {createRetainedQaPair} from './bmp-d3a-identities';
@@ -33,12 +33,24 @@ const delay=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 async function waitFile(file:string){for(let i=0;i<120;i++){try{const s=lstatSync(file);if(!s.isFile()||s.nlink!==1||s.size>8*1024*1024||relative(file,realpathSync.native(file)))throw Error('TRUST_FILE');return;}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}await delay(1000);}throw Error('TRUST_TIMEOUT');}
 const link=(id:unknown)=>typeof id==='string'&&/^[0-9a-f]{64}$/.test(id)?`https://whatsonchain.com/tx/${id}`:null;
 function fundingGuards(authority:ReturnType<typeof claimAuthority>,root:string,requester:string){
- const identity=lstatSync(root,{bigint:true}),file=join(root,'requester','address.txt');
+ const vault=join(root,'requester'),stage=join(vault,'.init'),file=join(vault,'address.txt'),original=join(stage,'address.txt');
+ const same=(a:BigIntStats,b:BigIntStats)=>a.ino!==0n&&a.ino===b.ino&&a.dev===b.dev&&a.birthtimeNs===b.birthtimeNs;
+ function stat(path:string){if(relative(path,realpathSync.native(path)))throw Error();return lstatSync(path,{bigint:true});}
+ const dirs=[root,vault,stage].map(path=>({path,id:stat(path)})),id=stat(file);
+ function checkPublication(){
+  try{
+   for(const d of dirs){const s=stat(d.path);if(!s.isDirectory()||!same(s,d.id))throw Error();}
+   // initVault publishes precisely these two names for the same public file.
+   const check=(s:BigIntStats)=>{if(!same(id,s)||!s.isFile()||s.nlink!==2n||s.size>128n)throw Error();};
+   check(stat(original));check(stat(file));
+   const fd=openSync(file,'r');try{check(fstatSync(fd,{bigint:true}));if(readFileSync(fd,'utf8')!==requester+'\n')throw Error();}finally{closeSync(fd);}
+  }catch{throw Error('FUNDING_LOCKED');}
+ }
+ checkPublication();
  function verifyGuard(dir:string,address:string):true {
   authority.revalidate();
   if(dir!==root||address!==requester)throw Error('FUNDING_LOCKED');
-  const current=lstatSync(root,{bigint:true}),s=lstatSync(file);
-  if(!current.isDirectory()||!identity.ino||current.ino!==identity.ino||current.dev!==identity.dev||relative(file,realpathSync.native(file))||!s.isFile()||s.nlink!==1||s.size>128||readFileSync(file,'utf8')!==requester+'\n')throw Error('FUNDING_LOCKED');
+  checkPublication();
   return true;
  }
  return {verifyGuard,requireBoundReconcile};
