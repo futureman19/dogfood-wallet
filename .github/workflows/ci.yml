@@ -11,6 +11,10 @@ jobs:
         with:
           bun-version: "1.3.9"
       - run: bun install --frozen-lockfile
+      - name: Prepare private scratch directory for identity tests
+        run: |
+          umask 077
+          install -d -m 700 "$HOME/.hermes/profiles/telegram2/cache/scratch"
       - run: bun run verify
       - run: bun run verify:package
       - run: bun install --frozen-lockfile
