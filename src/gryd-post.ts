@@ -99,10 +99,11 @@ function same(actual:unknown,expected:unknown,label:string){if(!isDeepStrictEqua
 function aliases(row:Obj,names:string[],expected:unknown){let seen=false;for(const name of names)if(Object.hasOwn(row,name)){seen=true;same(row[name],expected,name);}if(!seen)throw Error(`Response/readback missing ${names[0]}`);}
 const profileFields:Record<string,string[]>={owner_address:['ownerAddress','owner_address'],spending_policy:['spendingPolicy','spending_policy'],triggerRadiusM:['triggerRadiusM','trigger_radius_m']};
 function profile(row:unknown,agentId:string,address:string,body:Obj={}){const r=object(row);same(r.id,agentId,'agent id');aliases(r,profileFields.owner_address!,address);for(const [key,value] of Object.entries(body))aliases(r,profileFields[key]??[key],value);return r;}
+// Typed list reads: the validated collection IS the receipt (nothing payable).
+const COLLECTIONS:Partial<Record<SignedWriteAction,string>>={'agent.mine':'agents','agent.transactions':'transactions','agent.runs':'runs','agent.capabilities.read':'grants','agent.actions.read':'records','agent.schedule.list':'schedules'};
 function accepted(action:SignedWriteAction,data:Obj){
  if(data.error!==undefined||data.success===false)throw Error('Backend rejected request');
- const collections:Partial<Record<SignedWriteAction,string>>={'agent.mine':'agents','agent.transactions':'transactions','agent.runs':'runs','agent.capabilities.read':'grants','agent.actions.read':'records','agent.schedule.list':'schedules'};
- const key=collections[action];if(key){if(!Array.isArray(data[key]))throw Error('Malformed response collection');return;}
+ const key=COLLECTIONS[action];if(key){if(!Array.isArray(data[key]))throw Error('Malformed response collection');return;}
  if(action==='agent.create'||action==='agent.update'){object(data.agent);return;}
  if(action==='agent.brain.read'){if(!Object.hasOwn(data,'brain'))throw Error('Malformed brain response');return;}
  if(action==='agent.approach'){if(typeof data.triggered!=='boolean')throw Error('Malformed approach response');return;}
@@ -172,6 +173,28 @@ export async function postAgent(options:{root:string;action:string;input:unknown
     if(plan.action==='agent.list'){same(listing.sellerAddress,identity,'listing signer');same(listing.priceSats,plan.body.price_sats,'price');same(listing.listingType,plan.body.listing_type,'listing type');same(listing.outpoint,plan.body.outpoint,'outpoint');same(listing.listTxid,plan.body.list_txid,'list txid');same(listing.status,'open','listing status');const read=await get(BASE+'/'+encodeURIComponent(plan.route.agentId!)+'/listing',retain);same(read.listing,listing,'open listing');verified=true;}
     else if(plan.action==='agent.buy'){same(listing.status,'sold','listing status');same(listing.closeTxid,plan.body.close_txid,'close txid');same(listing.buyerAddress,identity,'buyer signer');const read=await get(BASE+'/'+encodeURIComponent(plan.route.agentId!)+'/listing',retain);same(read.listing,null,'open listing absent');/* Ownership now belongs to the buyer: proves the buy-close won (a cancel leaves the seller as owner). */profile((await get(BASE+'/'+encodeURIComponent(plan.route.agentId!),(value)=>evidence(options.root,nonce,'readback-owner',value))).agent,plan.route.agentId!,identity);verified=true;}
     else{same(listing.status,'cancelled','listing status');const read=await get(BASE+'/'+encodeURIComponent(plan.route.agentId!)+'/listing',retain);same(read.listing,null,'open listing absent');/* Cancel absence cannot prove which tx won without a bound cancel receipt. Retain hold. */}
+   }
+   else if(plan.action==='agent.action.dry_run'||plan.action==='agent.action.execute'){
+    // Owner decision 2026-11-30: Gryd's typed decision receipt IS the proof — the action was
+    // processed and durably audited and nothing is payable. Malformed or mismatched receipts
+    // fall through and hold exactly as before.
+    same(data.agentId,plan.route.agentId,'receipt agent');same(data.requestId,plan.body.requestId,'receipt request');
+    if(typeof data.decision!=='string'||!data.decision||!Number.isSafeInteger(data.auditEventId)||typeof data.allowed!=='boolean')throw Error('Malformed action receipt');
+    evidence(options.root,nonce,'receipt',data);verified=true;
+   }else if(plan.action==='agent.capability.grant'||plan.action==='agent.capability.revoke'){
+    const grant=object(data.grant);same(grant.agentId,plan.route.agentId,'grant agent');
+    if(typeof grant.id!=='string'&&!Number.isSafeInteger(grant.id))throw Error('Malformed grant receipt');
+    if(plan.action==='agent.capability.grant'){same(grant.capability,plan.body.capability,'grant capability');if(grant.revokedAt!=null)throw Error('Grant response revoked mismatch');}
+    else{if(grant.revokedAt==null)throw Error('Revoke response revokedAt mismatch');same(String(grant.id),String(plan.route.grantId),'grant id');}
+    evidence(options.root,nonce,'receipt',grant);verified=true;
+   }else if(['agent.schedule.create','agent.schedule.update','agent.schedule.delete'].includes(plan.action)){
+    // Every request field was compared against the typed schedule record above.
+    const schedule=object(data.schedule);same(schedule.agentId,plan.route.agentId,'schedule agent');
+    if(typeof schedule.id!=='string'&&!Number.isSafeInteger(schedule.id))throw Error('Malformed schedule receipt');
+    evidence(options.root,nonce,'receipt',schedule);verified=true;
+   }else if(Object.hasOwn(COLLECTIONS,plan.action)||plan.action==='agent.brain.read'){
+    // A typed read (accepted() validated the collection / brain object) is definitive; nothing payable.
+    evidence(options.root,nonce,'receipt',data);verified=true;
    }
    if(!verified){const result:PostResult={status:'unverified',nonce,amount,held:true,reason:'Accepted response; no public readback proving this action (owner-only signed reads are not public GETs)'};evidence(options.root,nonce,'unverified',result);throw new RetainedResult(result);}
    evidence(options.root,nonce,'verified',{version:1,action:plan.action,amount,scope:'Compared request fields and corresponding public state; not SPV or backend trustlessness'});
