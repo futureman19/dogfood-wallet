@@ -73,7 +73,8 @@ Shape is always `{"route":{"agentId":…,"signer"?:"main"|"property"},"body":{�
 for anything about the agent itself** — on Gryd the agent's owner is your property address, so a write signed by
 the vault (main) key is refused with HTTP 403. For executor actions `target` is an area object
 `{"type":"area","lat","lng","radiusM"}` (1..5000 m) and `params` defaults to `{}` — the same shape Gryd's web
-client sends. `--no-post` signs offline (no network, `amount: 0`). The body fields are validated per action against Gryd's
+client sends. `--no-post` signs without posting (no network) — **but it still holds** (see Holds): a signed
+authorization is exercisable, so the wallet retains it for human reconciliation. The body fields are validated per action against Gryd's
 contract table in `src/gryd-post.ts` — 28 actions: profile, fund/withdraw/authorize, invoke, brain,
 list/cancel/buy, capabilities, schedules, world actions. Executor actions are bounded reads only
 (`world.read_area`, `world.read_history`, `area.summarize`). Most sign with your vault key; market
@@ -93,10 +94,12 @@ leaves a hold**: `payment.lock` + `payment.pending.json` in the vault, and every
 command on that vault is refused (`REJECTED: payment is active or unresolved`) until a human
 reconciles it per `docs/payment-recovery.md`. There is deliberately no "clear" command.
 
-- `agent-deposit --no-broadcast` **signs the fund transaction and holds it** for external
-  submission. It is a commitment, not a dry run. Do not put it in an automated dry pass.
-- `agent-mint --no-broadcast` and `agent-post --no-post` do **not** hold (mint returns before the
-  reserve; post reserves nothing for `amount: 0`).
+- `agent-deposit --no-broadcast` and `agent-post --no-post` **sign a real authorization and hold it**.
+  They are commitments, not dry runs (`gryd-post.ts` returns `RetainedResult` with `held: true` even for
+  `amount: 0`). Do not put them in an automated dry pass. To check a body's shape without signing, use
+  `planAgentPost()` from `src/gryd-post.ts` (what the proof script's dry mode does).
+- Any HTTP error on a posted action — even a 0-amount read refused with 403 — also holds. Check the
+  signer and body shape with a plan before posting.
 - `bun src/cli.ts payment-inspect` is read-only: it tells you whether a hold exists.
 
 ## Prove the rail end to end
@@ -106,11 +109,17 @@ bun scripts/qa-gryd-agent-onboarding.ts                       # dry: no spend, n
 bun scripts/qa-gryd-agent-onboarding.ts --live --max-sats 5000 # funded loop, owner-approved ceiling
 ```
 
-Dry mode: vault status → real mint preview (live UTXOs, real fee) → re-verifies a still-owned
-registration on Gryd (a sold agent is skipped — its inscription moved to the buyer) → derives the
-deposit binding → signs a dry-run and a transactions read offline. Live mode: mint → register →
-deposit 1,000 sats → `world.read_area` dry-run + execute, failing closed if the ceiling cannot
-cover fees. Output is JSON; keep it with your launch evidence.
+Dry mode spends nothing, signs nothing and creates no hold: vault status → real mint preview (live
+UTXOs, real fee) → re-verifies a still-owned registration on Gryd (a sold agent is skipped — its
+inscription moved to the buyer) → derives the deposit binding → validates the dry-run action plan.
+Live mode: mint → register → deposit 1,000 sats → `world.read_area` dry-run + execute, failing closed
+if the ceiling cannot cover fees. Output is JSON; keep it with your launch evidence.
+
+**Known blocker (2026-11-30):** Gryd's action pipeline identifies the agent owner by the signer's
+*public key* (Gryd's web client registers agents without `owner_address`, so Gryd stores the pubkey),
+while this rail registers with the property *address*. Dogfood-registered agents can be minted,
+registered, funded, listed and sold (the market rail compares addresses — that is the D1 journey), but
+`dry-run` / `execute` / schedules answer `not_owner` (HTTP 403) until Gryd accepts either identity.
 
 ## What the LLM can and cannot do
 

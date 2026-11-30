@@ -8,7 +8,7 @@
 //      (`checkedExisting`; no new mint, no POST)
 //   4. agent deposit BINDING derived (no guard, no hold) — the signed deposit
 //      path retains a payment hold by design (exactly-once), so it is live-only
-//   5. agent action envelopes signed OFFLINE (`--no-post`): dry_run + transactions
+//   5. agent action PLAN validated against Gryd's contract (no signing, no hold)
 // `--live --max-sats N` (owner-approved spend only) runs the funded loop:
 //   mint → register (POST) → deposit (broadcast) → action execute (POST).
 //   It fails closed without a positive integer cap and never exceeds it.
@@ -20,7 +20,7 @@ import { isAbsolute, join } from 'node:path';
 import { mintAgent, registerAgent } from '../src/gryd-mint';
 import { depositAgent, depositBinding } from '../src/gryd-deposit';
 import { GRYD_FUND } from '../src/gryd-buy';
-import { postAgent } from '../src/gryd-post';
+import { planAgentPost, postAgent } from '../src/gryd-post';
 import { loadVault, statusVault } from '../src/vault';
 
 export type Mode = { live: false } | { live: true; maxSats: number };
@@ -185,29 +185,28 @@ export async function run(root: string, mode: Mode): Promise<{ mode: 'dry' | 'li
     record('fund.binding', { agentId, to: GRYD_FUND, amount: depositSats, bindingScriptBytes: binding.length / 2, holdCreated: false });
   }
 
-  // 4. Act — signed offline (dry) or posted (live).
+  // 4. Act. LIVE: post dry-run + execute under the property signer. DRY: validate the
+  //    action plan against Gryd's contract (route, path, body fields) WITHOUT signing —
+  //    `agent-post --no-post` signs a real authorization and retains a hold (gryd-post.ts:
+  //    RetainedResult, held:true), so it is live-only too.
   const requestId = `onboarding-${Date.now()}`;
-  const dry = await postAgent({
-    root, action: 'agent.action.dry_run', noPost: !mode.live,
-    // Gryd's contract (web api/agentWorldActions.ts): target is an area object, params defaults to {}.
-    // The agent's owner is the derived property address, so the route signs with the property key.
-    input: { route: { agentId, signer: 'property' }, body: { requestId, action: 'world.read_area', target: { type: 'area', lat, lng, radiusM: 500 }, params: {} } },
-  });
-  const env = dry.envelope?.payload;
-  assert(env && env.path === `/api/v1/agents/${agentId}/actions/dry-run` && env.method === 'POST', 'dry_run envelope must bind to the agent dry-run route');
-  assert(env.network === 'mainnet' && env.audience === 'the-grid-api.fly.dev', 'envelope must be mainnet + audience-bound');
-  assert(mode.live ? dry.status !== 'signed' : dry.status === 'signed', `unexpected dry_run status ${dry.status}`);
-  record('act.dry_run', { status: dry.status, path: env.path, requestId, amount: dry.amount, held: dry.held });
+  const area = { type: 'area', lat, lng, radiusM: 500 };
+  const dryInput = { route: { agentId, signer: 'property' }, body: { requestId, action: 'world.read_area', target: area, params: {} } };
   if (mode.live) {
-    const exec = await postAgent({
-      root, action: 'agent.action.execute', noPost: false,
-      input: { route: { agentId, signer: 'property' }, body: { requestId: `${requestId}-exec`, action: 'world.read_area', target: { type: 'area', lat, lng, radiusM: 500 }, params: {} } },
-    });
+    const dry = await withThrottleRetry(() => postAgent({ root, action: 'agent.action.dry_run', input: dryInput, noPost: false }));
+    const env = dry.envelope?.payload;
+    assert(env && env.path === `/api/v1/agents/${agentId}/actions/dry-run` && env.method === 'POST', 'dry_run envelope must bind to the agent dry-run route');
+    assert(env.network === 'mainnet' && env.audience === 'the-grid-api.fly.dev', 'envelope must be mainnet + audience-bound');
+    assert(dry.status !== 'signed', `unexpected dry_run status ${dry.status}`);
+    record('act.dry_run', { status: dry.status, reason: dry.reason ?? null, path: env.path, requestId, amount: dry.amount, held: dry.held });
+    const exec = await withThrottleRetry(() => postAgent({ root, action: 'agent.action.execute', input: { route: { agentId, signer: 'property' }, body: { requestId: `${requestId}-exec`, action: 'world.read_area', target: area, params: {} } }, noPost: false }));
     record('act.execute', { status: exec.status, reason: exec.reason ?? null, amount: exec.amount, held: exec.held });
+  } else {
+    const plan = planAgentPost('agent.action.dry_run', dryInput);
+    assert(plan.signedPath === `/api/v1/agents/${agentId}/actions/dry-run` && plan.method === 'POST', 'dry_run plan must bind to the agent dry-run route');
+    assert(plan.route.signer === 'property', 'route must sign with the property key');
+    record('act.plan', { action: plan.action, method: plan.method, signedPath: plan.signedPath, body: Object.keys(plan.body), signed: false, holdCreated: false });
   }
-  const txs = await postAgent({ root, action: 'agent.transactions', input: { route: { agentId, signer: 'property' }, body: { limit: 5 } }, noPost: true });
-  assert(txs.status === 'signed' && txs.amount === 0 && !txs.held, 'transactions read must sign offline with nothing held');
-  record('act.transactions', { status: txs.status, path: txs.envelope?.payload.path, amount: txs.amount });
   return { mode: mode.live ? 'live' : 'dry', root, steps };
 }
 
