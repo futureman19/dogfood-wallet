@@ -68,10 +68,26 @@ export function purchaseUnlock(tx: Transaction, inputIndex: number): UnlockingSc
 function positiveSafe(value: number, label: string) {
   if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`${label} must be positive safe integer satoshis`);
 }
+// WhatsOnChain throttles read-only lookups under load (HTTP 429). A throttle is a wait,
+// not a verdict — and mid-payment this helper runs AFTER the payment guard has reserved
+// and the transaction is signed, so throwing on the first 429 held the vault for human
+// reconciliation (two holds on 2026-11-30). Retry a bounded number of times, then fail
+// exactly as before. Operator-tunable: DOGFOOD_READ_RETRY_MS (comma list of delays;
+// empty string switches retries off). Only 429 is retried; every other status is final.
+const DEFAULT_READ_RETRY_MS = [30_000, 60_000];
+function readRetryDelaysMs(): number[] {
+  const raw = process.env.DOGFOOD_READ_RETRY_MS;
+  if (raw === undefined) return DEFAULT_READ_RETRY_MS;
+  return raw.split(",").map((part) => part.trim()).filter((part) => part !== "").map(Number).filter((ms) => Number.isFinite(ms) && ms >= 0);
+}
 async function get(url: string, fetchFn: typeof fetch) {
-  const response = await fetchFn(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(30000) });
-  if (!response.ok) throw new Error(`Read-only chain/market lookup failed: HTTP ${response.status}`);
-  return response;
+  const delays = readRetryDelaysMs();
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetchFn(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(30000) });
+    if (response.ok) return response;
+    if (response.status !== 429 || attempt >= delays.length) throw new Error(`Read-only chain/market lookup failed: HTTP ${response.status}`);
+    await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+  }
 }
 export async function sourceTransaction(txid: string, fetchFn: typeof fetch): Promise<Transaction> {
   const hex = (await (await get(`${WOC}/tx/${txid}/hex`, fetchFn)).text()).trim();

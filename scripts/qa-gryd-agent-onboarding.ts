@@ -146,7 +146,7 @@ export async function run(root: string, mode: Mode): Promise<{ mode: 'dry' | 'li
   //    spent") — walk newest-first past those. WoC 429 is a throttle, not a verdict.
   let registered: Registered;
   if (mode.live) {
-    const r = await registerAgent({ root, name, lat, lng, mintTxid: mintTxid!, noPost: false });
+    const r = await withThrottleRetry(() => registerAgent({ root, name, lat, lng, mintTxid: mintTxid!, noPost: false }));
     if (r.mode !== 'registered') throw new Error('registration must resolve to an agent id');
     registered = r;
   } else {
