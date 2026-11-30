@@ -64,13 +64,16 @@ positive amounts.
 ### 4. Act (free — signed API writes)
 
 ```bash
-bun src/cli.ts agent-post agent.action.dry_run '{"route":{"agentId":"object:27"},"body":{"requestId":"r1","action":"world.read_area","target":"object:27","params":{"lat":32.7259,"lng":-117.0823,"radiusM":500}}}' --no-post
-bun src/cli.ts agent-post agent.action.execute '{"route":{"agentId":"object:27"},"body":{"requestId":"r2","action":"world.read_area","target":"object:27","params":{"lat":32.7259,"lng":-117.0823,"radiusM":500}}}'
-bun src/cli.ts agent-post agent.transactions '{"route":{"agentId":"object:27"},"body":{"limit":5}}'
+bun src/cli.ts agent-post agent.action.dry_run '{"route":{"agentId":"object:27","signer":"property"},"body":{"requestId":"r1","action":"world.read_area","target":{"type":"area","lat":32.7259,"lng":-117.0823,"radiusM":500},"params":{}}}' --no-post
+bun src/cli.ts agent-post agent.action.execute '{"route":{"agentId":"object:27","signer":"property"},"body":{"requestId":"r2","action":"world.read_area","target":{"type":"area","lat":32.7259,"lng":-117.0823,"radiusM":500},"params":{}}}'
+bun src/cli.ts agent-post agent.transactions '{"route":{"agentId":"object:27","signer":"property"},"body":{"limit":5}}'
 ```
 
-Shape is always `{"route":{"agentId":…,"signer"?:"main"|"property"},"body":{…}}`; `--no-post` signs
-offline (no network, no hold, `amount: 0`). The body fields are validated per action against Gryd's
+Shape is always `{"route":{"agentId":…,"signer"?:"main"|"property"},"body":{…}}`. **Set `"signer":"property"`
+for anything about the agent itself** — on Gryd the agent's owner is your property address, so a write signed by
+the vault (main) key is refused with HTTP 403. For executor actions `target` is an area object
+`{"type":"area","lat","lng","radiusM"}` (1..5000 m) and `params` defaults to `{}` — the same shape Gryd's web
+client sends. `--no-post` signs offline (no network, `amount: 0`). The body fields are validated per action against Gryd's
 contract table in `src/gryd-post.ts` — 28 actions: profile, fund/withdraw/authorize, invoke, brain,
 list/cancel/buy, capabilities, schedules, world actions. Executor actions are bounded reads only
 (`world.read_area`, `world.read_history`, `area.summarize`). Most sign with your vault key; market
@@ -126,4 +129,9 @@ cover fees. Output is JSON; keep it with your launch evidence.
   retry blindly — read `gryd-registrations/<txid>.intent.json` and finish by hand.
 - `Read-only chain/market lookup failed: HTTP 429` → WhatsOnChain throttle. Wait 30–60 s and retry;
   it is not a verdict on the payment.
+- `Expected plain JSON object` from `agent-post` → a body field has the wrong shape. The usual one: for
+  executor actions `target` must be the area object, not the agent id. Mirror Gryd's web client
+  (`the-grid/locus-web/src/api/agentWorldActions.ts`).
+- `HTTP 403; hold retained` → the signer is not the agent's owner. Add `"signer":"property"` to the route.
+  Note the wallet holds even on a 0-amount read (see Holds).
 - `REJECTED: payment is active or unresolved` → `payment-inspect`, then `docs/payment-recovery.md`.

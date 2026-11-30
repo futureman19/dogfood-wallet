@@ -189,7 +189,9 @@ export async function run(root: string, mode: Mode): Promise<{ mode: 'dry' | 'li
   const requestId = `onboarding-${Date.now()}`;
   const dry = await postAgent({
     root, action: 'agent.action.dry_run', noPost: !mode.live,
-    input: { route: { agentId }, body: { requestId, action: 'world.read_area', target: agentId, params: { lat, lng, radiusM: 500 } } },
+    // Gryd's contract (web api/agentWorldActions.ts): target is an area object, params defaults to {}.
+    // The agent's owner is the derived property address, so the route signs with the property key.
+    input: { route: { agentId, signer: 'property' }, body: { requestId, action: 'world.read_area', target: { type: 'area', lat, lng, radiusM: 500 }, params: {} } },
   });
   const env = dry.envelope?.payload;
   assert(env && env.path === `/api/v1/agents/${agentId}/actions/dry-run` && env.method === 'POST', 'dry_run envelope must bind to the agent dry-run route');
@@ -199,11 +201,11 @@ export async function run(root: string, mode: Mode): Promise<{ mode: 'dry' | 'li
   if (mode.live) {
     const exec = await postAgent({
       root, action: 'agent.action.execute', noPost: false,
-      input: { route: { agentId }, body: { requestId: `${requestId}-exec`, action: 'world.read_area', target: agentId, params: { lat, lng, radiusM: 500 } } },
+      input: { route: { agentId, signer: 'property' }, body: { requestId: `${requestId}-exec`, action: 'world.read_area', target: { type: 'area', lat, lng, radiusM: 500 }, params: {} } },
     });
     record('act.execute', { status: exec.status, reason: exec.reason ?? null, amount: exec.amount, held: exec.held });
   }
-  const txs = await postAgent({ root, action: 'agent.transactions', input: { route: { agentId }, body: { limit: 5 } }, noPost: true });
+  const txs = await postAgent({ root, action: 'agent.transactions', input: { route: { agentId, signer: 'property' }, body: { limit: 5 } }, noPost: true });
   assert(txs.status === 'signed' && txs.amount === 0 && !txs.held, 'transactions read must sign offline with nothing held');
   record('act.transactions', { status: txs.status, path: txs.envelope?.payload.path, amount: txs.amount });
   return { mode: mode.live ? 'live' : 'dry', root, steps };
