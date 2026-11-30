@@ -134,6 +134,18 @@ for(const [label,receipt] of [['no audit id',{allowed:true,decision:'allowed',ag
  await expect(post.postAgent({root:f.root,action:'agent.action.dry_run',input:input(specs['agent.action.dry_run']![2] as Record<string,unknown>,{agentId:'object:7',signer:'property'}),fetchFn:jsonFetch(receipt)})).rejects.toThrow(/receipt|Malformed/);
  expect(inspectPaymentHold(f.root).blocked).toBe(true);
 }finally{f.clean();}});
+test('agent.update readback accepts owner as the signer ADDRESS and profile-nested background (live shape 2026-11-30, object:28)',async()=>{const f=fixture();try{
+ const address=propertyKey(loadVault(f.root).key).toAddress();
+ const agent={id:'object:7',ownerAddress:address,owner_address:address,name:'Scout',greeting:'hi',profile:{background:'Street art historian'}};
+ let n=0;
+ const r=await post.postAgent({root:f.root,action:'agent.update',input:input({background:'Street art historian'},{agentId:'object:7',signer:'property'}),fetchFn:(async(u:any)=>{n++;expect(u.toString()).toMatch(/^https:\/\/the-grid-api\.fly\.dev\/api\/v1\/agents\/object(%3A|:)7$/);return Response.json({agent});}) as typeof fetch});
+ expect(r.status).toBe('verified');expect(r.held).toBe(false);expect(n).toBe(2);expect(inspectPaymentHold(f.root).blocked).toBe(false);
+}finally{f.clean();}});
+test('agent.update readback with a foreign owner still rejects and holds',async()=>{const f=fixture();try{
+ const agent={id:'object:7',ownerAddress:'1ForeignAddress',name:'Scout'};
+ await expect(post.postAgent({root:f.root,action:'agent.update',input:input({name:'Scout'},{agentId:'object:7',signer:'property'}),fetchFn:jsonFetch({agent})})).rejects.toThrow(/ownerAddress mismatch/);
+ expect(inspectPaymentHold(f.root).blocked).toBe(true);
+}finally{f.clean();}});
 test('capability grant typed receipt verifies and releases the hold; a revoked grant in reply does not',async()=>{const f=fixture();try{
  const grant={id:'30',agentId:'object:7',capability:'world.read_area',scope:{type:'radius'},limits:{},expiresAt:'2026-12-31T00:00:00Z',revokedAt:null,createdAt:'2026-11-30T00:00:00Z'};
  const r=await post.postAgent({root:f.root,action:'agent.capability.grant',input:input(specs['agent.capability.grant']![2] as Record<string,unknown>,{agentId:'object:7',signer:'property'}),fetchFn:jsonFetch({grant},201)});

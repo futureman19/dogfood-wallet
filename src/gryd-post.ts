@@ -96,9 +96,13 @@ function evidence(root:string,nonce:string,stage:string,value:unknown){
 export type PostResult={status:'verified'|'unverified'|'signed';nonce:string;reason?:string;envelope?:SignedAgentRequest;amount:number;held:boolean};
 class RetainedResult extends Error{constructor(readonly result:PostResult){super('Outcome retained for human reconciliation');}}
 function same(actual:unknown,expected:unknown,label:string){if(!isDeepStrictEqual(actual,expected))throw Error(`Response/readback ${label} mismatch`);}
-function aliases(row:Obj,names:string[],expected:unknown){let seen=false;for(const name of names)if(Object.hasOwn(row,name)){seen=true;same(row[name],expected,name);}if(!seen)throw Error(`Response/readback missing ${names[0]}`);}
+// `expected` may be an array: any one of those values is accepted (the owner is stored as the signer's
+// pubkey by the web client and as its derived address by the Dogfood rail — same identity).
+function aliases(row:Obj,names:string[],expected:unknown){let seen=false;const accepts=(v:unknown)=>Array.isArray(expected)?expected.some(e=>isDeepStrictEqual(v,e)):isDeepStrictEqual(v,expected);for(const name of names)if(Object.hasOwn(row,name)){seen=true;if(!accepts(row[name]))throw Error(`Response/readback ${name} mismatch`);}if(!seen)throw Error(`Response/readback missing ${names[0]}`);}
 const profileFields:Record<string,string[]>={owner_address:['ownerAddress','owner_address'],spending_policy:['spendingPolicy','spending_policy'],triggerRadiusM:['triggerRadiusM','trigger_radius_m']};
-function profile(row:unknown,agentId:string,address:string,body:Obj={}){const r=object(row);same(r.id,agentId,'agent id');aliases(r,profileFields.owner_address!,address);for(const [key,value] of Object.entries(body))aliases(r,profileFields[key]??[key],value);return r;}
+// Body fields are compared where Gryd serialises them: most at the top level, `background` (and any
+// other profile-only field) nested under `profile` (live shape 2026-11-30).
+function profile(row:unknown,agentId:string,owner:string|string[],body:Obj={}){const r=object(row);same(r.id,agentId,'agent id');aliases(r,profileFields.owner_address!,owner);const nested=r.profile!==undefined&&r.profile!==null?object(r.profile):{};for(const [key,value] of Object.entries(body)){const names=profileFields[key]??[key];aliases(names.some(n=>Object.hasOwn(r,n))?r:nested,names,value);}return r;}
 // Typed list reads: the validated collection IS the receipt (nothing payable).
 const COLLECTIONS:Partial<Record<SignedWriteAction,string>>={'agent.mine':'agents','agent.transactions':'transactions','agent.runs':'runs','agent.capabilities.read':'grants','agent.actions.read':'records','agent.schedule.list':'schedules'};
 function accepted(action:SignedWriteAction,data:Obj){
@@ -156,7 +160,7 @@ export async function postAgent(options:{root:string;action:string;input:unknown
    const retain=(value:unknown)=>evidence(options.root,nonce,'readback',value);let verified=false;
    if(['agent.create','agent.update','agent.authorize'].includes(plan.action)){
     const agentId=plan.action==='agent.create'?id(object(data.agent).id):plan.route.agentId!;const expected={...plan.body};delete expected.owner_address;
-    profile(data.agent,agentId,identity,expected);profile((await get(BASE+'/'+encodeURIComponent(agentId),retain)).agent,agentId,identity,expected);verified=true;
+    profile(data.agent,agentId,[identity,address],expected);profile((await get(BASE+'/'+encodeURIComponent(agentId),retain)).agent,agentId,[identity,address],expected);verified=true;
    }else if(amount>0){
     if(plan.action==='agent.fund')same(data.credited,amount,'credited amount');const expected=baseline!+(plan.action==='agent.fund'?amount:-amount);
     if(plan.action==='agent.fund')same(data.balance,expected,'credited balance');else{
