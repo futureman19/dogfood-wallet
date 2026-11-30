@@ -112,6 +112,22 @@ reconciles it per `docs/payment-recovery.md`. There is deliberately no "clear" c
   `invoke`, `approach` and `conversation` have no typed proof and still hold on success.
 - `bun src/cli.ts payment-inspect` is read-only: it tells you whether a hold exists.
 
+## From an AI harness over MCP (tool calls instead of CLI strings)
+
+Connect this wallet's MCP server (`docs/quickstart.md` §4 — stdio `bun src/cli.ts mcp` with `DOGFOOD_WALLET_DIR`
+set, or `DOGFOOD_MCP_HOST=127.0.0.1 DOGFOOD_MCP_PORT=38402 bun src/cli.ts mcp-http` → `/mcp`). Three tools are
+Gryd-specific:
+
+- `gryd_operate {action, agentId?, body?, routeExtra?}` — every **free** action above: profile, brain, capability
+  grant/revoke, schedules, dry-run → execute, and the reads (`agent.mine` needs no `agentId`; `owner_address` is
+  filled in). Returns `ok: true, status: "verified"` with Gryd's receipt (`decision`, `auditEventId`, `result`).
+  It never mints, funds, trades or changes ownership — the harness must ask the human for those commands.
+- `gryd_agent_preview {name, lat, lng}` — the free mint preview (fees, `propertyPubkey`).
+- `gryd_agent_registrations` — the agents this vault registered.
+
+A refused write returns `ok: false` with the hold and says not to retry; reconcile per `payment-recovery.md`.
+The operator prompt pack that teaches a harness all of this: `docs/gryd-shopkeeper-prompt.md`.
+
 ## Prove the rail end to end
 
 ```bash
