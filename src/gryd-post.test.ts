@@ -103,6 +103,17 @@ for(const action of ['agent.action.dry_run','agent.action.execute'])test(action+
  const r=await post.postAgent({root:f.root,action,input:input(specs[action]![2] as Record<string,unknown>,{agentId:'object:7',signer:'property'}),fetchFn:jsonFetch(receipt)});
  expect(r.status).toBe('verified');expect(r.held).toBe(false);expect(r.amount).toBe(0);expect(inspectPaymentHold(f.root).blocked).toBe(false);
 }finally{f.clean();}});
+test('real execute receipt shape (no allowed/capabilityGrantId keys; status executed, result, costSats 0) verifies',async()=>{const f=fixture();try{
+ // Captured live 2026-11-30 from Gryd for object:27 (audit 42), trimmed.
+ const receipt={status:'executed',decision:'allowed',reason:null,reasonCode:'allowed',agentId:'object:7',requestId:'r',dryRun:false,replay:false,auditEventId:42,grantId:'30',costSats:0,result:{agents:[{id:'object:22'}],objects:[],pins:[],counts:{agents:1}}};
+ const r=await post.postAgent({root:f.root,action:'agent.action.execute',input:input(specs['agent.action.execute']![2] as Record<string,unknown>,{agentId:'object:7',signer:'property'}),fetchFn:jsonFetch(receipt)});
+ expect(r.status).toBe('verified');expect(r.held).toBe(false);expect(inspectPaymentHold(f.root).blocked).toBe(false);
+}finally{f.clean();}});
+for(const [label,patch] of [['dryRun flag contradicting the action',{dryRun:false}],['a positive costSats the guard never reserved',{costSats:5}],['a non-integer costSats',{costSats:'0'}]] as const)test('dry-run receipt with '+label+' is not proof: rejected and held',async()=>{const f=fixture();try{
+ const receipt:Record<string,unknown>={allowed:true,decision:'allowed',agentId:'object:7',requestId:'r',dryRun:true,capabilityGrantId:'30',auditEventId:40};Object.assign(receipt,patch);
+ await expect(post.postAgent({root:f.root,action:'agent.action.dry_run',input:input(specs['agent.action.dry_run']![2] as Record<string,unknown>,{agentId:'object:7',signer:'property'}),fetchFn:jsonFetch(receipt)})).rejects.toThrow(/receipt|cost/i);
+ expect(inspectPaymentHold(f.root).blocked).toBe(true);
+}finally{f.clean();}});
 test('denied-but-audited world-action receipt is verified too (a decision, nothing to pay)',async()=>{const f=fixture();try{
  const receipt={allowed:false,decision:'capability_missing',reasonCode:'capability_missing',agentId:'object:7',requestId:'r',dryRun:true,capabilityGrantId:null,estimatedCostSats:0,auditEventId:39};
  const r=await post.postAgent({root:f.root,action:'agent.action.dry_run',input:input(specs['agent.action.dry_run']![2] as Record<string,unknown>,{agentId:'object:7',signer:'property'}),fetchFn:jsonFetch(receipt)});

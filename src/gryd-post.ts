@@ -179,7 +179,12 @@ export async function postAgent(options:{root:string;action:string;input:unknown
     // processed and durably audited and nothing is payable. Malformed or mismatched receipts
     // fall through and hold exactly as before.
     same(data.agentId,plan.route.agentId,'receipt agent');same(data.requestId,plan.body.requestId,'receipt request');
-    if(typeof data.decision!=='string'||!data.decision||!Number.isSafeInteger(data.auditEventId)||typeof data.allowed!=='boolean')throw Error('Malformed action receipt');
+    if(typeof data.decision!=='string'||!data.decision||!Number.isSafeInteger(data.auditEventId)||typeof data.dryRun!=='boolean')throw Error('Malformed action receipt');
+    // Dry-run receipts carry `allowed`; real execute receipts carry `status`/`result` instead.
+    if(data.allowed!==undefined&&typeof data.allowed!=='boolean')throw Error('Malformed action receipt');
+    if(data.dryRun!==(plan.action==='agent.action.dry_run'))throw Error('Receipt dryRun mismatch');
+    // The guard reserved amount 0 for these actions: a reported cost is a spend it never held.
+    if(data.costSats!==undefined&&data.costSats!==0)throw Error('Receipt reports an unreserved cost');
     evidence(options.root,nonce,'receipt',data);verified=true;
    }else if(plan.action==='agent.capability.grant'||plan.action==='agent.capability.revoke'){
     const grant=object(data.grant);same(grant.agentId,plan.route.agentId,'grant agent');
