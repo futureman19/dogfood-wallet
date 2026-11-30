@@ -44,7 +44,7 @@ function evidence(root: string, directory: string, filename: string, value: unkn
 function checkBoolean(value: unknown) { if(value !== undefined && typeof value !== 'boolean') throw new Error('Invalid preview option'); }
 type Common = {root:string; name:string; lat:number; lng:number; fetchFn?:typeof fetch};
 export type MintOptions = Common & {noBroadcast?:boolean; broadcast?:(raw:string)=>Promise<{txid:string}>};
-type Preview = {operation:'agent-mint'; propertyAddress:string; metadata:ReturnType<typeof agentMetadata>; minerFee:number; inputs:{outpoint:string;satoshis:number;role:string}[]; outputs:{index:number;satoshis:number;address:string;role:string}[]};
+type Preview = {operation:'agent-mint'; propertyAddress:string; propertyPubkey:string; metadata:ReturnType<typeof agentMetadata>; minerFee:number; inputs:{outpoint:string;satoshis:number;role:string}[]; outputs:{index:number;satoshis:number;address:string;role:string}[]};
 export type MintResult = Preview & ({mode:'preview'}|{mode:'broadcast';txid:string});
 export async function mintAgent(options: MintOptions): Promise<MintResult> {
   const metadata = agentMetadata(options.name,options.lat,options.lng); checkBoolean(options.noBroadcast);
@@ -72,7 +72,7 @@ export async function mintAgent(options: MintOptions): Promise<MintResult> {
     }
     if(!funded)throw new Error('Insufficient main payment coins for inscription, miner fee and change');
     const minerFee=total-1-tx.outputs[1]!.satoshis!;
-    const preview:Preview={operation:'agent-mint',propertyAddress,metadata,minerFee,
+    const preview:Preview={operation:'agent-mint',propertyAddress,propertyPubkey:property.toPublicKey().toString(),metadata,minerFee,
       inputs:tx.inputs.map(i=>({outpoint:`${i.sourceTXID}_${i.sourceOutputIndex}`,satoshis:i.sourceTransaction!.outputs[i.sourceOutputIndex]!.satoshis!,role:'payment coin'})),
       outputs:tx.outputs.map((o,i)=>({index:i,satoshis:o.satoshis!,address:i===0?propertyAddress:vault.address,role:i===0?'property inscription (isolated)':'payment change'}))};
     if(options.noBroadcast)return {...preview,mode:'preview'};
