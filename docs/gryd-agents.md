@@ -115,11 +115,16 @@ inscription moved to the buyer) → derives the deposit binding → validates th
 Live mode: mint → register → deposit 1,000 sats → `world.read_area` dry-run + execute, failing closed
 if the ceiling cannot cover fees. Output is JSON; keep it with your launch evidence.
 
-**Known blocker (2026-11-30):** Gryd's action pipeline identifies the agent owner by the signer's
-*public key* (Gryd's web client registers agents without `owner_address`, so Gryd stores the pubkey),
-while this rail registers with the property *address*. Dogfood-registered agents can be minted,
-registered, funded, listed and sold (the market rail compares addresses — that is the D1 journey), but
-`dry-run` / `execute` / schedules answer `not_owner` (HTTP 403) until Gryd accepts either identity.
+**Resolved 2026-11-30:** Gryd used to identify the agent owner by the signer's *public key* only, so
+Dogfood-registered agents (property *address*) got `not_owner` on `dry-run` / `execute` / schedules.
+Gryd now accepts the pubkey **or** its derived address (`the-grid` PR #70, `open-world` `6964364`); live
+proof: dry-run for `object:27` → `allowed: true`.
+
+**Still true on this side:** an ACCEPTED world action comes back `status: unverified` — the wallet cannot
+read the receipt back through a public GET — and therefore **holds** (amount 0). Every successful
+dry-run / execute / grant from this rail currently needs a human to reconcile the hold afterwards
+(`payment-recovery.md`). Unattended operation needs the wallet to treat the typed receipt as
+verification; that is an owner decision, not something to work around.
 
 ## What the LLM can and cannot do
 
