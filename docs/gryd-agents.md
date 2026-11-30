@@ -98,8 +98,9 @@ reconciles it per `docs/payment-recovery.md`. There is deliberately no "clear" c
   They are commitments, not dry runs (`gryd-post.ts` returns `RetainedResult` with `held: true` even for
   `amount: 0`). Do not put them in an automated dry pass. To check a body's shape without signing, use
   `planAgentPost()` from `src/gryd-post.ts` (what the proof script's dry mode does).
-- Any HTTP error on a posted action — even a 0-amount read refused with 403 — also holds. Check the
-  signer and body shape with a plan before posting.
+- A **successful** posted action releases: Gryd's typed receipt verifies it (since `71747cd`). Any HTTP
+  error or a malformed / mismatched receipt holds — check the signer and body shape with a plan first.
+  `invoke`, `approach` and `conversation` have no typed proof and still hold on success.
 - `bun src/cli.ts payment-inspect` is read-only: it tells you whether a hold exists.
 
 ## Prove the rail end to end
@@ -120,11 +121,11 @@ Dogfood-registered agents (property *address*) got `not_owner` on `dry-run` / `e
 Gryd now accepts the pubkey **or** its derived address (`the-grid` PR #70, `open-world` `6964364`); live
 proof: dry-run for `object:27` → `allowed: true`.
 
-**Still true on this side:** an ACCEPTED world action comes back `status: unverified` — the wallet cannot
-read the receipt back through a public GET — and therefore **holds** (amount 0). Every successful
-dry-run / execute / grant from this rail currently needs a human to reconcile the hold afterwards
-(`payment-recovery.md`). Unattended operation needs the wallet to treat the typed receipt as
-verification; that is an owner decision, not something to work around.
+**Also resolved 2026-11-30 (owner decision, `71747cd`):** Gryd's typed receipt now **verifies** an
+accepted action — no hold after a successful dry-run / execute / capability grant / schedule / typed
+read. Malformed or mismatched receipts, HTTP errors, `--no-post` and `--no-broadcast` still hold
+exactly as before. Live: dry-run and `agent.transactions` for `object:27` → `status: verified`,
+`held: false`, vault unlocked afterwards. Unattended operation from this rail is now possible.
 
 ## What the LLM can and cannot do
 
