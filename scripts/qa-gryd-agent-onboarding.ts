@@ -21,6 +21,7 @@ import { mintAgent, registerAgent } from '../src/gryd-mint';
 import { depositAgent, depositBinding } from '../src/gryd-deposit';
 import { GRYD_FUND } from '../src/gryd-buy';
 import { planAgentPost, postAgent } from '../src/gryd-post';
+import { inspectPaymentHold } from '../src/payment-guard';
 import { loadVault, statusVault } from '../src/vault';
 
 export type Mode = { live: false } | { live: true; maxSats: number };
@@ -193,14 +194,25 @@ export async function run(root: string, mode: Mode): Promise<{ mode: 'dry' | 'li
   const area = { type: 'area', lat, lng, radiusM: 500 };
   const dryInput = { route: { agentId, signer: 'property' }, body: { requestId, action: 'world.read_area', target: area, params: {} } };
   if (mode.live) {
+    // 4a. Grant the capability (free signed write). Without it Gryd answers a real, audited
+    //     `capability_missing` and execute cannot run — the dry-run alone proves nothing.
+    const grantInput = { route: { agentId, signer: 'property' }, body: {
+      capability: 'world.read_area', scope: { type: 'radius', center: { lat, lng }, radiusM: 500 },
+      limits: { maxPerHour: 2, maxPerDay: 10 }, expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    } };
+    const grant = await withThrottleRetry(() => postAgent({ root, action: 'agent.capability.grant', input: grantInput, noPost: false }));
+    assert(grant.status === 'verified' && grant.held === false, `grant must verify without a hold (got ${grant.status}, held ${grant.held})`);
+    record('act.grant', { status: grant.status, capability: 'world.read_area', amount: grant.amount, held: grant.held });
     const dry = await withThrottleRetry(() => postAgent({ root, action: 'agent.action.dry_run', input: dryInput, noPost: false }));
     const env = dry.envelope?.payload;
     assert(env && env.path === `/api/v1/agents/${agentId}/actions/dry-run` && env.method === 'POST', 'dry_run envelope must bind to the agent dry-run route');
     assert(env.network === 'mainnet' && env.audience === 'the-grid-api.fly.dev', 'envelope must be mainnet + audience-bound');
-    assert(dry.status !== 'signed', `unexpected dry_run status ${dry.status}`);
+    assert(dry.status === 'verified' && dry.held === false, `dry_run must verify without a hold (got ${dry.status}, held ${dry.held})`);
     record('act.dry_run', { status: dry.status, reason: dry.reason ?? null, path: env.path, requestId, amount: dry.amount, held: dry.held });
     const exec = await withThrottleRetry(() => postAgent({ root, action: 'agent.action.execute', input: { route: { agentId, signer: 'property' }, body: { requestId: `${requestId}-exec`, action: 'world.read_area', target: area, params: {} } }, noPost: false }));
+    assert(exec.status === 'verified' && exec.held === false, `execute must verify without a hold (got ${exec.status}, held ${exec.held})`);
     record('act.execute', { status: exec.status, reason: exec.reason ?? null, amount: exec.amount, held: exec.held });
+    assert(!inspectPaymentHold(root).blocked, 'vault must be unlocked after the loop');
   } else {
     const plan = planAgentPost('agent.action.dry_run', dryInput);
     assert(plan.signedPath === `/api/v1/agents/${agentId}/actions/dry-run` && plan.method === 'POST', 'dry_run plan must bind to the agent dry-run route');

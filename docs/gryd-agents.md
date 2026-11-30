@@ -64,10 +64,19 @@ positive amounts.
 ### 4. Act (free — signed API writes)
 
 ```bash
-bun src/cli.ts agent-post agent.action.dry_run '{"route":{"agentId":"object:27","signer":"property"},"body":{"requestId":"r1","action":"world.read_area","target":{"type":"area","lat":32.7259,"lng":-117.0823,"radiusM":500},"params":{}}}' --no-post
+# 4a. Grant a capability (free). Without it Gryd answers a real, audited `capability_missing`.
+bun src/cli.ts agent-post agent.capability.grant '{"route":{"agentId":"object:27","signer":"property"},"body":{"capability":"world.read_area","scope":{"type":"radius","center":{"lat":32.7259,"lng":-117.0823},"radiusM":500},"limits":{"maxPerHour":2,"maxPerDay":10},"expiresAt":"2026-12-31T00:00:00Z"}}'
+# 4b. Dry-run, then execute (free). Each prints "status": "verified", "held": false — no hold.
+bun src/cli.ts agent-post agent.action.dry_run '{"route":{"agentId":"object:27","signer":"property"},"body":{"requestId":"r1","action":"world.read_area","target":{"type":"area","lat":32.7259,"lng":-117.0823,"radiusM":500},"params":{}}}'
 bun src/cli.ts agent-post agent.action.execute '{"route":{"agentId":"object:27","signer":"property"},"body":{"requestId":"r2","action":"world.read_area","target":{"type":"area","lat":32.7259,"lng":-117.0823,"radiusM":500},"params":{}}}'
+# 4c. Read back (free).
 bun src/cli.ts agent-post agent.transactions '{"route":{"agentId":"object:27","signer":"property"},"body":{"limit":5}}'
 ```
+
+Replace `object:27` with your agent's id from step 2. Each command prints a JSON line; `"status": "verified"`
+and `"held": false` mean Gryd's typed receipt proved the action and nothing is retained. **Do not add
+`--no-post` in a scripted loop** — it signs a real authorization and holds the vault (see Holds); to check
+a body's shape without signing, run the proof script in dry mode (below).
 
 Shape is always `{"route":{"agentId":…,"signer"?:"main"|"property"},"body":{…}}`. **Set `"signer":"property"`
 for anything about the agent itself** — on Gryd the agent's owner is your property address, so a write signed by
@@ -110,6 +119,10 @@ bun scripts/qa-gryd-agent-onboarding.ts                       # dry: no spend, n
 bun scripts/qa-gryd-agent-onboarding.ts --live --max-sats 5000 # funded loop, owner-approved ceiling
 ```
 
+Live mode runs the **whole** loop — mint → register → fund → grant → dry-run → execute — and fails unless
+every action comes back `verified` with the vault unlocked at the end. Two clean runs so far (2026-11-30:
+`object:27`, `object:28`; ~1,650 sats each).
+
 Dry mode spends nothing, signs nothing and creates no hold: vault status → real mint preview (live
 UTXOs, real fee) → re-verifies a still-owned registration on Gryd (a sold agent is skipped — its
 inscription moved to the buyer) → derives the deposit binding → validates the dry-run action plan.
@@ -142,8 +155,8 @@ exactly as before. Live: dry-run and `agent.transactions` for `object:27` → `s
   the txid isn't the mint. Use the mint txid from `gryd-mints/`.
 - `Existing registration intent: reconcile manually` → an intent file exists for that mint; never
   retry blindly — read `gryd-registrations/<txid>.intent.json` and finish by hand.
-- `Read-only chain/market lookup failed: HTTP 429` → WhatsOnChain throttle. Wait 30–60 s and retry;
-  it is not a verdict on the payment.
+- `Read-only chain/market lookup failed: HTTP 429` → WhatsOnChain throttle (the rail already waited
+  30 s + 60 s). Nothing was signed and the vault stays unlocked — wait a minute and simply rerun.
 - `Expected plain JSON object` from `agent-post` → a body field has the wrong shape. The usual one: for
   executor actions `target` must be the area object, not the agent id. Mirror Gryd's web client
   (`the-grid/locus-web/src/api/agentWorldActions.ts`).
