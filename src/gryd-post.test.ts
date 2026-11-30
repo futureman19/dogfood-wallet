@@ -83,6 +83,17 @@ for(const failure of ['transport','reject','malformed','mismatch'])test(`ambiguo
  const opts={root:f.root,action:'agent.update',input:input({name:'Scout'}),fetchFn:fetchFn as typeof fetch};await expect(post.postAgent(opts)).rejects.toThrow();expect(inspectPaymentHold(f.root).blocked).toBe(true);await expect(post.postAgent(opts)).rejects.toThrow('Human forensic');expect(mutations).toBe(1);expect(readdirSync(join(f.root,'gryd-posts')).some(x=>x.endsWith('.failure.json'))).toBe(true);
  }finally{f.clean();}
 });
+test('schedule create receipt that echoes only capability/cadence/hourUtc verifies (Gryd does not echo target/params)',async()=>{const f=fixture();try{
+ // Captured live 2026-11-30 (object:28, schedule 3): keys are id agentId capability cadence hourUtc enabled createdAt lastDecision.
+ const body={capability:'world.read_area',target:{type:'area',lat:1,lng:2,radiusM:100},params:{},cadence:'daily',hourUtc:9};
+ const r=await post.postAgent({root:f.root,action:'agent.schedule.create',input:input(body,{agentId:'object:7',signer:'property'}),fetchFn:jsonFetch({schedule:{id:'3',agentId:'object:7',capability:'world.read_area',cadence:'daily',hourUtc:9,enabled:true}},201)});
+ expect(r.status).toBe('verified');expect(r.held).toBe(false);expect(inspectPaymentHold(f.root).blocked).toBe(false);
+}finally{f.clean();}});
+test('schedule create receipt whose cadence differs from the request is rejected and holds',async()=>{const f=fixture();try{
+ const body={capability:'world.read_area',target:{type:'area',lat:1,lng:2,radiusM:100},params:{},cadence:'daily',hourUtc:9};
+ await expect(post.postAgent({root:f.root,action:'agent.schedule.create',input:input(body,{agentId:'object:7',signer:'property'}),fetchFn:jsonFetch({schedule:{id:'3',agentId:'object:7',capability:'world.read_area',cadence:'hourly',enabled:true}},201)})).rejects.toThrow(/mismatch/);
+ expect(inspectPaymentHold(f.root).blocked).toBe(true);
+}finally{f.clean();}});
 test('typed schedule receipt verifies with no invented GET (owner decision 2026-11-30)',async()=>{const f=fixture();try{let n=0;const r=await post.postAgent({root:f.root,action:'agent.schedule.update',input:input({enabled:false},{agentId:'object:7',scheduleId:'s'}),fetchFn:(async(_u:any,o:any)=>{n++;expect(o.method).toBe('POST');return Response.json({schedule:{id:'s',agentId:'object:7',enabled:false}});}) as typeof fetch});expect(r.status).toBe('verified');expect(r.held).toBe(false);expect(n).toBe(1);expect(inspectPaymentHold(f.root).blocked).toBe(false);}finally{f.clean();}});
 test('no-post emits usable authorization only after durable hold, never HTTP; kill blocks',async()=>{const f=fixture();try{const r=await post.postAgent({root:f.root,action:'agent.mine',input:input({},{}),noPost:true,fetchFn:(()=>{throw Error('network forbidden');}) as any});expect(r.status).toBe('signed');expect(r.envelope?.payload.nonce).toBeTruthy();expect(inspectPaymentHold(f.root).blocked).toBe(true);}finally{f.clean();}const g=fixture();try{killVault(g.root);await expect(post.postAgent({root:g.root,action:'agent.mine',input:input({},{}),noPost:true})).rejects.toThrow('STOP_SPENDING');expect(inspectPaymentHold(g.root).blocked).toBe(false);}finally{g.clean();}});
 function deposit(id='object:7',amount=100){const tx=new Transaction();tx.addOutput({satoshis:amount,lockingScript:new P2PKH().lock(GRYD_FUND)});tx.addOutput({satoshis:0,lockingScript:new LockingScript().writeOpCode(0).writeOpCode(106).writeBin(Utils.toArray(JSON.stringify({type:'agent_fund',agent_id:id}),'utf8'))});return tx;}

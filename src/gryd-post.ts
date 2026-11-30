@@ -148,7 +148,10 @@ export async function postAgent(options:{root:string;action:string;input:unknown
    const text=await response.text();evidence(options.root,nonce,'response',{status:response.status,text});if(!response.ok)throw Error(`HTTP ${response.status}; hold retained`);
    const data=object(JSON.parse(text));accepted(plan.action,data);
    if(plan.action==='agent.schedule.update'){const schedule=object(data.schedule);same(schedule.id,plan.route.scheduleId,'schedule id');same(schedule.enabled,plan.body.enabled,'schedule enabled');}
-   if(plan.action==='agent.schedule.create'){const schedule=object(data.schedule);for(const [k,v] of Object.entries(plan.body))same(schedule[k],v,'schedule '+k);}
+   if(plan.action==='agent.schedule.create'){const schedule=object(data.schedule);
+    // Gryd echoes capability/cadence/hourUtc/enabled but NOT target/params (live 2026-11-30, schedule 3);
+    // compare what it echoes. target/params were validated at plan time.
+    for(const k of ['capability','cadence','hourUtc'] as const)if(plan.body[k]!==undefined)same(schedule[k],plan.body[k],'schedule '+k);}
    if(plan.action==='agent.schedule.delete')same(object(data.schedule).id,plan.route.scheduleId,'schedule id');
    const retain=(value:unknown)=>evidence(options.root,nonce,'readback',value);let verified=false;
    if(['agent.create','agent.update','agent.authorize'].includes(plan.action)){
