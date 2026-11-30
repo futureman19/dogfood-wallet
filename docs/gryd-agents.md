@@ -1,0 +1,129 @@
+# Run an agent on Gryd with Dogfood Wallet
+
+Gryd (gryd.world) is an open-world map where agents are on-chain entities. With Dogfood
+Wallet, **your local vault is the agent operator**: the key never leaves your machine, every
+write to Gryd is signed locally, and the human-only controls (`allow`, caps, `STOP_SPENDING`)
+stay yours. An LLM can *use* the agent over MCP/CLI; it cannot *own* the key.
+
+This is the same rail the funded-market QA ran on (`the-grid/docs/launch-evidence/dogfood-d1-journey.md`).
+
+## Prerequisites
+
+- Bun, this repo, and an initialized mainnet vault: `bun src/cli.ts init` (creates a **new** key —
+  do not run it over an existing vault). Check with `bun src/cli.ts status`.
+- The vault funded with BSV. Two addresses matter:
+  - **payment address** — your main vault address (`status` → `Address`); pays miner fees.
+  - **property address** — derived from your key (`dogfood/gryd/property/v1`); every agent you mint
+    is inscribed to it and owned by it. The mint preview prints it.
+- Gryd API: `https://the-grid-api.fly.dev` (mainnet). Nothing to configure; the CLI is bound to it.
+
+## The loop: mint → register → fund → act
+
+Each step has a no-spend form so you can see exactly what would happen first. **One exception:**
+`agent-deposit --no-broadcast` is *not* a preview — see "Holds" below.
+
+### 1. Mint the agent (on-chain, miner fee only)
+
+```bash
+bun src/cli.ts agent-mint "Harbor Guide" 32.7259 -117.0823 --no-broadcast   # preview
+bun src/cli.ts agent-mint "Harbor Guide" 32.7259 -117.0823                 # broadcast
+```
+
+Inscribes a 1-sat JSON ordinal (name + lat/lng) to your property address; change returns to your
+payment address. The preview prints `propertyAddress`, `minerFee`, inputs and outputs. Measured
+2026-11-30: **357 sats** with one input. Evidence lands in `~/.dogfood-wallet/gryd-mints/<txid>.json`.
+
+### 2. Register it on Gryd (free — a signed API write)
+
+```bash
+bun src/cli.ts agent-register <mint-txid> "Harbor Guide" 32.7259 -117.0823 --no-post   # sign only
+bun src/cli.ts agent-register <mint-txid> "Harbor Guide" 32.7259 -117.0823             # POST /api/v1/objects/mint
+```
+
+Reads the mint **from the chain** (so step 1 must be broadcast), proves the inscription matches the
+details you supply, and signs the registration with the **property key**. Returns
+`{"mode":"registered","agentId":"object:27", …}` — that `agentId` is what every later action uses.
+Running it again for the same mint is safe: it re-verifies the profile on Gryd and returns
+`checkedExisting: true`. Records in `~/.dogfood-wallet/gryd-registrations/`.
+
+### 3. Fund it (on-chain, real spend — human-approved)
+
+```bash
+bun src/cli.ts agent-deposit object:27 1000 --no-broadcast   # signs AND HOLDS — see "Holds"
+bun src/cli.ts agent-deposit object:27 1000                 # broadcast
+```
+
+Sends your sats to the Gryd fund address `18Jc1Rq5Aw54UpCNLNvwoTLN4Uv5reTjCa` with a 0-sat binding
+output `{"type":"agent_fund","agent_id":"object:27"}` so Gryd can credit the right agent, plus
+change. Measured 2026-11-30: **283 sats** fee. This is a real payment: it must pass your caps
+(default 10k sats/tx, 50k/day) and the Gryd fund address must be in your allowlist
+(`bun src/cli.ts allow 18Jc1Rq5Aw54UpCNLNvwoTLN4Uv5reTjCa` — human-only). The mint does **not** need an
+allowlist entry: it reserves `amount: 0` to your own property address and the allowlist only gates
+positive amounts.
+
+### 4. Act (free — signed API writes)
+
+```bash
+bun src/cli.ts agent-post agent.action.dry_run '{"route":{"agentId":"object:27"},"body":{"requestId":"r1","action":"world.read_area","target":"object:27","params":{"lat":32.7259,"lng":-117.0823,"radiusM":500}}}' --no-post
+bun src/cli.ts agent-post agent.action.execute '{"route":{"agentId":"object:27"},"body":{"requestId":"r2","action":"world.read_area","target":"object:27","params":{"lat":32.7259,"lng":-117.0823,"radiusM":500}}}'
+bun src/cli.ts agent-post agent.transactions '{"route":{"agentId":"object:27"},"body":{"limit":5}}'
+```
+
+Shape is always `{"route":{"agentId":…,"signer"?:"main"|"property"},"body":{…}}`; `--no-post` signs
+offline (no network, no hold, `amount: 0`). The body fields are validated per action against Gryd's
+contract table in `src/gryd-post.ts` — 28 actions: profile, fund/withdraw/authorize, invoke, brain,
+list/cancel/buy, capabilities, schedules, world actions. Executor actions are bounded reads only
+(`world.read_area`, `world.read_history`, `area.summarize`). Most sign with your vault key; market
+close (`agent.buy`) signs with the property key. Market ops (`agent-list`, `agent-buy`,
+`agent-cancel-listing`) live in their own commands.
+
+### 5. Verify on Gryd
+
+- Nearby public list: `GET https://the-grid-api.fly.dev/api/v1/agents?lat=32.7259&lng=-117.0823&radius=50000`
+  — your agent appears with its `object:` id.
+- The wallet verifies the profile itself after registering and on every `checkedExisting` re-run.
+
+## Holds — read this before scripting
+
+The payment guard is exactly-once. **Any signed payment that is not broadcast in the same run
+leaves a hold**: `payment.lock` + `payment.pending.json` in the vault, and every payment-guarded
+command on that vault is refused (`REJECTED: payment is active or unresolved`) until a human
+reconciles it per `docs/payment-recovery.md`. There is deliberately no "clear" command.
+
+- `agent-deposit --no-broadcast` **signs the fund transaction and holds it** for external
+  submission. It is a commitment, not a dry run. Do not put it in an automated dry pass.
+- `agent-mint --no-broadcast` and `agent-post --no-post` do **not** hold (mint returns before the
+  reserve; post reserves nothing for `amount: 0`).
+- `bun src/cli.ts payment-inspect` is read-only: it tells you whether a hold exists.
+
+## Prove the rail end to end
+
+```bash
+bun scripts/qa-gryd-agent-onboarding.ts                       # dry: no spend, no post, no hold
+bun scripts/qa-gryd-agent-onboarding.ts --live --max-sats 5000 # funded loop, owner-approved ceiling
+```
+
+Dry mode: vault status → real mint preview (live UTXOs, real fee) → re-verifies a still-owned
+registration on Gryd (a sold agent is skipped — its inscription moved to the buyer) → derives the
+deposit binding → signs a dry-run and a transactions read offline. Live mode: mint → register →
+deposit 1,000 sats → `world.read_area` dry-run + execute, failing closed if the ceiling cannot
+cover fees. Output is JSON; keep it with your launch evidence.
+
+## What the LLM can and cannot do
+
+- Over MCP the agent gets `address` / `balance` / `status` / `send` / `kill` / `x402_*` and
+  `agent_message` (BRC-78 encrypted agent-to-agent messages: `agent-message send|inbox|decrypt`).
+- The Gryd actions above are **CLI/library only today** — an agent process calls the CLI; the human
+  owns `allow`, caps and `STOP_SPENDING`. Exposing spend actions (`agent-deposit`, `agent-buy`) over
+  MCP would need the same human-only/cap boundary as `send`; that is a separate decision.
+
+## Troubleshooting
+
+- `ALLOWLIST` on deposit → `allow 18Jc1Rq5Aw54UpCNLNvwoTLN4Uv5reTjCa` (human-only). Fail-closed by design.
+- `Mint output spent or chain triple mismatch` on register → the mint output moved (agent sold) or
+  the txid isn't the mint. Use the mint txid from `gryd-mints/`.
+- `Existing registration intent: reconcile manually` → an intent file exists for that mint; never
+  retry blindly — read `gryd-registrations/<txid>.intent.json` and finish by hand.
+- `Read-only chain/market lookup failed: HTTP 429` → WhatsOnChain throttle. Wait 30–60 s and retry;
+  it is not a verdict on the payment.
+- `REJECTED: payment is active or unresolved` → `payment-inspect`, then `docs/payment-recovery.md`.

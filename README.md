@@ -55,7 +55,7 @@ There is no `refund` tool. Sweep/recovery is the owner's job, not the agent's.
 
 ## Install
 
-**New here? Start with the [BSV-first quickstart](docs/quickstart.md): isolated vault selection, deny-by-default policy, agent connection and offline recovery diagnostics. No funding or payment is needed for the rehearsal.**
+**New here? Start with the [BSV-first quickstart](docs/quickstart.md): isolated vault selection, deny-by-default policy, agent connection and offline recovery diagnostics. No funding or payment is needed for the rehearsal.** Operating an agent on Gryd (gryd.world)? See [docs/gryd-agents.md](docs/gryd-agents.md) — mint → register → fund → act from your vault, with the holds you must know about.
 
 Needs [Bun](https://bun.sh) **>=1.3.9** (tested baseline: 1.3.9). This is a
 TypeScript-source-shipped CLI, not a Node executable. Install the public package
