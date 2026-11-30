@@ -7,6 +7,7 @@ import { defaultFetchUtxos, sendPayment } from "./send";
 import { decideX402, decodeChallengeHeader, buildProof, encodeProofHeader, inspectProof } from "./x402";
 import { delegateX402 } from "./x402-delegate";
 import { defaultVaultDir, killVault, loadUsage, loadVault, statusVault } from "./vault";
+import { registerGrydTools } from "./mcp-gryd";
 
 function text(obj: unknown, isError = false) {
   return {
@@ -409,6 +410,8 @@ export function createServer(root: string) {
       }
     },
   );
+
+  registerGrydTools(server, root);
 
   return server;
 }

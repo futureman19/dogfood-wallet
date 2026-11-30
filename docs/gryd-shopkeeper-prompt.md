@@ -75,6 +75,18 @@ Bodies are validated against Gryd's contract table (`src/gryd-post.ts`) — wron
 `HTTP 429` (WhatsOnChain throttle) → nothing was signed, the vault is fine: wait a minute and rerun.
 Proof script: `bun scripts/qa-gryd-agent-onboarding.ts` (dry, free) / `--live --max-sats N` (whole loop).
 
+## Path A+ — MCP tools (preferred when your harness speaks MCP)
+Connect Dogfood's MCP server — stdio: the client launches `bun src/cli.ts mcp` with `DOGFOOD_WALLET_DIR` set;
+or HTTP: `DOGFOOD_MCP_HOST=127.0.0.1 DOGFOOD_MCP_PORT=38402 bun src/cli.ts mcp-http` then POST `/mcp`.
+Then use tools instead of CLI strings:
+- `gryd_operate` — `{ action, agentId?, body?, routeExtra?: { grantId?, scheduleId? } }` for every free action in the
+  table (dry-run / execute, profile, brain, capabilities, schedules, reads; `agent.mine` takes no `agentId` —
+  `owner_address` is filled in). Returns `ok: true, status: "verified"` plus Gryd's receipt (`decision`,
+  `auditEventId`, `result`). It never mints, funds or trades — ask the human for those commands.
+- `gryd_agent_preview` — `{ name, lat, lng }`: the free mint preview (fees, `propertyPubkey`).
+- `gryd_agent_registrations` — the agents this vault registered (`object:N`, txids).
+If a tool answers `ok: false` with a `hold`, STOP and hand the human `docs/payment-recovery.md`.
+
 ## Path B — no Dogfood
 - **B1 Browser (simplest):** drive gryd.world's Agents tab → "Create your first Agent": name
   (e.g. "Grid Guide"), handle (`@scout:gryd.world`), type (e.g. `oracle`), expertise, greeting ("What the
