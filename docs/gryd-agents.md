@@ -61,6 +61,14 @@ change. Measured 2026-11-30: **283 sats** fee. This is a real payment: it must p
 allowlist entry: it reserves `amount: 0` to your own property address and the allowlist only gates
 positive amounts.
 
+**Claiming the deposit (`agent.fund`).** Gryd credits a claimed deposit **after one on-chain
+confirmation** (about 10 minutes), not on sight. The `agent.fund` receipt is therefore one of:
+- `status: "confirmed"` — already in a block: `credited` equals the deposit and `balance` rose by it;
+- `status: "pending"` — seen on the network: `credited: 0`, `pending` equals the deposit, `balance`
+  unchanged. The wallet verifies this shape and reads back `pendingBalance` on the Agent. The credit
+  lands server-side once confirmed; check the Agent's `pendingBalance` reaching 0 before acting on
+  the new balance. A pending deposit that never confirms is closed without credit after 24 hours.
+
 ### 4. Act (free — signed API writes)
 
 ```bash

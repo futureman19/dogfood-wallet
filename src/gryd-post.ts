@@ -162,15 +162,20 @@ export async function postAgent(options:{root:string;action:string;input:unknown
     const agentId=plan.action==='agent.create'?id(object(data.agent).id):plan.route.agentId!;const expected={...plan.body};delete expected.owner_address;
     profile(data.agent,agentId,[identity,address],expected);profile((await get(BASE+'/'+encodeURIComponent(agentId),retain)).agent,agentId,[identity,address],expected);verified=true;
    }else if(amount>0){
-    if(plan.action==='agent.fund')same(data.credited,amount,'credited amount');const expected=baseline!+(plan.action==='agent.fund'?amount:-amount);
-    if(plan.action==='agent.fund')same(data.balance,expected,'credited balance');else{
+    // Gryd records a chain deposit as PENDING until one confirmation (2026-12-01): the
+    // receipt is {status:'pending', credited:0, pending:amount, balance unchanged} and
+    // the credit lands later server-side. A confirmed deposit is credited immediately.
+    const pending=plan.action==='agent.fund'&&data.status==='pending';
+    if(plan.action==='agent.fund'){same(data.status,pending?'pending':'confirmed','fund status');same(pending?data.pending:data.credited,amount,pending?'pending amount':'credited amount');if(pending)same(data.credited,0,'pending credited');}
+    const expected=baseline!+(plan.action==='agent.fund'?(pending?0:amount):-amount);
+    if(plan.action==='agent.fund')same(data.balance,expected,pending?'unchanged balance':'credited balance');else{
      txid(data.payout_txid);const payout=await sourceTransaction(data.payout_txid as string,fetchFn);
      const received=payout.outputs.filter(o=>o.lockingScript.toHex()===new P2PKH().lock(address).toHex()).reduce((sum,o)=>sum+(o.satoshis??0),0);
      const bound=payout.outputs.some(o=>{try{const bytes=Buffer.from(o.lockingScript.toBinary());if(bytes[0]!==0||bytes[1]!==106)return false;const size=bytes[2]===76?bytes[3]!:bytes[2]===77?bytes.readUInt16LE(3):bytes[2]!,start=bytes[2]===76?4:bytes[2]===77?5:3;const r=JSON.parse(bytes.subarray(start,start+size).toString('utf8'));return r.p==='locus'&&r.v===3&&r.op==='agent_payout'&&r.agent_id===plan.route.agentId&&r.to===address&&r.amount===amount&&Number.isSafeInteger(r.ts)&&r.ts>=payload.timestamp;}catch{return false;}});
      if(!bound)throw Error('Chain payout binding missing or stale');
      same(received,amount,'chain payout amount');evidence(options.root,nonce,'payout',{txid:data.payout_txid,rawTx:payout.toHex(),amount,address});
     }
-    const after=profile((await get(BASE+'/'+encodeURIComponent(plan.route.agentId!),retain)).agent,plan.route.agentId!,identity);same(after.balance,expected,'balance delta');verified=true;
+    const after=profile((await get(BASE+'/'+encodeURIComponent(plan.route.agentId!),retain)).agent,plan.route.agentId!,identity);same(after.balance,expected,'balance delta');if(pending)same(after.pendingBalance,amount,'pending balance readback');verified=true;
    }else if(plan.action==='agent.brain.update'){
     const brain=object(data.brain);for(const [k,v] of Object.entries(plan.body))same(brain[k],v,k);
     const summary=object(data.summary);if(typeof summary.brainHash!=='string'||!Number.isSafeInteger(summary.version))throw Error('Malformed brain summary');
