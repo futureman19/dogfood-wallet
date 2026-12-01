@@ -140,7 +140,8 @@ export async function postAgent(options:{root:string;action:string;input:unknown
   }
   const get=async(path:string,retain?:(data:unknown)=>void):Promise<Obj>=>{const r=await fetchFn(HOST+path,{method:'GET',redirect:'error',signal:AbortSignal.timeout(30000)});const text=await r.text();retain?.({status:r.status,text});if(!r.ok)throw Error('Public readback unavailable');return object(JSON.parse(text));};
   let baseline:number|undefined;
-  if(amount>0&&!options.noPost){const before=profile((await get(BASE+'/'+encodeURIComponent(plan.route.agentId!))).agent,plan.route.agentId!,identity);if(!Number.isSafeInteger(before.balance)||(before.balance as number)<0)throw Error('Missing balance baseline');baseline=before.balance as number;if(plan.action==='agent.withdraw'&&baseline<amount)throw Error('Insufficient agent balance');}
+  let baselinePending=0;
+  if(amount>0&&!options.noPost){const before=profile((await get(BASE+'/'+encodeURIComponent(plan.route.agentId!))).agent,plan.route.agentId!,identity);if(!Number.isSafeInteger(before.balance)||(before.balance as number)<0)throw Error('Missing balance baseline');baselinePending=Number.isSafeInteger(before.pendingBalance)?(before.pendingBalance as number):0;baseline=before.balance as number;if(plan.action==='agent.withdraw'&&baseline<amount)throw Error('Insufficient agent balance');}
   // All async prerequisites finish before the final kill check and signing.
   if(loadVault(options.root).policy.killfileOn)throw Error('STOP_SPENDING is on');guard.reserve({asset:'bsv',amount,to,fee:0});
   const envelope=signAgentRequest(plan.action,plan.body,{method:plan.method,path:plan.signedPath},key);
@@ -175,7 +176,9 @@ export async function postAgent(options:{root:string;action:string;input:unknown
      if(!bound)throw Error('Chain payout binding missing or stale');
      same(received,amount,'chain payout amount');evidence(options.root,nonce,'payout',{txid:data.payout_txid,rawTx:payout.toHex(),amount,address});
     }
-    const after=profile((await get(BASE+'/'+encodeURIComponent(plan.route.agentId!),retain)).agent,plan.route.agentId!,identity);same(after.balance,expected,'balance delta');if(pending)same(after.pendingBalance,amount,'pending balance readback');verified=true;
+    const after=profile((await get(BASE+'/'+encodeURIComponent(plan.route.agentId!),retain)).agent,plan.route.agentId!,identity);same(after.balance,expected,'balance delta');// Pending sats already on the Agent count too: an owner with one deposit
+    // confirming and a second on the way must not be held for a correct receipt.
+    if(pending)same(after.pendingBalance,baselinePending+amount,'pending balance readback');verified=true;
    }else if(plan.action==='agent.brain.update'){
     const brain=object(data.brain);for(const [k,v] of Object.entries(plan.body))same(brain[k],v,k);
     const summary=object(data.summary);if(typeof summary.brainHash!=='string'||!Number.isSafeInteger(summary.version))throw Error('Malformed brain summary');
