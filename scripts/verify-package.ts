@@ -117,7 +117,7 @@ const client = new Client({ name: 'packed-acceptance', version: '1' });
 try {
  await client.connect(new StdioClientTransport({ command: process.execPath, args: ${JSON.stringify([...args, cli, "mcp"])}, cwd: ${JSON.stringify(unrelated)}, env: process.env }));
  const tools = (await client.listTools()).tools.map(t => t.name).sort();
- assert.deepEqual(tools, [...${JSON.stringify(bmpOps.map(op => `bmp_${op}`))},'address','agent_message','auth_sign','auth_verify','balance','kill','message_decrypt','message_verify','messages','osp_doors','request_allow','request_cap','request_osp_grant','request_send','requests','send','status','x402_inspect','x402_proof','x402_delegate','x402_pay'].sort());
+ assert.deepEqual(tools, [...${JSON.stringify(bmpOps.map(op => `bmp_${op}`))},'address','agent_message','auth_sign','auth_verify','balance','gryd_agent_preview','gryd_agent_registrations','gryd_operate','kill','message_decrypt','message_verify','messages','osp_doors','request_allow','request_cap','request_osp_grant','request_send','requests','send','status','x402_inspect','x402_proof','x402_delegate','x402_pay'].sort());
  const verified = await client.callTool({ name:'bmp_verify', arguments:{input:${JSON.stringify(bmpInput)}} });
  assert(!verified.isError);
  assert.equal(verified.content.length, 1);
