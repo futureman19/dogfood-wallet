@@ -90,6 +90,16 @@ export interface SignedOwnerMove {
   grant: LedgerGrant;
 }
 
+/**
+ * The fee quote of a plan BEFORE anything is signed (additive, G2 slice 4): the same settlement the
+ * executors use, run on the assembled transaction with placeholder unlocks. Signs nothing, touches no
+ * ledger. Refuses exactly where the executors would (no usable quote, a fee input that is not the fee
+ * key's own P2PKH output, underfunded, over the approved cap).
+ */
+export function quoteMove(plan: BoxPlan, template: BoxTemplate, parent: Transaction | null, funding: Funding): SettledFunding {
+  return settle(plan, template, parent, funding).settled;
+}
+
 export interface ExecuteArgs<R> {
   request: R;
   template: BoxTemplate;
