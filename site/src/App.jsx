@@ -106,16 +106,14 @@ export default function App() {
             WALLET
           </h1>
           <h2>
-            Give your AI agents pocket change.
-            <br />
-            <span>Not your keys.</span>
+            Your first agent wallet for Bitcoin.
           </h2>
           <p className="intro">
-            Fund a little. Set the rules. Let your agents spend within them.
-            One vault key pays on whatever rail is fastest and cheapest —
-            settled in seconds, for a fraction of a cent — while your local
-            signer enforces the limits and your private keys never reach the
-            model.
+            Give your AI agents pocket change, not your keys. Fund a little. Set
+            the rules. Let your agents spend within them. One vault key pays on
+            whatever rail is fastest and cheapest — settled in seconds, for a
+            fraction of a cent — while your local signer enforces the limits and
+            your private keys never reach the model.
           </p>
           <div className="hero-actions">
             <a className="install-link" href={`${REPO}#install`}>
