@@ -47,6 +47,23 @@ export interface KeyDto {
   usedBy: string[];
 }
 
+export type WatchStatusDto = "pending" | "seen" | "confirmed" | "applied" | "raced" | "evicted" | "malformed" | "wrong-successor";
+
+/** How far the chain has taken a move this app broadcast. Public data only; decided by the core's watch. */
+export interface WatchDto {
+  status: WatchStatusDto;
+  /** True once the watch ended (applied, or one of the four failures): it is not run again. */
+  terminal: boolean;
+  confirmations: number | null;
+  height: number | null;
+  broadcastAt: string;
+  lastStepAt: string | null;
+  steps: number;
+  /** The sentence of the last step. Safe to show; it says what was decided and what was not. */
+  note: string;
+  failure: { code: WatchStatusDto; reason: string; spentBy: string | null } | null;
+}
+
 export interface PendingMoveDto {
   action: BoxAction;
   planDigest: string;
@@ -63,6 +80,9 @@ export interface PendingMoveDto {
   exportedTo: string | null;
   exportedAt: string | null;
   ledgerState: LedgerState | null;
+  /** null while the move was not broadcast by this app. */
+  watch: WatchDto | null;
+  broadcastAt: string | null;
 }
 
 export interface HistoryEntry {
@@ -72,6 +92,20 @@ export interface HistoryEntry {
   fromVout: number;
   toKeyId: string;
   at: string;
+}
+
+/** The chain showed this Box spent by a transaction this wallet did not sign. It is gone from this wallet's view; nothing can be done for it here. */
+export interface LostDto {
+  kind: "raced";
+  /** The sentence that explains it. Safe to show. */
+  reason: string;
+  at: string;
+  /** The outpoint that was spent from under this wallet. */
+  outpoint: { txid: string; vout: number };
+  /** The move this wallet signed, which can never confirm. */
+  byTxid: string;
+  /** The transaction that spent the Box, when the chain named it. */
+  spentBy: string | null;
 }
 
 export interface BoxDto {
@@ -91,6 +125,7 @@ export interface BoxDto {
   backupVerified: boolean;
   currentKeyLedgerState: LedgerState | null;
   pending: PendingMoveDto | null;
+  lost: LostDto | null;
   history: HistoryEntry[];
   importedAt: string;
   updatedAt: string;
@@ -182,12 +217,18 @@ export interface ExportedDto {
 export interface SettingsDto {
   firstRunAcknowledgedAt: string | null;
   backupsCreated: number;
+  /** The ONE switch for broadcasting. False until the owner turns it on; then the BSV test network only. */
+  allowBroadcast: boolean;
+  allowBroadcastAt: string | null;
+  broadcastNetwork: "test";
 }
 
 export interface AppInfoDto {
   version: string;
-  /** This build signs and never broadcasts. */
-  broadcast: "never";
+  /** "never" while the broadcast switch is off (the default); "owner-enabled" only after the owner turned it on. */
+  broadcast: "never" | "owner-enabled";
+  /** The chain reader of this build and when it is contacted. */
+  chain: { reader: "whatsonchain" | "none"; network: "test"; contact: string };
   /** The pinned collection: the network-0 fixture until a real collection is pinned. */
   collection: { network: number; issuerId: string; collectionId: string; artifactMd5: string; maskedTemplateHash: string; kind: "fixture" };
 }
@@ -197,6 +238,26 @@ export interface ImportBoxRequest {
   parentTxHex: string;
   vout: number;
   label?: string;
+}
+
+/** Import by transaction id: the transaction is read from the chain (one lookup, nothing else). */
+export interface ImportBoxFromChainRequest {
+  /** 64 hex characters. */
+  txid: string;
+  vout: number;
+  label?: string;
+}
+
+export interface BroadcastDto {
+  boxId: string;
+  /** The id of the exact archived bytes that were sent. */
+  txid: string;
+  /** "accepted": the node named that transaction. "unclear": no answer, or another name: the chain decides from here. */
+  outcome: "accepted" | "unclear";
+  /** What happened, in one sentence. Safe to show. */
+  note: string;
+  broadcastAt: string;
+  watch: WatchDto;
 }
 
 export interface BackupTargets {

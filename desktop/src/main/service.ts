@@ -9,10 +9,11 @@ import { LamportPrivateKey } from "../../../src/boxsv/core/lamport";
 import { KeyLedger, LedgerHeldError, LedgerRefused, type LedgerRecord, type LedgerState, type OpenOptions } from "../../../src/boxsv/core/ledger";
 import { feeQuoteDecision, planMove, verifyPlan, type BoxPlan, type MoveRequest, type WalletPolicy } from "../../../src/boxsv/core/plan";
 import { parseBoxScript, recogniseBox, type BoxState, type BoxTemplate } from "../../../src/boxsv/core/state";
+import { ChainError, checkWatchState, isWatchTerminal, startWatch, watchSpend, type ChainReader, type WatchState, type WatchStep } from "../../../src/boxsv/core/chain";
 import type {
-  BackupBoxRequest, BackupDto, BackupVariantName, BoxAction, BoxDto, BoxStateDto, ExportedDto, FeeInputRequest, FeeQuoteDto, HistoryEntry,
-  ImportBoxRequest, KeyDto, LedgerEntryDto, LedgerStatusDto, PendingMoveDto, PhaseName, PlanDto, PlanRequest, ReceiveRequest, SettingsDto, SignRequest,
-  SignedDto, AppInfoDto,
+  BackupBoxRequest, BackupDto, BackupVariantName, BoxAction, BoxDto, BoxStateDto, BroadcastDto, ExportedDto, FeeInputRequest, FeeQuoteDto, HistoryEntry,
+  ImportBoxFromChainRequest, ImportBoxRequest, KeyDto, LedgerEntryDto, LedgerStatusDto, PendingMoveDto, PhaseName, PlanDto, PlanRequest, ReceiveRequest, SettingsDto, SignRequest,
+  SignedDto, AppInfoDto, WatchDto,
 } from "../shared/types";
 import { COLLECTION, loadCollectionTemplate } from "./collection";
 import type { FreshContext } from "./fresh-context";
@@ -36,13 +37,19 @@ import type { FreshContext } from "./fresh-context";
 //   - one-time discipline comes from the core's ledger: reserve before the secret is opened, archive
 //     the exact bytes before release, retrieve never re-sign, a reservation without bytes is burned
 //     and quarantined. This service surfaces those states and offers no retry;
-//   - nothing is broadcast: signed bytes are exported to a file the owner chose (release follows the
-//     write), and broadcast is a later owner-approved step outside this app.
+//   - nothing is broadcast unless the owner turns that on (Settings, off by default, BSV test network
+//     only): signed bytes are exported to a file the owner chose (release follows the write), and only
+//     exported bytes can then be sent, once, by an explicit owner action (broadcastSigned);
+//   - the chain is asked only by an explicit owner action (import a Box by transaction id, broadcast,
+//     check a broadcast move): nothing polls in the background. A reader is injected; without one every
+//     chain action is refused. What the chain says is decided by the core's pure watch (core/chain.ts):
+//     a move is applied only from a confirmed transaction that carries the planned successor, and a
+//     move the chain shows spent by ANOTHER transaction marks the Box lost - no retry, nothing re-signed.
 
 export type RefusalCode =
   | "ARGUMENT" | "NOT_FOUND" | "SCRIPT" | "UNOFFICIAL" | "NETWORK" | "PENDING" | "STATE" | "HOLDER"
   | "NO_BACKUP" | "KEY_USED" | "QUARANTINED" | "LEDGER_HELD" | "EXTERNAL_TARGET" | "PLAN" | "BUILD" | "FEE_QUOTE"
-  | "BACKUP" | "BACKUP_PROOF" | "IO";
+  | "BACKUP" | "BACKUP_PROOF" | "IO" | "CHAIN" | "BROADCAST" | "LOST";
 
 export class BoxsvRefused extends Error {
   readonly code: RefusalCode;
@@ -66,6 +73,13 @@ export interface ServiceOptions {
   freshContext: FreshContext;
   /** Ledger open options: the forensic lock take-over, and the crash seams for tests. */
   ledgerOptions?: OpenOptions;
+  /**
+   * The chain reader (src/boxsv/woc.ts in the app, a scripted one in tests). Without it every chain
+   * action is refused and the wallet signs and exports only.
+   */
+  chainReader?: ChainReader;
+  /** The chain the reader speaks to, named in messages and in the UI. This build: the BSV test network. */
+  chainNetwork?: "test";
   now?: () => Date;
 }
 
@@ -115,6 +129,22 @@ interface StoredPending {
   signedAt: string;
   exportedTo: string | null;
   exportedAt: string | null;
+  /** Set once the bytes were handed to the chain by this app: the core's watch record (public). */
+  watch?: WatchState | null;
+  broadcastAt: string | null;
+}
+
+/** A Box the chain shows spent by a transaction this wallet did not sign. It is no longer where this wallet recorded it. */
+interface StoredLost {
+  kind: "raced";
+  reason: string;
+  at: string;
+  /** The outpoint that was spent from under this wallet. Importing the same outpoint again stays refused. */
+  outpoint: { txid: string; vout: number };
+  /** The move this wallet signed, which can never confirm. */
+  byTxid: string;
+  /** The transaction that spent the Box, when the chain named it. */
+  spentBy: string | null;
 }
 
 interface StoredBox {
@@ -131,6 +161,8 @@ interface StoredBox {
   officialReasons: string[];
   holder: "self" | "external";
   pending: StoredPending | null;
+  /** Set when the chain proved the Box was raced away. Nothing can be planned, signed or applied for it. */
+  lost?: StoredLost | null;
   history: HistoryEntry[];
   importedAt: string;
   updatedAt: string;
@@ -145,6 +177,9 @@ interface RegistryFile {
 interface SettingsFile {
   version: 1;
   firstRunAcknowledgedAt: string | null;
+  /** The ONE switch for broadcasting. True only when the owner turned it on; anything else reads as off. */
+  allowBroadcast: boolean;
+  allowBroadcastAt: string | null;
 }
 
 interface StoredPlan {
@@ -230,6 +265,8 @@ export class BoxsvService {
   private readonly freshContext: FreshContext;
   private readonly ledger: KeyLedger;
   private readonly now: () => Date;
+  private readonly chainReader: ChainReader | undefined;
+  private readonly chainNetwork: "test";
   private registry: RegistryFile;
   private settingsFile: SettingsFile;
   private readonly plans = new Map<string, StoredPlan>();
@@ -242,6 +279,8 @@ export class BoxsvService {
     this.freshContext = options.freshContext;
     this.now = options.now ?? (() => new Date());
     this.ledger = ledger;
+    this.chainReader = options.chainReader;
+    this.chainNetwork = options.chainNetwork ?? "test";
     mkdirSync(this.dataDir, { recursive: true });
     const registry = readJson<Partial<RegistryFile>>(join(this.dataDir, "registry.json"), { version: 1, boxes: [], keys: [] });
     this.registry = {
@@ -249,9 +288,14 @@ export class BoxsvService {
       boxes: Array.isArray(registry.boxes) ? registry.boxes.filter((b) => b && typeof b.boxId === "string") : [],
       keys: Array.isArray(registry.keys) ? registry.keys.filter((k) => k && typeof k.keyId === "string") : [],
     };
-    this.settingsFile = readJson<Partial<SettingsFile>>(join(this.dataDir, "settings.json"), { version: 1, firstRunAcknowledgedAt: null }) as SettingsFile;
-    this.settingsFile.version = 1;
-    if (typeof this.settingsFile.firstRunAcknowledgedAt !== "string") this.settingsFile.firstRunAcknowledgedAt = null;
+    const settings = readJson<Partial<SettingsFile>>(join(this.dataDir, "settings.json"), { version: 1, firstRunAcknowledgedAt: null });
+    // fail closed: the broadcast switch reads as ON only when the file says exactly true
+    this.settingsFile = {
+      version: 1,
+      firstRunAcknowledgedAt: typeof settings.firstRunAcknowledgedAt === "string" ? settings.firstRunAcknowledgedAt : null,
+      allowBroadcast: settings.allowBroadcast === true,
+      allowBroadcastAt: typeof settings.allowBroadcastAt === "string" ? settings.allowBroadcastAt : null,
+    };
   }
 
   /**
@@ -340,6 +384,7 @@ export class BoxsvService {
       backupVerified,
       currentKeyLedgerState,
       pending: this.pendingDto(box),
+      lost: box.lost ? { ...box.lost } : null,
       history: box.history.map((h) => ({ ...h })),
       importedAt: box.importedAt,
       updatedAt: box.updatedAt,
@@ -353,6 +398,7 @@ export class BoxsvService {
       action: pending.action, planDigest: pending.planDigest, keyId: pending.keyId, intentId: pending.intentId, txid: pending.txid, bytes: pending.bytes,
       feeSats: pending.feeSats, targetKeyId: pending.targetKeyId, successor: { ...pending.successor }, signedAt: pending.signedAt, exportedTo: pending.exportedTo,
       exportedAt: pending.exportedAt, ledgerState: pending.keyId ? this.ledgerStateOf(pending.keyId) : null,
+      watch: pending.watch ? watchDto(pending.watch) : null, broadcastAt: pending.broadcastAt ?? null,
     };
   }
 
@@ -369,16 +415,26 @@ export class BoxsvService {
   info(): AppInfoDto {
     return {
       version: "0.1.0",
-      broadcast: "never",
+      // "never" while the switch is off (the default); "owner-enabled" only after the owner turned it on
+      broadcast: this.settingsFile.allowBroadcast === true ? "owner-enabled" : "never",
+      chain: { reader: this.chainReader ? "whatsonchain" : "none", network: this.chainNetwork, contact: "only on an explicit owner action" },
       collection: { network: COLLECTION.network, issuerId: COLLECTION.issuerId, collectionId: COLLECTION.collectionId, artifactMd5: COLLECTION.artifactMd5, maskedTemplateHash: COLLECTION.maskedTemplateHash, kind: "fixture" },
     };
   }
 
   settings(): SettingsDto {
-    return { firstRunAcknowledgedAt: this.settingsFile.firstRunAcknowledgedAt, backupsCreated: this.registry.keys.filter((k) => k.backup).length };
+    return {
+      firstRunAcknowledgedAt: this.settingsFile.firstRunAcknowledgedAt,
+      backupsCreated: this.registry.keys.filter((k) => k.backup).length,
+      allowBroadcast: this.settingsFile.allowBroadcast === true,
+      allowBroadcastAt: this.settingsFile.allowBroadcastAt,
+      broadcastNetwork: this.chainNetwork,
+    };
   }
 
-  /** The owner acknowledged the first-run warning. Recorded, never assumed. */
+  /**
+   * The owner acknowledged the first-run warning. Recorded, never assumed.
+   */
   acknowledgeFirstRun(): SettingsDto {
     this.live();
     if (!this.settingsFile.firstRunAcknowledgedAt) {
@@ -389,6 +445,28 @@ export class BoxsvService {
     return this.settings();
   }
 
+  /**
+   * The ONE switch for broadcasting, off until the owner turns it on. It is persisted in the data
+   * directory (settings.json) and read back as ON only when the file says exactly true. Turning it on
+   * sends nothing: each broadcast stays a separate, explicit owner action.
+   */
+  setAllowBroadcast(enabled: boolean): SettingsDto {
+    this.live();
+    const on = enabled === true;
+    if (on === this.settingsFile.allowBroadcast) return this.settings();
+    this.settingsFile.allowBroadcast = on;
+    this.settingsFile.allowBroadcastAt = on ? this.now().toISOString() : null;
+    atomicWrite(this.settingsPath(), JSON.stringify(this.settingsFile, null, 2) + "\n");
+    this.event(on ? "broadcast.enabled" : "broadcast.disabled", { network: this.chainNetwork });
+    return this.settings();
+  }
+
+  /** The chain reader, or a refusal: without one nothing is asked of any network. */
+  private reader(): ChainReader {
+    if (!this.chainReader) refuse("CHAIN", "this run has no chain reader: nothing was asked of any network. Import the Box from its transaction (hex) instead.");
+    return this.chainReader;
+  }
+
   // ---- Boxes ----------------------------------------------------------------------------------
 
   /**
@@ -397,11 +475,12 @@ export class BoxsvService {
    * region with the boxId slot zeroed must hash to the published template and the constructor's
    * genesis-state literals must be the canonical zeros. A tampered or foreign script is refused.
    */
-  importBox(req: ImportBoxRequest): BoxDto {
+  importBox(req: ImportBoxRequest, expected?: { txid: string }): BoxDto {
     this.live();
     if (typeof req?.parentTxHex !== "string" || req.parentTxHex.length < 2) refuse("ARGUMENT", "the parent transaction (hex) is required");
     let parent: Transaction;
-    try { parent = Transaction.fromHex(req.parentTxHex.trim()); } catch { return refuse("ARGUMENT", "the parent transaction is not a transaction in hex"); }
+    const parentTxHex = req.parentTxHex.trim();
+    try { parent = Transaction.fromHex(parentTxHex); } catch { return refuse("ARGUMENT", "the parent transaction is not a transaction in hex"); }
     if (!Number.isSafeInteger(req.vout) || req.vout < 0) refuse("ARGUMENT", "the output index must be a non-negative integer");
     const output = parent.outputs[req.vout];
     if (!output) refuse("ARGUMENT", `the parent transaction has no output ${req.vout}`);
@@ -416,13 +495,20 @@ export class BoxsvService {
     const recognition = recogniseBox(parsed, this.template);
     if (!recognition.official) refuse("UNOFFICIAL", `not an official Box of the pinned collection: ${recognition.reasons.join("; ")}`);
     const txid = parent.id("hex");
+    if (expected && (txid !== expected.txid || parent.toHex() !== parentTxHex)) {
+      refuse("CHAIN", `the chain returned bytes that are not transaction ${expected.txid} (they hash to ${txid}): nothing was imported. That answer is not trusted; check the id and try again.`);
+    }
     const label = typeof req.label === "string" && req.label.trim() ? req.label.trim().slice(0, 80) : "";
     const existing = this.registry.boxes.find((b) => b.boxId === parsed.identity.boxId);
     if (existing?.pending) refuse("PENDING", `${parsed.identity.boxId} has a signed move that was not applied yet; export it and apply the confirmed move first`);
+    if (existing?.lost && existing.lost.outpoint.txid === txid && existing.lost.outpoint.vout === req.vout) {
+      refuse("LOST", `that outpoint was raced away: ${existing.lost.reason}`);
+    }
+    // a lost Box imported again at ANOTHER outpoint was found where the chain shows it now: no longer lost
     const at = this.now().toISOString();
     const stored: StoredBox = existing ? {
-      ...existing, label: label || existing.label, outpoint: { txid, vout: req.vout, satoshis: satoshis.toString() }, scriptHex, parentTxHex: parent.toHex(),
-      official: true, officialReasons: [], holder: "self", updatedAt: at,
+      ...existing, label: label || existing.label, outpoint: { txid, vout: req.vout, satoshis: satoshis.toString() }, scriptHex, parentTxHex,
+      official: true, officialReasons: [], holder: "self", lost: null, updatedAt: at,
     } : {
       boxId: parsed.identity.boxId, label, network: parsed.identity.network, issuerId: parsed.identity.issuerId, collectionId: parsed.identity.collectionId,
       outpoint: { txid, vout: req.vout, satoshis: satoshis.toString() }, scriptHex, parentTxHex: parent.toHex(),
@@ -581,6 +667,7 @@ export class BoxsvService {
   async backupBox(req: BackupBoxRequest): Promise<BoxDto> {
     this.live();
     const box = this.box(req.boxId);
+    if (box.lost) refuse("LOST", `this Box was raced away and is no longer where this wallet recorded it: ${box.lost.reason}`);
     if (box.holder !== "self") refuse("HOLDER", `${box.boxId} was moved to a key this wallet does not hold`);
     const targets = this.backupTargets(req);
     const state = this.stateOf(box);
@@ -677,6 +764,7 @@ export class BoxsvService {
     this.live();
     if (!req || typeof req !== "object") refuse("ARGUMENT", "a plan request is required");
     const box = this.box(req.boxId);
+    if (box.lost) refuse("LOST", `this Box was raced away and is no longer where this wallet recorded it: ${box.lost.reason}`);
     if (box.pending) refuse("PENDING", `${box.boxId} has a signed move that was not applied yet; export it and apply the confirmed move before planning another`);
     if (box.holder !== "self") refuse("HOLDER", `${box.boxId} was moved to a key this wallet does not hold`);
     const state = this.stateOf(box);
@@ -737,6 +825,7 @@ export class BoxsvService {
     const plan = entry.plan;
     try { verifyPlan(plan, this.template); } catch (error) { return refuse("PLAN", `the plan does not verify (${(error as Error).message})`); }
     const box = this.box(entry.boxId);
+    if (box.lost) refuse("LOST", `this Box was raced away and is no longer where this wallet recorded it: ${box.lost.reason}`);
     if (box.pending) refuse("PENDING", "a signed move is already waiting; this app never signs a Box twice");
     if (box.holder !== "self") refuse("HOLDER", "this Box was moved to a key this wallet does not hold");
     const spent = plan.spent;
@@ -770,7 +859,7 @@ export class BoxsvService {
         const receipt = await executeClaim({ request: request as MoveRequest & { action: "claim" }, template: this.template, policy: this.policy, parent, funding });
         pending = {
           action: "claim", planDigest: plan.digest, keyId: null, intentId: null, txid: receipt.txid, bytes: receipt.bytes, feeSats: receipt.feeSats.toString(),
-          targetKeyId: plan.successor.owner, successor, claimTxHex: receipt.txHex, signedAt, exportedTo: null, exportedAt: null,
+          targetKeyId: plan.successor.owner, successor, claimTxHex: receipt.txHex, signedAt, exportedTo: null, exportedAt: null, watch: null, broadcastAt: null,
         };
         this.event("claim.signed", { boxId: box.boxId, txid: receipt.txid, bytes: receipt.bytes, feeSats: pending.feeSats, targetKeyId: pending.targetKeyId });
       } else {
@@ -781,7 +870,7 @@ export class BoxsvService {
         lamport = receipt.lamport;
         pending = {
           action: receipt.action as BoxAction, planDigest: plan.digest, keyId: grant.keyId, intentId: grant.intentId, txid: receipt.txid, bytes: receipt.bytes, feeSats: receipt.feeSats.toString(),
-          targetKeyId: plan.successor.owner, successor, claimTxHex: null, signedAt, exportedTo: null, exportedAt: null,
+          targetKeyId: plan.successor.owner, successor, claimTxHex: null, signedAt, exportedTo: null, exportedAt: null, watch: null, broadcastAt: null,
         };
         this.event("move.signed", { boxId: box.boxId, action: pending.action, txid: receipt.txid, bytes: receipt.bytes, feeSats: pending.feeSats, keyId: grant.keyId, intentId, targetKeyId: pending.targetKeyId, messageDigest: receipt.lamport?.messageDigest ?? null });
       }
@@ -873,6 +962,52 @@ export class BoxsvService {
   }
 
   /**
+   * The signed bytes of a pending move, read from the ledger archive (never re-signed). With
+   * `requireExport` they must also have been written to the owner's file: nothing leaves this wallet
+   * for the chain before the owner holds a copy.
+   */
+  private signedBytesOf(box: StoredBox, requireExport: boolean): { pending: StoredPending; txHex: string } {
+    const pending = box.pending;
+    if (!pending) refuse("STATE", "nothing is signed for this Box");
+    let txHex: string;
+    if (pending.keyId) {
+      const retrieval = this.ledger.retrieve(pending.keyId);
+      if (!retrieval) refuse("STATE", "the ledger holds no record of the signing key");
+      if (retrieval.record.state !== "released") refuse("STATE", "export the signed bytes to a file first: the ledger releases the key only after the file was written");
+      if (!retrieval.bytes) refuse("STATE", "the ledger record holds no archived bytes; nothing can leave this wallet");
+      txHex = toHex(retrieval.bytes);
+    } else {
+      txHex = pending.claimTxHex ?? "";
+      if (!txHex) refuse("STATE", "the signed claim's bytes are missing; nothing can leave this wallet");
+    }
+    if (requireExport && pending.exportedTo === null) refuse("STATE", "export the signed bytes to a file first: this app sends nothing the owner does not hold a copy of");
+    return { pending, txHex };
+  }
+
+  /**
+   * The Box moves to the successor output of the archived transaction: the outpoint, the script, the
+   * parent every later spend needs, and the key (a target this wallet did not back up marks the Box
+   * as external). Signs nothing; used by the owner's own confirmation and by the chain watch.
+   */
+  private moveForward(box: StoredBox, pending: StoredPending, vout: number, scriptHex: string, satoshis: bigint, txHex: string, via: "owner" | "chain"): void {
+    const target = parseBoxScript(fromHex(scriptHex), this.template).state.owner;
+    if (target !== pending.targetKeyId) refuse("STATE", "the archived transaction does not move the Box to the planned key");
+    const txid = Transaction.fromHex(txHex).id("hex");
+    if (txid !== pending.txid) refuse("STATE", "the archived bytes are not the transaction that was signed; nothing is applied");
+    const ours = this.key(target)?.backup != null;
+    const at = this.now().toISOString();
+    box.history.push({ action: pending.action, txid, fromTxid: box.outpoint.txid, fromVout: box.outpoint.vout, toKeyId: target, at });
+    box.outpoint = { txid, vout, satoshis: satoshis.toString() };
+    box.scriptHex = scriptHex;
+    box.parentTxHex = txHex;
+    box.holder = ours ? "self" : "external";
+    box.pending = null;
+    box.updatedAt = at;
+    this.save();
+    this.event("move.applied", { boxId: box.boxId, action: pending.action, txid, vout, fromKeyId: pending.keyId, toKeyId: target, holder: box.holder, via });
+  }
+
+  /**
    * The owner confirms the exported transaction was broadcast and confirmed ELSEWHERE. The Box's
    * outpoint moves to the successor (output 0 of the archived transaction, never a rebuilt one), the
    * key becomes the target key, and a target this wallet did not back up marks the Box as external.
@@ -880,34 +1015,142 @@ export class BoxsvService {
   applyConfirmedMove(boxId: string): BoxDto {
     this.live();
     const box = this.box(boxId);
-    const pending = box.pending;
-    if (!pending) refuse("STATE", "no signed move to apply");
-    let txHex: string;
-    if (pending.keyId) {
-      const retrieval = this.ledger.retrieve(pending.keyId);
-      if (!retrieval) refuse("STATE", "the ledger holds no record of the signing key");
-      if (retrieval.record.state !== "released") refuse("STATE", "export the signed bytes to a file first: the ledger releases the key only after the file was written");
-      txHex = toHex(retrieval.bytes!);
-    } else txHex = pending.claimTxHex!;
-    const tx = Transaction.fromHex(txHex);
-    const output = tx.outputs[0];
+    if (box.lost) refuse("LOST", `this Box was raced away and is no longer where this wallet recorded it: ${box.lost.reason}`);
+    const { pending, txHex } = this.signedBytesOf(box, false);
+    const output = Transaction.fromHex(txHex).outputs[0];
     if (!output) refuse("STATE", "the archived transaction has no Box output");
-    const scriptHex = toHex(Uint8Array.from(output.lockingScript.toBinary()));
-    const satoshis = BigInt(output.satoshis ?? 0);
-    const parsed = parseBoxScript(fromHex(scriptHex), this.template);
-    const target = parsed.state.owner;
-    if (target !== pending.targetKeyId) refuse("STATE", "the archived transaction does not move the Box to the planned key");
-    const ours = this.key(target)?.backup != null;
-    const at = this.now().toISOString();
-    box.history.push({ action: pending.action, txid: tx.id("hex"), fromTxid: box.outpoint.txid, fromVout: box.outpoint.vout, toKeyId: target, at });
-    box.outpoint = { txid: tx.id("hex"), vout: 0, satoshis: satoshis.toString() };
-    box.scriptHex = scriptHex;
-    box.parentTxHex = txHex;
-    box.holder = ours ? "self" : "external";
-    box.pending = null;
-    box.updatedAt = at;
+    this.moveForward(box, pending, 0, toHex(Uint8Array.from(output.lockingScript.toBinary())), BigInt(output.satoshis ?? 0), txHex, "owner");
+    return this.toBoxDto(box);
+  }
+
+  // ---- chain: import by id, broadcast, follow -------------------------------------------------
+
+  /**
+   * Registers a Box by the id of the transaction that holds its output: ONE read-only lookup through
+   * the chain reader, then exactly the import path of the hex import (parsed with the core's state
+   * parser, official check against the pinned collection). The bytes must hash to the given id.
+   */
+  async importBoxFromChain(req: ImportBoxFromChainRequest): Promise<BoxDto> {
+    this.live();
+    if (!req || typeof req !== "object" || !isHex32(req.txid)) refuse("ARGUMENT", "the transaction id must be 64 hex characters");
+    if (!Number.isSafeInteger(req.vout) || req.vout < 0) refuse("ARGUMENT", "the output index must be a non-negative integer");
+    const reader = this.reader();
+    let parentTxHex: string;
+    try {
+      parentTxHex = await reader.fetchTxHex(req.txid);
+    } catch (error) {
+      return refuse("CHAIN", chainMessage(error));
+    }
+    const label = typeof req.label === "string" ? req.label : undefined;
+    return this.importBox({ parentTxHex, vout: req.vout, ...(label !== undefined ? { label } : {}) }, { txid: req.txid });
+  }
+
+  /**
+   * Sends the archived, EXPORTED signed bytes to the chain ONCE. Refused while the broadcast switch
+   * is off (the default), refused for bytes the owner does not hold a copy of, refused for a move that
+   * was already handed to the chain. An accepted send starts the watch; an unclear outcome starts it
+   * too, because only the chain can say from there - and nothing is ever sent twice by this app.
+   */
+  async broadcastSigned(boxId: string): Promise<BroadcastDto> {
+    this.live();
+    // the switch comes first: while it is off this method refuses everything and reveals nothing
+    if (this.settingsFile.allowBroadcast !== true) {
+      refuse("BROADCAST", "broadcasting is switched off. This app sends nothing until you turn on 'Allow broadcasting signed transactions (testnet only)' in Settings; the signed file is yours to broadcast with a tool you trust.");
+    }
+    const box = this.box(boxId);
+    if (box.lost) refuse("LOST", `this Box was raced away and is no longer where this wallet recorded it: ${box.lost.reason}`);
+    const { pending, txHex } = this.signedBytesOf(box, true);
+    if (pending.watch) {
+      refuse("BROADCAST", isWatchTerminal(pending.watch.status)
+        ? `this move was already handed to the chain and its watch ended (${pending.watch.status}); nothing is sent again. ${pending.watch.note}`
+        : "this signed move was already handed to the chain by this app; the same bytes are never sent twice. Check the chain instead.");
+    }
+    const reader = this.reader();
+    const started = (outcome: "accepted" | "unclear", note: string): BroadcastDto => {
+      const at = this.now();
+      pending.watch = startWatch({
+        boxId: box.boxId, spent: { txid: box.outpoint.txid, vout: box.outpoint.vout }, txid: pending.txid,
+        successor: { gen: pending.successor.gen, owner: pending.targetKeyId }, broadcastAt: at.getTime(),
+      });
+      pending.broadcastAt = at.toISOString();
+      box.updatedAt = pending.broadcastAt;
+      this.save();
+      return { boxId: box.boxId, txid: pending.txid, outcome, note, broadcastAt: pending.broadcastAt, watch: watchDto(pending.watch) };
+    };
+    let answer: { txid: string } | undefined;
+    try {
+      answer = await reader.broadcast(txHex);
+    } catch (error) {
+      const detail = chainMessage(error);
+      if (error instanceof ChainError && error.code === "BROADCAST_REJECTED") {
+        this.event("move.broadcast-refused", { boxId, txid: pending.txid, network: this.chainNetwork });
+        refuse("BROADCAST", `${detail} Nothing was accepted: the signed bytes are still only exported, and this app sends them only when you ask again.`);
+      }
+      const result = started("unclear", `The outcome is unclear (${detail}). The transaction may or may not have been accepted. This wallet will not send it again: use "Check the chain" to see whether it arrives.`);
+      this.event("move.broadcast-unclear", { boxId, txid: pending.txid, network: this.chainNetwork });
+      return result;
+    }
+    if (typeof answer?.txid !== "string" || answer.txid !== pending.txid) {
+      const result = started("unclear", `The outcome is unclear: the node did not name the transaction that was sent. The transaction may or may not have been accepted. This wallet will not send it again: use "Check the chain" to see whether it arrives.`);
+      this.event("move.broadcast-unclear", { boxId, txid: pending.txid, network: this.chainNetwork });
+      return result;
+    }
+    this.event("move.broadcast", { boxId, txid: pending.txid, network: this.chainNetwork });
+    return started("accepted", `The node accepted the transaction (${pending.txid}). It is NOT confirmed yet: use "Check the chain" to follow it until it is applied.`);
+  }
+
+  /**
+   * ONE step of the watch of a move this app broadcast, on the owner's request (nothing polls). The
+   * core's watch decides: applied moves the Box to the successor output the chain shows; a race marks
+   * the Box lost, with the sentence that explains it, and nothing can be planned, signed, broadcast or
+   * applied for it again; the other failures keep the move, with their explanation, for a human.
+   */
+  async applyAfterConfirmation(boxId: string): Promise<BoxDto> {
+    this.live();
+    const box = this.box(boxId);
+    const pending = box.pending;
+    if (!pending) refuse("STATE", "no signed move to follow");
+    if (!pending.watch) {
+      refuse("STATE", "this signed move was not sent by this app, so there is nothing to follow here. If you broadcast the exported file with another tool and it confirmed, use 'it confirmed - apply'.");
+    }
+    const at = this.now();
+    let step: WatchStep;
+    if (isWatchTerminal(pending.watch.status)) {
+      // the watch already ended: its record is final and nothing is asked of the chain
+      step = { kind: pending.watch.status === "applied" ? "applied" : "failed", state: pending.watch, reason: pending.watch.note };
+    } else {
+      try {
+        step = await watchSpend(this.reader(), pending.watch, { now: at.getTime(), template: this.template });
+      } catch (error) {
+        return refuse("CHAIN", chainMessage(error));
+      }
+    }
+    const before = pending.watch.status;
+    pending.watch = step.state;
+    box.updatedAt = at.toISOString();
+    if (step.state.status === "applied") {
+      const located = step.state.located!;
+      const { txHex } = this.signedBytesOf(box, false);
+      const output = Transaction.fromHex(txHex).outputs[located.vout];
+      if (!output || toHex(Uint8Array.from(output.lockingScript.toBinary())) !== located.scriptHex) {
+        refuse("STATE", "the archived transaction does not carry, at the output the chain shows, what the watch located; nothing was applied");
+      }
+      this.moveForward(box, pending, located.vout, located.scriptHex, BigInt(output.satoshis ?? 0), txHex, "chain");
+      return this.toBoxDto(box);
+    }
+    if (step.state.status === "raced") {
+      const lost: StoredLost = {
+        kind: "raced", reason: step.reason, at: at.toISOString(), outpoint: { txid: box.outpoint.txid, vout: box.outpoint.vout },
+        byTxid: pending.txid, spentBy: step.state.failure?.spentBy ?? null,
+      };
+      box.lost = lost;
+      box.pending = null;
+      this.save();
+      this.event("box.lost", { boxId, byTxid: pending.txid, spentBy: lost.spentBy, fromTxid: lost.outpoint.txid, fromVout: lost.outpoint.vout });
+      return this.toBoxDto(box);
+    }
     this.save();
-    this.event("move.applied", { boxId, action: pending.action, txid: box.outpoint.txid, fromKeyId: pending.keyId, toKeyId: target, holder: box.holder });
+    if (step.state.status !== before) this.event(`move.watch.${step.state.status}`, { boxId, txid: pending.txid });
     return this.toBoxDto(box);
   }
 
@@ -969,6 +1212,37 @@ function codeForLedger(state: LedgerState): RefusalCode {
   return state === "quarantined" ? "QUARANTINED" : "KEY_USED";
 }
 
+/**
+ * The public face of a stored watch record. A record that cannot be read is shown as what it is - a
+ * record this wallet cannot act on - instead of being guessed at.
+ */
+function watchDto(stored: unknown): WatchDto {
+  const unreadable = "The stored watch record cannot be read. Nothing was decided by it; check the chain by hand.";
+  let watch: WatchState;
+  try {
+    watch = checkWatchState(stored);
+  } catch {
+    return { status: "malformed", terminal: true, confirmations: null, height: null, broadcastAt: "", lastStepAt: null, steps: 0, note: unreadable, failure: { code: "malformed", reason: unreadable, spentBy: null } };
+  }
+  return {
+    status: watch.status,
+    terminal: isWatchTerminal(watch.status),
+    confirmations: watch.confirmations,
+    height: watch.height,
+    broadcastAt: new Date(watch.broadcastAt).toISOString(),
+    lastStepAt: watch.lastStepAt === null ? null : new Date(watch.lastStepAt).toISOString(),
+    steps: watch.steps,
+    note: watch.note,
+    failure: watch.failure ? { code: watch.failure.code, reason: watch.failure.reason, spentBy: watch.failure.spentBy } : null,
+  };
+}
+
+/** A chain failure as one short, printable sentence: node text is shown, but trimmed and never trusted as markup. */
+function chainMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(/[^\x20-\x7e]/g, "?").slice(0, 400) || "no detail from the chain reader";
+}
+
 function short(hex: string): string {
   return `${hex.slice(0, 8)}…${hex.slice(-4)}`;
 }
@@ -989,9 +1263,11 @@ function describePlan(box: StoredBox, plan: BoxPlan, targetIsOurs: boolean, quot
   if (params && params.amount > 0n) lines.push(`${plan.action === "withdraw" ? "Withdraw" : plan.action === "addValue" ? "Add" : "Price"}: ${params.amount} sats`);
   if (params && params.payHash160 !== "00".repeat(20)) lines.push(`${plan.action === "list" ? "Seller payout" : "Exit"} hash160: ${params.payHash160}`);
   if (plan.payout) lines.push(`Payout output: exactly ${plan.payout.satoshis} sats to ${plan.payout.hash160}`);
-  lines.push(`Size: up to ${quote.budgetBytes} bytes. Miner fee ${quote.feeSats} sats at ${quote.rateSats} sat per ${quote.rateBytes} byte(s), cap ${quote.maxFeeSats} sats${BigInt(quote.changeSats) > 0n ? `, change ${quote.changeSats} sats` : ""}.`,
+  lines.push(
+    `Size: up to ${quote.budgetBytes} bytes. Miner fee ${quote.feeSats} sats at ${quote.rateSats} sat per ${quote.rateBytes} byte(s), cap ${quote.maxFeeSats} sats${BigInt(quote.changeSats) > 0n ? `, change ${quote.changeSats} sats` : ""}.`,
     who,
-    "This app signs and exports the bytes to a file. It does NOT broadcast; broadcast is your separate, later step.");
+    "This app signs and exports the bytes to a file. It does NOT broadcast unless you switch that on in Settings (off by default) - and then only to the BSV test network, only these exported bytes, only when you press Broadcast.",
+  );
   return lines;
 }
 

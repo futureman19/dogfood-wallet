@@ -13,8 +13,10 @@ import type { DriveStep } from "../src/main/smoke-drive";
 // the built app against a TEMPORARY data directory and this script walks the real screens through
 // the whole owner journey: first run -> import a fixture Box -> create a receive key (plain shares)
 // -> back up the Box's current key (password) -> plan a seal -> sign -> export ("signed, not
-// broadcast") -> the ledger shows the key released. Dialogs answer from a scripted queue
-// (BOXSV_SMOKE_PATHS). Exit 0 only when every step held.
+// broadcast") -> the ledger shows the key released -> Settings: the broadcast switch, off by
+// default, turned on and off again -> the signed move's status line ("Not broadcast"). Dialogs
+// answer from a scripted queue (BOXSV_SMOKE_PATHS). Exit 0 only when every step held. The drive
+// never presses Broadcast or Check the chain: nothing is sent, no chain is asked anything.
 //
 // Disposable deterministic test keys. NEVER FUND.
 
@@ -23,6 +25,9 @@ const ELECTRON = join(ROOT, "node_modules", "electron", "dist", process.platform
 const ENTRY = join(ROOT, "out", "main", "index.js");
 const enabled = process.env.BOXSV_SMOKE === "1";
 const built = existsSync(ENTRY);
+
+/** Chromium switches that leave the drive no way out to a network (names resolve to nothing, every request goes to a dead proxy). */
+const OFFLINE = ["--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=http://127.0.0.1:9"];
 
 const fwd = (path: string): string => path.split("\\").join("/");
 
@@ -67,7 +72,7 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         ].map(fwd)));
         const resultPath = join(parent, "result.json");
         const exitCode = await new Promise<number | null>((resolveExit) => {
-          const child = spawn(ELECTRON, [ENTRY, "--smoke"], {
+          const child = spawn(ELECTRON, [...OFFLINE, ENTRY, "--smoke"], {
             env: { ...process.env, BOXSV_DATA_DIR: dataDir, BOXSV_SMOKE_RESULT: resultPath, BOXSV_SMOKE_DRIVE: stepsPath, BOXSV_SMOKE_PATHS: queuePath, BOXSV_SMOKE_SHOT_DIR: shots ?? "", BOXSV_SMOKE_SHOW: shots ? "1" : "" },
             stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
           });
@@ -88,6 +93,14 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         const ledgerFiles = readdirSync(join(dataDir, "keys"));
         expect(ledgerFiles.filter((name) => name.endsWith(".json"))).toHaveLength(1);
         expect(ledgerFiles.length).toBe(2);
+        // the broadcast switch was turned on and off again through the real screen, and is off on disk;
+        // nothing was broadcast: the move is still exported-and-not-sent
+        expect(JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8"))).toMatchObject({ allowBroadcast: false, allowBroadcastAt: null });
+        const events = readFileSync(join(dataDir, "events.jsonl"), "utf8");
+        expect(events).toContain('"event":"broadcast.enabled"');
+        expect(events).toContain('"event":"broadcast.disabled"');
+        expect(events).not.toContain('"event":"move.broadcast"');
+        expect(JSON.parse(readFileSync(join(dataDir, "registry.json"), "utf8")).boxes[0].pending).toMatchObject({ watch: null, broadcastAt: null });
       } finally {
         owner.destroy();
         rmSync(parent, { recursive: true, force: true });
@@ -107,6 +120,7 @@ function steps(): DriveStep[] {
     { text: "No Boxes yet" },
     { shot: "02-boxes-empty" },
     { click: "Import a Box" },
+    { shot: "02b-import" },
     { fill: ["02000000", "{{genesisHex}}"] },
     { fill: ["Label", "fixture 1"] },
     { click: "Check and import" },
@@ -169,5 +183,32 @@ function steps(): DriveStep[] {
     { shot: "15-ledger" },
     { click: "Boxes" },
     { shot: "16-boxes-after" },
+    // the chain layer's screens: the broadcast switch (off by default) and the status line of a signed
+    // move. The drive never presses Broadcast or Check: nothing is sent and nothing is asked of any chain.
+    { click: "Settings" },
+    { text: "Allow broadcasting signed transactions (testnet only)" },
+    { text: "Off (the default): this app signs and exports" },
+    { text: "signs only · never broadcasts" },
+    { shot: "17-settings-off" },
+    { click: "Allow broadcasting signed transactions (testnet only)" },
+    { text: "switched ON by you" },
+    { text: "It never sends to mainnet" },
+    { shot: "18-settings-on" },
+    { click: "Boxes" },
+    { click: "fixture 1" },
+    { text: "Not broadcast" },
+    { text: "Broadcast to BSV testnet" },
+    { notext: "Check the chain" },
+    { eval: '(([...document.querySelectorAll("h2")].find((h) => (h.textContent || "").includes("Signed move")) || {}).scrollIntoView(), "scrolled")' },
+    { shot: "19-box-move-not-broadcast" },
+    { click: "Settings" },
+    { click: "Allow broadcasting signed transactions (testnet only)" },
+    { text: "signs only · never broadcasts" },
+    { click: "Boxes" },
+    { click: "fixture 1" },
+    { notext: "Broadcast to BSV testnet" },
+    { text: "Not broadcast" },
+    { eval: '(([...document.querySelectorAll("h2")].find((h) => (h.textContent || "").includes("Signed move")) || {}).scrollIntoView(), "scrolled")' },
+    { shot: "20-box-move-switch-off" },
   ];
 }

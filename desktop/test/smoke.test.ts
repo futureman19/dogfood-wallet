@@ -15,6 +15,13 @@ const ENTRY = join(ROOT, "out", "main", "index.js");
 const enabled = process.env.BOXSV_SMOKE === "1";
 const built = existsSync(ENTRY);
 
+/**
+ * Chromium switches that leave the smoke run no way out to a network: names resolve to nothing and
+ * any request is routed to a dead proxy. (The main process needs no such switch: in a --smoke run the
+ * service's chain reader is built without a fetch at all.)
+ */
+const OFFLINE = ["--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=http://127.0.0.1:9"];
+
 describe("launch smoke (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
   // Skipped unless the build exists and BOXSV_SMOKE=1 is set: the plain `bun test` never spawns a GUI app.
   test.skipIf(!enabled || !built)(
@@ -26,7 +33,7 @@ describe("launch smoke (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
       mkdirSync(dataDir);
       try {
         const code = await new Promise<number | null>((resolveExit) => {
-          const child = spawn(ELECTRON, [ENTRY, "--smoke"], {
+          const child = spawn(ELECTRON, [...OFFLINE, ENTRY, "--smoke"], {
             env: { ...process.env, BOXSV_DATA_DIR: dataDir, BOXSV_SMOKE_RESULT: resultPath, ELECTRON_ENABLE_LOGGING: "" },
             stdio: ["ignore", "pipe", "pipe"],
             windowsHide: true,

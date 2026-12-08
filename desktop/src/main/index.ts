@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, session } from "electron";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { API_METHODS, type ApiMap, type ApiMethod } from "../shared/api";
+import { WocReader } from "../../../src/boxsv/woc";
 import { ARTIFACT_FILE } from "./collection";
 import { workerThreadsFreshContext } from "./fresh-context";
 import { BoxsvRefused, BoxsvService, type ExportWriter } from "./service";
@@ -13,6 +14,11 @@ import { drive, type DriveStep } from "./smoke-drive";
 // remote content (a strict CSP, navigation and new windows denied, every permission denied), and a
 // single-instance lock (one process per ledger directory). Everything the renderer can do goes
 // through the preload's one `invoke` function and the whitelist below.
+//
+// The chain (WhatsOnChain, BSV test network) is reached only in this process, only through the
+// service's injected reader, and only inside the four explicit owner actions (import by transaction
+// id, switch broadcasting on or off, broadcast, check a broadcast move). Nothing polls, and the
+// renderer cannot reach any network itself.
 //
 // The data directory is never assumed: BOXSV_DATA_DIR wins; a packaged app uses Electron's userData;
 // a development run uses desktop/.data-dev; the --smoke run REFUSES to start without BOXSV_DATA_DIR
@@ -112,7 +118,9 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
     case "info": return service.info();
     case "settings": return service.settings();
     case "acknowledgeFirstRun": return service.acknowledgeFirstRun();
+    case "setAllowBroadcast": return service.setAllowBroadcast((payload as ApiMap["setAllowBroadcast"]["req"]).enabled);
     case "importBox": return service.importBox(payload as ApiMap["importBox"]["req"]);
+    case "importBoxFromChain": return service.importBoxFromChain(payload as ApiMap["importBoxFromChain"]["req"]);
     case "listBoxes": return service.listBoxes();
     case "boxDetail": return service.boxDetail((payload as ApiMap["boxDetail"]["req"]).boxId);
     case "setBoxLabel": { const p = payload as ApiMap["setBoxLabel"]["req"]; return service.setBoxLabel(p.boxId, p.label); }
@@ -132,6 +140,8 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
     }
     case "archivedBytes": return service.archivedBytes((payload as ApiMap["archivedBytes"]["req"]).boxId);
     case "applyConfirmedMove": return service.applyConfirmedMove((payload as ApiMap["applyConfirmedMove"]["req"]).boxId);
+    case "broadcastSigned": return service.broadcastSigned((payload as ApiMap["broadcastSigned"]["req"]).boxId);
+    case "applyAfterConfirmation": return service.applyAfterConfirmation((payload as ApiMap["applyAfterConfirmation"]["req"]).boxId);
     case "ledgerStatus": return service.ledgerStatus();
     case "pickOpenPath": {
       const p = payload as ApiMap["pickOpenPath"]["req"];
@@ -240,7 +250,17 @@ function installExportWriter(): void {
  * over automatically: the owner is told what it means and decides (the core's forensic option).
  */
 function openWallet(dataDir: string): BoxsvService {
-  const base = { dataDir, artifactText: artifactText(), freshContext: workerThreadsFreshContext(join(__dirname, "fresh-context-worker.js")) };
+  // Constructing the reader opens nothing: it sends only when one of the four chain actions runs. The
+  // --smoke run is offline by construction: its reader has no fetch at all, so no chain can be reached
+  // from it even by mistake.
+  // (a plain function is cast: the fetch TYPE also carries a `preconnect` property this stub never uses)
+  const offlineFetch = (async (): Promise<never> => {
+    throw new Error("the smoke run has no network: nothing is asked of any chain");
+  }) as unknown as typeof fetch;
+  const base = {
+    dataDir, artifactText: artifactText(), freshContext: workerThreadsFreshContext(join(__dirname, "fresh-context-worker.js")),
+    chainReader: new WocReader(SMOKE ? { network: "test", fetchFn: offlineFetch } : { network: "test" }),
+  };
   try {
     return BoxsvService.open(base);
   } catch (error) {
@@ -281,11 +301,15 @@ async function smoke(): Promise<void> {
     checks.rendererScreen = await mainWindow!.webContents.executeJavaScript("document.body.innerText.length > 20", true);
     checks.boxes = ((await dispatch("listBoxes", undefined)) as unknown[]).length;
     checks.keys = ((await dispatch("listKeys", undefined)) as unknown[]).length;
-    checks.infoBroadcast = (await dispatch("info", undefined) as { broadcast: string }).broadcast;
+    const info = await dispatch("info", undefined) as { broadcast: string; chain: { reader: string; network: string } };
+    checks.infoBroadcast = info.broadcast;
+    checks.chainReader = info.chain.reader;
+    checks.chainNetwork = info.chain.network;
     checks.ledgerLock = (await dispatch("ledgerStatus", undefined) as { lockPresent: boolean }).lockPresent;
     checks.firstRun = (await dispatch("settings", undefined) as { firstRunAcknowledgedAt: string | null }).firstRunAcknowledgedAt;
     const ok = checks.bridgeExposed === true && checks.noNodeInRenderer === true && checks.bridgeKeys === "invoke" && checks.rendererScreen === true
-      && checks.boxes === 0 && checks.keys === 0 && checks.infoBroadcast === "never" && checks.ledgerLock === false && checks.firstRun === null;
+      && checks.boxes === 0 && checks.keys === 0 && checks.infoBroadcast === "never" && checks.chainReader === "whatsonchain" && checks.chainNetwork === "test"
+      && checks.ledgerLock === false && checks.firstRun === null;
     if (process.env.BOXSV_SMOKE_DRIVE) {
       // optional UI drive: real screens, real bridge, scripted dialogs (BOXSV_SMOKE_PATHS)
       checks.drive = "running";
