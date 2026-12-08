@@ -1,0 +1,53 @@
+import type {
+  AppInfoDto, BackupBoxRequest, BoxDto, ExportedDto, ImportBoxRequest, KeyDto, LedgerStatusDto, PlanDto, PlanRequest, ReceiveRequest,
+  SettingsDto, SignedDto,
+} from "./types";
+
+// The narrow, typed bridge between the renderer and the main process. One IPC channel; every method
+// is named here and dispatched by main/index.ts against a whitelist. The renderer sends requests
+// (a password only inside prepareReceive/backupBox/signAction) and receives public data only.
+
+export interface ApiMap {
+  info: { req: void; res: AppInfoDto };
+  settings: { req: void; res: SettingsDto };
+  acknowledgeFirstRun: { req: void; res: SettingsDto };
+  importBox: { req: ImportBoxRequest; res: BoxDto };
+  listBoxes: { req: void; res: BoxDto[] };
+  boxDetail: { req: { boxId: string }; res: BoxDto };
+  setBoxLabel: { req: { boxId: string; label: string }; res: BoxDto };
+  forgetBox: { req: { boxId: string }; res: void };
+  listKeys: { req: void; res: KeyDto[] };
+  prepareReceive: { req: ReceiveRequest; res: KeyDto };
+  backupBox: { req: BackupBoxRequest; res: BoxDto };
+  planAction: { req: PlanRequest; res: PlanDto };
+  signAction: { req: { planId: string; fee: PlanRequest["fee"]; password?: string }; res: SignedDto };
+  exportSigned: { req: { boxId: string }; res: ExportedDto };
+  archivedBytes: { req: { boxId: string }; res: { txid: string; txHex: string; ledgerState: string | null } | null };
+  applyConfirmedMove: { req: { boxId: string }; res: BoxDto };
+  ledgerStatus: { req: void; res: LedgerStatusDto };
+  /** A file the owner picked in an open dialog. Only these paths may be read or handed to the service. */
+  pickOpenPath: { req: { title?: string; filters?: { name: string; extensions: string[] }[] }; res: { path: string } | null };
+  /** A destination the owner picked in a save dialog. */
+  pickSavePath: { req: { title?: string; defaultName?: string; filters?: { name: string; extensions: string[] }[] }; res: { path: string } | null };
+  /** Reads a UTF-8 text file at a path the owner picked (a funding transaction export). */
+  readTextFile: { req: { path: string }; res: { text: string } };
+}
+
+export type ApiMethod = keyof ApiMap;
+export type ApiRequest<M extends ApiMethod> = ApiMap[M]["req"];
+export type ApiResponse<M extends ApiMethod> = ApiMap[M]["res"];
+
+export interface BoxsvBridge {
+  invoke<M extends ApiMethod>(method: M, payload: ApiRequest<M>): Promise<ApiResponse<M>>;
+}
+
+/** A refusal from the main process: `code` is the service's refusal code, `message` is safe to show. */
+export interface BridgeError extends Error {
+  code: string;
+}
+
+export const API_METHODS: readonly ApiMethod[] = [
+  "info", "settings", "acknowledgeFirstRun", "importBox", "listBoxes", "boxDetail", "setBoxLabel", "forgetBox", "listKeys",
+  "prepareReceive", "backupBox", "planAction", "signAction", "exportSigned", "archivedBytes", "applyConfirmedMove", "ledgerStatus",
+  "pickOpenPath", "pickSavePath", "readTextFile",
+];
