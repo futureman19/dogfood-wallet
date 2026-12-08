@@ -46,7 +46,10 @@ desktop/
   test/chain.test.ts    the chain layer in the service over a SCRIPTED reader: import by id, the broadcast
                         switch, broadcast once, the watch step by step, raced and evicted. Offline
   test/smoke.test.ts    the launch smoke test (opt-in: BOXSV_SMOKE=1 after `bun run build`)
-  test/drive.test.ts    the end-to-end UI drive through the real screens (same opt-in)
+  test/drive.test.ts    the end-to-end UI drive (same opt-in); the journey is in drive-journey.ts
+  test/drive-journey.ts the owner journey both drives run: the development build and the packaged exe
+  test/package.test.ts  the PACKAGED Windows binaries (opt-in: BOXSV_PACKAGE_TEST=1 after `bun run dist:win`)
+  electron-builder.yml  the Windows installer and portable build configuration
 ```
 
 The chain code itself lives outside `desktop/`: `src/boxsv/core/chain.ts` is the pure watch state
@@ -104,8 +107,9 @@ The intent id is `intent-<plan digest>`: the same plan can never be signed twice
 
 `BOXSV_DATA_DIR` if set; otherwise Electron's `userData` for a packaged build and
 `desktop/.data-dev` for a development run. The `--smoke` run refuses to start without
-`BOXSV_DATA_DIR`. Chromium's own profile is kept under the same root (`electron` subdirectory, or a
-sibling of the smoke data directory) so an unpackaged run never touches your real Electron profile.
+`BOXSV_DATA_DIR`. Chromium's own profile is kept under the same root (`electron` subdirectory, or
+a sibling of the smoke data directory) so a development run or a smoke run - packaged or not - never
+touches your real Electron profile.
 
 ## What this app does NOT do
 
@@ -119,7 +123,8 @@ sibling of the smoke data directory) so an unpackaged run never touches your rea
 - No real collection constants: the template is the network-0 fixture
   (`testdata/boxsv/qps2box.json`, md5 `60ef81e5d2e34bff430588ecaba34dd0`). A testnet or mainnet
   collection needs its own artifact, its own pin in `collection.ts` and a re-run of the core's gates.
-- No installer, code signing or auto-update: `electron-builder` is not configured here.
+- No code signing and no auto-update. There is a Windows installer and a portable build (see
+  [Windows installer](#windows-installer)); both are **unsigned**, and no update server is configured.
 - No recovery of any kind: a lost password, lost shares or a quarantined key are final.
 
 ## Run and build
@@ -128,12 +133,15 @@ From `desktop/` (the repository root must be installed first: the core and `@bsv
 from the root, there is exactly one copy of the SDK in the process):
 
 ```sh
-bun install                 # desktop dependencies (Electron binary included)
+bun install                 # desktop dependencies. If node_modules/electron/dist/electron.exe is missing afterwards
+                            # (bun did not run the package's download script): node node_modules/electron/install.js
 bun run typecheck           # tsc for the main/preload and the renderer projects
 bun test                    # service tests, plain Bun, temp data dir
 bun run build               # electron-vite build -> out/
 bun run test:smoke          # build + launch smoke + the end-to-end UI drive (see below)
 bun run dev                 # electron-vite dev; data under desktop/.data-dev (never your real profile)
+bun run dist:win            # build + the Windows installer and the portable exe -> release/ (see "Windows installer")
+bun run test:package        # launches the packaged files under release/ with the smoke contract (after dist:win)
 ```
 
 The launch smoke test spawns the built app with `--smoke` and a temporary data directory. The app opens
@@ -153,6 +161,88 @@ directory. Its dialogs answer from a scripted queue (`BOXSV_SMOKE_PATHS`, smoke 
 **No blockchain API was called while the chain layer was built.** `test/chain.test.ts` runs the service
 over a scripted reader, the adapter's tests run over a scripted `fetch`, and the drive never presses
 Broadcast or Check: the real endpoints have not been exercised from this app.
+
+## Windows installer
+
+`electron-builder` packages the built app for Windows x64. The artifacts land in `desktop/release/`
+(git-ignored):
+
+| File | What it is | Size (0.1.0, built 2026-12-08) |
+| --- | --- | --- |
+| `Dogfood BoxSV Wallet Setup 0.1.0.exe` | The NSIS installer: an assisted installer (not one-click), installs for the current user only, lets you pick the directory, creates a Desktop and a Start Menu shortcut | 121,858,762 bytes (116.2 MiB) |
+| `Dogfood BoxSV Wallet 0.1.0.exe` | The portable build: one file, unpacks itself into a temporary folder when started and removes it on exit; nothing is installed | 110,842,228 bytes (105.7 MiB) |
+| `Dogfood BoxSV Wallet Setup 0.1.0.exe.blockmap` | Block map of the installer, used for differential updates (no update server is configured) | 128,862 bytes |
+| `win-unpacked/` | The unpacked app both of them are made of (74 files) | 376,611,906 bytes (359.2 MiB) |
+
+Installed or portable, it opens the same wallet: both take `%APPDATA%\Dogfood BoxSV Wallet` as
+the data directory unless `BOXSV_DATA_DIR` is set.
+
+### Build it
+
+From `desktop/`, after the root and `desktop/` are installed:
+
+```sh
+bun run dist:win            # electron-vite build, then the installer and the portable exe
+bun run dist:win:portable   # electron-vite build, then the portable exe only
+```
+
+The configuration is `electron-builder.yml`:
+
+- `appId` `world.boxsv.dogfoodwallet`, `productName` `Dogfood BoxSV Wallet` (from `package.json`).
+- The asar holds `out/**` and `package.json`, nothing else. electron-vite bundles everything the app
+  needs, and the package has no runtime `dependencies`: `react` and `react-dom` are devDependencies
+  because they are bundled into the renderer at build time. (electron-builder copies a package's
+  production `dependencies` into the asar whatever `files` says.)
+- `extraResources` ships `testdata/boxsv/qps2box.json` next to the asar: a packaged build reads the
+  pinned artifact from `process.resourcesPath`, never from a checkout and never from the network.
+- The first build downloads Electron 45.6.1 for packaging (into `%LOCALAPPDATA%\electron\Cache`,
+  the cache the development install uses too) and NSIS, its resources and 7-zip (into
+  `%LOCALAPPDATA%\electron-builder\Cache`). Both are outside the repository and reused later.
+- The application icon is `build/icon.png`: the Dogfood bowl mark (`site/public/cyber-bowl.png`) centred
+  on a dark rounded tile, made for every icon size by electron-builder (it still reads at 16 px). A
+  full icon set from a larger source belongs to the UI/UX design pass (dogfood-wallet#4).
+
+### It is UNSIGNED
+
+No certificate is configured and signing is switched off explicitly (`win.signExecutable: false`).
+On a machine other than the one that built it, Windows SmartScreen therefore warns about an
+unrecognized app: click **More info**, then **Run anyway**. A signed build needs a code-signing
+certificate, which is an owner decision. Two more things that follow from the missing publisher
+settings: the executable's file properties name the product's author (`Dogfood Wallet`, from
+`package.json`) but no verified publisher, and neither artifact can be verified by anyone who
+downloads it - compare the SHA-256 with the one the builder publishes.
+
+### How it was verified
+
+`bun run test:package` runs `test/package.test.ts`: opt-in (`BOXSV_PACKAGE_TEST=1`), Windows only,
+skipped by the plain `bun test`. It launches the **packaged** files under `release/` - never the
+development build - with the smoke contract from above (`--smoke`, `BOXSV_DATA_DIR`,
+`BOXSV_SMOKE_RESULT`), and it compares the owner's real profile directory before and after every
+launch:
+
+1. **Portable**: `Dogfood BoxSV Wallet 0.1.0.exe --smoke` exits 0 and the result file reports the
+   service answering `broadcast: "never"` (and every other smoke check).
+2. **Portable, the whole owner journey**: the UI drive of `test/drive.test.ts` runs against the
+   packaged exe - first run, import, receive key, backup with restore check, sign, export, ledger -
+   and reports `drive: "ok"`. This is the proof that the restore check's worker thread, the signing
+   and the export work from inside the packaged asar, not only from `out/`.
+3. **Installer**: `Dogfood BoxSV Wallet Setup 0.1.0.exe /S /D=<temp dir>` (silent; the install
+   directory; `/D` must be the last argument and unquoted) exits 0 and installs exactly there -
+   it is registered in `HKCU` with that `InstallLocation`; the installed
+   `Dogfood BoxSV Wallet.exe --smoke` exits 0 with `broadcast: "never"`; then
+   `Uninstall Dogfood BoxSV Wallet.exe /S`, and the exe is gone together with the registry keys
+   and the two shortcuts.
+
+All three passed on the artifacts listed above. Nothing was installed into Program Files or the
+owner's profile, and `%APPDATA%\Dogfood BoxSV Wallet` was not created by any of these runs.
+
+The installer test is skipped when an installation is already registered or one of its shortcuts
+already exists: installing over it would replace it. It cleans up what it created. What a real
+install writes besides its directory: the per-user registry keys and a Desktop and a Start Menu
+shortcut (all three removed by the uninstaller), a copy of the installer in
+`%LOCALAPPDATA%\dogfood-boxsv-desktop-updater\installer.exe` for differential updates and the
+uninstaller's temporary copy of itself in `%TEMP%\~nsu.tmp` (the uninstaller leaves both behind).
+Windows also notes the Start Menu shortcut in its own caches, keyed by the appId.
 
 ## Refusal codes
 

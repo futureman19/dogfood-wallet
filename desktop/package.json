@@ -2,9 +2,13 @@
   "name": "dogfood-boxsv-desktop",
   "productName": "Dogfood BoxSV Wallet",
   "version": "0.1.0",
-  "description": "Desktop shell around the BoxSV wallet core: sign-only, no broadcast, no chain reader.",
+  "description": "Desktop shell around the BoxSV wallet core: signs but never broadcasts unless the owner turns it on (BSV test network only), and asks the chain only when the owner asks.",
   "private": true,
   "license": "MIT",
+  "author": {
+    "name": "Dogfood Wallet"
+  },
+  "homepage": "https://github.com/futureman19/dogfood-wallet",
   "type": "commonjs",
   "main": "out/main/index.js",
   "scripts": {
@@ -13,11 +17,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "bun test",
     "test:smoke": "bun run build && BOXSV_SMOKE=1 bun test test/smoke.test.ts test/drive.test.ts",
-    "verify": "bun run typecheck && bun test"
-  },
-  "dependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "verify": "bun run typecheck && bun test",
+    "dist:win": "bun run build && electron-builder --win --x64",
+    "dist:win:portable": "bun run build && electron-builder --win portable --x64",
+    "test:package": "BOXSV_PACKAGE_TEST=1 bun test test/package.test.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -25,7 +28,10 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "5.9.3",
     "vite": "^8.4.2"
   }
