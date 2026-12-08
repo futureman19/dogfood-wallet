@@ -37,7 +37,7 @@ export function FirstRun() {
       <Info>
         <p>
           <strong>What this app does:</strong> creates your keys, writes encrypted backups, plans and signs Box transactions, and exports the signed bytes
-          to a file. <strong>What it never does:</strong> broadcast, read the chain, or contact any network service.
+          to a file. It checks the chain only when you ask. It never broadcasts unless you turn on broadcasting in Settings (testnet only) and choose to send.
         </p>
         <p>
           This build recognises the network-0 <em>fixture</em> collection only. It is a reference wallet, not a product for real Boxes.

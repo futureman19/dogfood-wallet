@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { BoxDto } from "../../../shared/types";
 import { api, short } from "../api";
 import { Back, Title, useNav } from "../App";
-import { ErrorBox, Field, StateBadge, useLoad, Warning } from "../ui";
+import { ErrorBox, Field, Info, StateBadge, moveStatus, useLoad } from "../ui";
 
 export function Boxes() {
   const { go, boxesTick } = useNav();
@@ -52,7 +52,8 @@ export function Boxes() {
                 Seal #{box.state.sealNo} · Not checked on the chain
               </div>
               <div className="row" style={{ marginTop: 6 }}>
-                {box.holder === "self" ? (
+                {box.lost ? <span className="badge bad">raced away: lost to this wallet</span> : null}
+                {box.holder === "self" && !box.lost ? (
                   box.currentKeyLedgerState ? (
                     <span className="badge info">current key: signed once, never again</span>
                   ) : box.backupVerified ? (
@@ -64,7 +65,7 @@ export function Boxes() {
                 {box.currentKeyLedgerState ? <StateBadge state={box.currentKeyLedgerState} /> : null}
                 {box.pending ? (
                   <span className="badge warn">
-                    {box.pending.action}: {box.pending.ledgerState === "released" ? "exported, awaiting broadcast + confirm" : "signed, not exported yet"}
+                    {box.pending.action}: {box.pending.watch ? moveStatus(box.pending).label : box.pending.ledgerState === "released" ? "exported, awaiting broadcast + confirm" : "signed, not exported yet"}
                   </span>
                 ) : null}
               </div>
@@ -78,10 +79,12 @@ export function Boxes() {
 
 export function ImportBox() {
   const { go, refreshBoxes } = useNav();
+  const [ref, setRef] = useState("");
   const [parentTxHex, setParentTxHex] = useState("");
   const [vout, setVout] = useState("0");
   const [label, setLabel] = useState("");
-  const [error, setError] = useState<unknown>(null);
+  const [hexError, setHexError] = useState<unknown>(null);
+  const [chainError, setChainError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
   const pick = async () => {
@@ -90,20 +93,42 @@ export function ImportBox() {
       if (!picked) return;
       const { text } = await api.invoke("readTextFile", { path: picked.path });
       setParentTxHex(text.trim());
-      setError(null);
+      setHexError(null);
     } catch (e) {
-      setError(e);
+      setHexError(e);
+    }
+  };
+
+  const arrive = (box: BoxDto) => {
+    refreshBoxes();
+    go({ name: "box", boxId: box.boxId });
+  };
+
+  // One read-only lookup by transaction id: the chain is asked for that transaction and nothing else.
+  const submitChain = async () => {
+    const match = /^([0-9a-fA-F]{64})\s*:\s*(\d{1,9})$/.exec(ref.trim());
+    if (!match) {
+      setChainError(new Error("Enter the transaction id and the output index as txid:vout - 64 hex characters, a colon, a number."));
+      return;
+    }
+    setBusy(true);
+    setChainError(null);
+    try {
+      arrive(await api.invoke("importBoxFromChain", { txid: match[1].toLowerCase(), vout: Number(match[2]), label: label || undefined }));
+    } catch (e) {
+      setChainError(e);
+    } finally {
+      setBusy(false);
     }
   };
 
   const submit = async () => {
     setBusy(true);
+    setHexError(null);
     try {
-      const box = await api.invoke("importBox", { parentTxHex, vout: Number(vout), label: label || undefined });
-      refreshBoxes();
-      go({ name: "box", boxId: box.boxId });
+      arrive(await api.invoke("importBox", { parentTxHex, vout: Number(vout), label: label || undefined }));
     } catch (e) {
-      setError(e);
+      setHexError(e);
     } finally {
       setBusy(false);
     }
@@ -113,8 +138,13 @@ export function ImportBox() {
     <div>
       <Back to={{ name: "boxes" }} />
       <Title sub="The script is parsed and must be an official Box of the pinned collection. A tampered or foreign script is refused.">Import a Box</Title>
-      <Warning>This app has no chain reader. You supply the transaction that holds the Box output (hex) yourself, from a block explorer export or another wallet.</Warning>
+      <label className="field">
+        <span>Label (optional, stays on this device)</span>
+        <input type="text" value={label} onChange={(e) => setLabel(e.target.value)} />
+      </label>
       <div className="panel">
+        <h2>From a transaction you supply</h2>
+        <p className="muted small">Paste the transaction that holds the Box output, or choose a file: a block explorer export or another wallet. No chain is involved this way.</p>
         <Field label="Transaction that holds the Box output (hex)">
           <textarea rows={5} value={parentTxHex} onChange={(e) => setParentTxHex(e.target.value)} placeholder="02000000…" />
         </Field>
@@ -124,15 +154,27 @@ export function ImportBox() {
             <span>Output index (vout)</span>
             <input type="number" min={0} value={vout} onChange={(e) => setVout(e.target.value)} />
           </label>
-          <label className="field" style={{ flex: 1 }}>
-            <span>Label (optional, stays on this device)</span>
-            <input type="text" value={label} onChange={(e) => setLabel(e.target.value)} />
-          </label>
         </div>
-        {error ? <ErrorBox error={error} /> : null}
+        {hexError ? <ErrorBox error={hexError} /> : null}
         <div className="actions">
           <button className="primary" disabled={busy || !parentTxHex.trim()} onClick={submit}>
             Check and import
+          </button>
+        </div>
+      </div>
+      <div className="panel">
+        <h2>Or look it up on the chain</h2>
+        <Info>
+          Only if you want this: it asks WhatsOnChain (BSV <strong>test</strong> network) for that one transaction, and nothing else. It is a read - nothing is sent for the Box, and
+          nothing is asked again unless you ask.
+        </Info>
+        <Field label="Transaction id : output index (txid:vout)">
+          <input type="text" className="mono" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="0000…0000:0" style={{ minWidth: 420 }} />
+        </Field>
+        {chainError ? <ErrorBox error={chainError} /> : null}
+        <div className="actions">
+          <button disabled={busy || !ref.trim()} onClick={submitChain}>
+            Look up and import
           </button>
         </div>
       </div>

@@ -3,7 +3,7 @@ import type { BoxAction, BoxDto } from "../../../shared/types";
 import { OWNER_ACTIONS } from "../../../shared/types";
 import { api, short } from "../api";
 import { Back, Title, useNav } from "../App";
-import { ErrorBox, Info, OkBox, StateBadge, Warning, useLoad } from "../ui";
+import { ErrorBox, Danger, Info, MoveStatus, OkBox, StateBadge, Warning, useLoad, BROADCAST_LABEL, CHECK_CHAIN_LABEL, canBroadcast, canCheckChain } from "../ui";
 
 const ACTION_HELP: Record<BoxAction, string> = {
   seal: "PACKED to SEALED: seal #1 with a manifest hash. Irreversible without opening.",
@@ -18,11 +18,12 @@ const ACTION_HELP: Record<BoxAction, string> = {
 };
 
 export function BoxDetail({ boxId }: { boxId: string }) {
-  const { go, boxesTick, refreshBoxes } = useNav();
+  const { go, boxesTick, refreshBoxes, settings } = useNav();
   const { value: box, error, reload } = useLoad(() => api.invoke("boxDetail", { boxId }), [boxId, boxesTick]);
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
+  const [chainNote, setChainNote] = useState<string | null>(null);
 
   if (error) return <ErrorBox error={error} />;
   if (!box) return <p className="muted">Loading…</p>;
@@ -30,6 +31,8 @@ export function BoxDetail({ boxId }: { boxId: string }) {
   const pending = box.pending;
   const canExport = pending !== null && (pending.ledgerState === "signed" || pending.ledgerState === "released" || pending.keyId === null);
   const canApply = pending !== null && (pending.keyId === null || pending.ledgerState === "released");
+  // the broadcast switch (Settings, off by default); settings are loaded before this screen renders
+  const allowBroadcast = settings?.allowBroadcast === true;
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -45,6 +48,21 @@ export function BoxDetail({ boxId }: { boxId: string }) {
     }
   };
 
+  // Broadcast sends the archived, exported bytes ONCE; what happened comes back as one sentence.
+  const broadcast = () =>
+    run(async () => {
+      const result = await api.invoke("broadcastSigned", { boxId });
+      setChainNote(result.note);
+    });
+
+  const checkChain = () =>
+    run(async () => {
+      setChainNote(null);
+      await api.invoke("applyAfterConfirmation", { boxId });
+    });
+
+  const forget = () => run(() => api.invoke("forgetBox", { boxId }).then(() => go({ name: "boxes" })));
+
   return (
     <div>
       <Back to={{ name: "boxes" }} />
@@ -58,7 +76,30 @@ export function BoxDetail({ boxId }: { boxId: string }) {
         <span className="badge">{box.outpoint.satoshis} sats</span>
         {box.state.price !== "0" ? <span className="badge warn">listed for {box.state.price} sats</span> : null}
         {box.holder === "self" ? <span className="badge ok">Key held on this device</span> : null}
+
+        {box.lost ? <span className="badge bad">raced away: lost to this wallet</span> : null}
       </div>
+
+      {box.lost ? (
+        <Danger>
+          <strong>The chain shows this Box was spent by another transaction. It is lost to this wallet.</strong>
+          <p className="small" style={{ margin: "8px 0" }}>
+            {box.lost.reason}
+          </p>
+          <p className="small">
+            Spent outpoint <span className="mono">{box.lost.outpoint.txid}:{box.lost.outpoint.vout}</span>, by{" "}
+            <span className="mono">{box.lost.spentBy ?? "a transaction the chain did not name"}</span>. The move this wallet signed,{" "}
+            <span className="mono">{box.lost.byTxid}</span>, can never confirm, and its key will never sign again. Nothing here plans, signs, sends or applies anything
+            for this Box, and nothing is retried. If you hold it at another outpoint, import it again from the transaction that holds it now.
+          </p>
+          <div className="actions">
+            <button className="danger" disabled={busy} onClick={forget}>
+              Forget this Box
+            </button>
+          </div>
+          {actionError ? <ErrorBox error={actionError} /> : null}
+        </Danger>
+      ) : null}
       <section className="panel"><h2>{({PACKED:"Packed · not yet sealed",SEALED:"Sealed · contents recorded",OPENED:"Opened · seal broken"})[box.state.phase]}</h2>
         <p>{box.state.phase === "PACKED" ? "No contents have been recorded yet." : "The file records a fingerprint of the contents, not a list of what is inside."}</p>
         <p className="muted small">Collection script recognised. Certificate and chain history not verified.</p>
@@ -82,7 +123,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
         </dl>
       </details>
 
-      {box.holder === "self" ? (
+      {!box.lost && box.holder === "self" ? (
         <div className="panel">
           <h2>Current key</h2>
           {box.backupVerified ? (
@@ -109,35 +150,51 @@ export function BoxDetail({ boxId }: { boxId: string }) {
             <button disabled={busy || !label || label === box.label} onClick={() => run(() => api.invoke("setBoxLabel", { boxId, label }))}>
               Save label
             </button>
-            <button className="danger" disabled={busy} onClick={() => run(() => api.invoke("forgetBox", { boxId }).then(() => go({ name: "boxes" })))}>
+            <button className="danger" disabled={busy} onClick={forget}>
               Forget this Box
             </button>
           </div>
         </div>
-      ) : (
+      ) : box.lost ? null : (
         <Warning><strong>Imported · ownership not verified</strong><p>The file identifies this Box. This device has no verified backup for the key named in it.</p></Warning>
       )}
 
-      {pending ? (
+      {box.lost ? null : pending ? (
         <div className="panel">
           <h2>Signed move: {pending.action}</h2>
+          <MoveStatus pending={pending} />
           <Info>
-            <strong>Signed, not broadcast.</strong> Transaction <span className="mono">{pending.txid}</span>, {pending.bytes} bytes, fee {pending.feeSats} sats. Ledger state:{" "}
+            Transaction <span className="mono">{pending.txid}</span>, {pending.bytes} bytes, fee {pending.feeSats} sats. Ledger state:{" "}
             <StateBadge state={pending.ledgerState} />. The Box will be <strong>{pending.successor.phase}</strong>, seal #{pending.successor.sealNo}, generation {pending.successor.gen},
             owner <span className="mono">{short(pending.targetKeyId)}</span> once the transaction confirms.
             {pending.keyId ? " The key that signed is used and will never sign again." : ""}
           </Info>
           {pending.exportedTo ? <p className="small">Exported to <span className="mono">{pending.exportedTo}</span></p> : null}
+          {chainNote ? <Info>{chainNote}</Info> : null}
           {actionError ? <ErrorBox error={actionError} /> : null}
           <div className="actions">
             <button className="primary" disabled={busy || !canExport} onClick={() => run(() => api.invoke("exportSigned", { boxId }))}>
               {pending.ledgerState === "released" || pending.keyId === null ? (pending.exportedTo ? "Export again (same bytes)" : "Export the signed file") : "Export the signed file"}
             </button>
+            {allowBroadcast && !pending.watch ? (
+              <button className="danger" disabled={busy || !canBroadcast(pending, allowBroadcast)} onClick={broadcast}>
+                {BROADCAST_LABEL}
+              </button>
+            ) : null}
+            {pending.watch ? (
+              <button className="primary" disabled={busy || !canCheckChain(pending)} onClick={checkChain}>
+                {CHECK_CHAIN_LABEL}
+              </button>
+            ) : null}
             <button disabled={busy || !canApply} onClick={() => run(() => api.invoke("applyConfirmedMove", { boxId }))}>
               I broadcast it outside this app and it confirmed - apply
             </button>
           </div>
-          <p className="muted small">Broadcast happens outside this app (a later, owner-approved step). Applying only records what the chain already decided; it never signs.</p>
+          <p className="muted small">
+            {pending.watch
+              ? "The chain decides from here. This wallet applies the move only when the chain shows it confirmed with the planned successor Box inside, and marks the Box lost if another transaction spent it first. Applying never signs."
+              : "Broadcast happens outside this app unless you allow it in Settings (BSV testnet only). Applying only records what the chain already decided; it never signs."}
+          </p>
         </div>
       ) : box.holder === "self" ? (
         <div className="panel">

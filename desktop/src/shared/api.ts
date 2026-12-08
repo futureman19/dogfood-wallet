@@ -1,17 +1,23 @@
 import type {
-  AppInfoDto, BackupBoxRequest, BoxDto, ExportedDto, ImportBoxRequest, KeyDto, LedgerStatusDto, PlanDto, PlanRequest, ReceiveRequest,
+  AppInfoDto, BackupBoxRequest, BoxDto, BroadcastDto, ExportedDto, ImportBoxFromChainRequest, ImportBoxRequest, KeyDto, LedgerStatusDto, PlanDto, PlanRequest, ReceiveRequest,
   SettingsDto, SignedDto,
 } from "./types";
 
 // The narrow, typed bridge between the renderer and the main process. One IPC channel; every method
 // is named here and dispatched by main/index.ts against a whitelist. The renderer sends requests
 // (a password only inside prepareReceive/backupBox/signAction) and receives public data only.
+// The renderer has no network access at all (the CSP is connect-src 'self'): the four chain methods
+// below reach the chain only in the main process, and only when the owner presses a button.
 
 export interface ApiMap {
   info: { req: void; res: AppInfoDto };
   settings: { req: void; res: SettingsDto };
   acknowledgeFirstRun: { req: void; res: SettingsDto };
+  /** The ONE switch for broadcasting. Off by default; on, the BSV test network only. Sends nothing by itself. */
+  setAllowBroadcast: { req: { enabled: boolean }; res: SettingsDto };
   importBox: { req: ImportBoxRequest; res: BoxDto };
+  /** One read-only chain lookup by transaction id, then the import path of the hex import. */
+  importBoxFromChain: { req: ImportBoxFromChainRequest; res: BoxDto };
   listBoxes: { req: void; res: BoxDto[] };
   boxDetail: { req: { boxId: string }; res: BoxDto };
   setBoxLabel: { req: { boxId: string; label: string }; res: BoxDto };
@@ -24,6 +30,10 @@ export interface ApiMap {
   exportSigned: { req: { boxId: string }; res: ExportedDto };
   archivedBytes: { req: { boxId: string }; res: { txid: string; txHex: string; ledgerState: string | null } | null };
   applyConfirmedMove: { req: { boxId: string }; res: BoxDto };
+  /** Sends the exported signed bytes once. Refused while the broadcast switch is off. */
+  broadcastSigned: { req: { boxId: string }; res: BroadcastDto };
+  /** ONE step of the watch of a move this app broadcast (nothing polls). */
+  applyAfterConfirmation: { req: { boxId: string }; res: BoxDto };
   ledgerStatus: { req: void; res: LedgerStatusDto };
   /** A file the owner picked in an open dialog. Only these paths may be read or handed to the service. */
   pickOpenPath: { req: { title?: string; filters?: { name: string; extensions: string[] }[] }; res: { path: string } | null };
@@ -47,7 +57,7 @@ export interface BridgeError extends Error {
 }
 
 export const API_METHODS: readonly ApiMethod[] = [
-  "info", "settings", "acknowledgeFirstRun", "importBox", "listBoxes", "boxDetail", "setBoxLabel", "forgetBox", "listKeys",
-  "prepareReceive", "backupBox", "planAction", "signAction", "exportSigned", "archivedBytes", "applyConfirmedMove", "ledgerStatus",
+  "info", "settings", "acknowledgeFirstRun", "setAllowBroadcast", "importBox", "importBoxFromChain", "listBoxes", "boxDetail", "setBoxLabel", "forgetBox", "listKeys",
+  "prepareReceive", "backupBox", "planAction", "signAction", "exportSigned", "archivedBytes", "applyConfirmedMove", "broadcastSigned", "applyAfterConfirmation", "ledgerStatus",
   "pickOpenPath", "pickSavePath", "readTextFile",
 ];

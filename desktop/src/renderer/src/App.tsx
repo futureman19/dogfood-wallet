@@ -8,6 +8,7 @@ import { BoxDetail } from "./screens/BoxDetail";
 import { ActionFlow } from "./screens/ActionFlow";
 import { BackupFlow, Receive } from "./screens/BackupFlow";
 import { Ledger } from "./screens/Ledger";
+import { SettingsScreen } from "./screens/SettingsScreen";
 
 export type Screen =
   | { name: "boxes" }
@@ -16,7 +17,8 @@ export type Screen =
   | { name: "action"; boxId: string; action: BoxAction }
   | { name: "backup"; boxId: string }
   | { name: "receive" }
-  | { name: "ledger" };
+  | { name: "ledger" }
+  | { name: "settings" };
 
 interface Ctx {
   go: (screen: Screen) => void;
@@ -46,7 +48,7 @@ export function App() {
   if (!settings || !info) return <div className="center muted">Opening the wallet…</div>;
 
   const nav = info.collection.kind === "fixture" ? "Fixture collection (network 0): these are not real, saleable Boxes." : `Collection ${info.collection.collectionId.slice(0, 8)}…`;
-  const tabs: [string, Screen][] = [["Boxes", { name: "boxes" }], ["Receive", { name: "receive" }], ["Ledger", { name: "ledger" }]];
+  const tabs: [string, Screen][] = [["Boxes", { name: "boxes" }], ["Receive", { name: "receive" }], ["Ledger", { name: "ledger" }], ["Settings", { name: "settings" }]];
   const active = (s: Screen) => (s.name === "boxes" ? screen.name === "boxes" || screen.name === "box" || screen.name === "action" || screen.name === "backup" || screen.name === "import" : screen.name === s.name);
 
   return (
@@ -62,7 +64,11 @@ export function App() {
             ))}
           </nav>
           <span className="grow" />
-          <span className="badge info">signs only · never broadcasts</span>
+          {settings.allowBroadcast ? (
+            <span className="badge warn">broadcast to BSV testnet: switched ON by you</span>
+          ) : (
+            <span className="badge info">signs only · never broadcasts</span>
+          )}
         </div>
         <div className="banner">
           {nav} Keys are yours alone: created on this device, no server, no account. Data directory: this device only.
@@ -82,6 +88,8 @@ export function App() {
             <BackupFlow boxId={screen.boxId} />
           ) : screen.name === "receive" ? (
             <Receive />
+          ) : screen.name === "settings" ? (
+            <SettingsScreen />
           ) : (
             <Ledger />
           )}

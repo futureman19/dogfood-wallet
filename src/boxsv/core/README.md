@@ -5,6 +5,10 @@ command, no MCP tool, no UI. Nothing here broadcasts, funds, deploys or touches 
 runtime modules import `node:crypto`, `node:fs` and `@bsv/sdk` only; `scryptlib` is a devDependency
 used by the tests alone.
 
+The chain layer keeps that promise: `chain.ts` decides only from answers a caller-supplied reader
+gives it, and the one module that talks to a node (`src/boxsv/woc.ts`, outside the core) is called by
+nothing unless the desktop owner asks for it (see "Chain layer" below).
+
 This is a build of G2 only. Nothing here authorises a build beyond G2, funding, deployment or sale.
 
 ## What is built
@@ -20,12 +24,14 @@ This is a build of G2 only. Nothing here authorises a build beyond G2, funding, 
 | `ledger.ts` | durable one-time-key ledger: reserve before the secret is opened, archive before release, retrieve never re-sign |
 | `kdf.ts`, `shares.ts`, `backup.ts`, `backup-worker.ts` | encrypted backup of a Box's Lamport key, optional 2-of-3 Shamir shares, restore, clean-context restore proof |
 | `coa.ts` | Certificate of Authenticity: canonical JSON, issuer signature pinned to the compiled identity, 1Sat ordinal inscription scripts (build and verify) |
-| `test-support/` | test-only: the pinned fixture, the Script VM runner. Never imported by a runtime module |
+| `chain.ts` | the pure watch state machine over an injected `ChainReader`: `pending` -> `seen` -> `confirmed` -> `applied`, with the terminal failures `raced`, `evicted`, `malformed`, `wrong-successor`; chain bytes count only if they hash to the id they claim |
+| `../woc.ts` (outside the core) | the WhatsOnChain adapter that implements `ChainReader`: pure URL/request builders and response parsers, one hardened request path |
+| `test-support/` | test-only: the pinned fixture, the Script VM runner, the scripted chain reader. Never imported by a runtime module |
 
 Entry points: `planMove` / `verifyPlan` (plan.ts), `executeGenesis`, `executeOwnerMove`, `executeClaim`
 (build.ts), `KeyLedger.open` (ledger.ts), `createBackup`, `createSharedBackup`, `restoreFromText`,
 `proveBackup`, `proveBackupInFreshContext` (backup.ts), `issueCoa`, `verifyCoa`, `coaOutputs`,
-`verifyCoaInscription` (coa.ts).
+`verifyCoaInscription` (coa.ts), `startWatch`, `watchSpend`, `parseChainTransaction` (chain.ts).
 
 The core is not re-exported from `src/index.ts` and is not in the package `files` allowlist: the
 published package inventory and the MCP/CLI surface are unchanged in this slice.
@@ -43,7 +49,8 @@ bun run verify:package
 What ran for this commit, on Windows x64 with Bun 1.3.9, Node 24.13.0, `@bsv/sdk` 3.1.0 and
 `scryptlib` 2.2.6:
 
-- `bun test src/boxsv`: 89 tests across 8 files, 89 pass, 0 fail.
+- `bun test src/boxsv`: 158 tests across 11 files, 158 pass, 0 fail (89 before the chain layer; the
+  69 new ones are `chain.test.ts`, `chain-failures.test.ts` and `src/boxsv/woc.test.ts`, all offline).
 - The cross-language gate runs inside `message.test.ts`: the 5 Python vectors of
   `testdata/boxsv/xlang-vectors.json` are reproduced by `lamport.ts` + `message.ts`.
 - The interop gate runs inside `interop.test.ts`, under `bun` directly. scryptlib 2.2.6 loads and
@@ -51,8 +58,11 @@ What ran for this commit, on Windows x64 with Bun 1.3.9, Node 24.13.0, `@bsv/sdk
   `package.json`.
 
 Test files: `lamport.test.ts`, `message.test.ts`, `state.test.ts`, `plan.test.ts`, `ledger.test.ts`,
-`backup.test.ts`, `coa.test.ts`, `interop.test.ts`. The tests use temporary directories only and never
-touch a vault directory; every key in them is a disposable fixture key.
+`backup.test.ts`, `coa.test.ts`, `interop.test.ts`, `chain.test.ts`, `chain-failures.test.ts`, and
+`src/boxsv/woc.test.ts` next to the adapter. The tests use temporary directories only and never
+touch a vault directory; every key in them is a disposable fixture key. No test opens a socket: the
+chain tests run against `test-support/scripted-reader.ts` and the adapter tests against a scripted
+`fetch`, so no blockchain API is called by any test.
 
 ## Pins
 
@@ -259,6 +269,46 @@ collection's contract, so the signer is pinned by the template and not by the ce
 `verifyCoaInscription` reads both output scripts back, requires the inscribed JSON to be canonical and
 the MAP fields to agree with it. The card is a reference: selling it does not sell the Box.
 
+## Chain layer (`chain.ts`, `../woc.ts`)
+
+G3 preparation: what the wallet does with a signed move once it has been broadcast. It does not
+broadcast or sign anything itself.
+
+- **`chain.ts` is pure.** No socket, no clock, no file. `watchSpend(reader, previous, { now, template })`
+  is a step function of (previous state, what the reader answered, now) and returns the next state
+  with a human-readable reason. `startWatch` makes the first record; `checkWatchState` refuses a
+  record that does not parse, so a tampered registry decides nothing.
+- **The happy path.** `pending` -> `seen` (the Box outpoint is spent by the signed transaction) ->
+  `confirmed` (the transaction is in a block with at least `minConfirmations`, default 6) -> `applied`
+  (the transaction's output whose script is an official Box of the pinned template, the same boxId,
+  generation + 1 and the planned owner is located - by identity, never by output index).
+- **Terminal failures, each final.** `raced`: the outpoint was spent by ANOTHER transaction; the
+  verdict is verified first (that transaction's bytes must hash to its id and spend this outpoint).
+  `evicted`: the signed transaction was not found and the outpoint stayed unspent for longer than
+  `evictionWindowMs` (default 24 h) after the broadcast. `malformed`: an answer that is well-formed but
+  impossible (bytes that are not the transaction they claim, an unconfirmed confirmation).
+  `wrong-successor`: the confirmed transaction does not carry the planned successor Box, or carries it
+  ambiguously.
+- **It fails closed on every ambiguity.** A reader that throws decides nothing (the state comes back
+  unchanged, kind `unreadable`), two well-formed answers that disagree decide nothing, an eviction is
+  declared only while the outpoint is answered UNSPENT, and a spent outpoint whose spender is not
+  named is not called a race.
+- **`../woc.ts` is the only code that talks to a node.** It implements `ChainReader` for WhatsOnChain
+  on the `main` and `test` base URLs. The URL/request builders and the response parsers are pure and
+  exported, so they are tested without network. Every request has a 30 s deadline, a redirect is an
+  error, a response is capped at 8 MB, the User-Agent is explicit and no API key is used. A read is
+  retried only while the node throttles it (HTTP 429, `DOGFOOD_READ_RETRY_MS` as elsewhere in this
+  repository). **A broadcast is sent exactly once and is never retried**, this build sends to the
+  **test** network only (on `main` it is refused before anything is sent), and an acknowledgement that
+  does not name the sent transaction is an unclear outcome, never a success.
+
+**No blockchain API was called while this layer was written.** Every test runs offline against a
+scripted reader and a scripted `fetch`; nothing was broadcast and no key in the tests is funded. The
+real endpoints have therefore never been exercised from this repository: their response shapes were
+taken from this repository's own WhatsOnChain callers (`src/send.ts`, `src/btc.ts`) and from the
+research harness's checker in `bsv-vault-box`, not observed live. The first live use must be read-only
+(an import by transaction id) and must be watched.
+
 ## Gates and what they prove
 
 - **State bytes.** `state.test.ts` compares the tail and whole lock scripts the wallet writes with
@@ -272,6 +322,10 @@ the MAP fields to agree with it. The card is a reference: selling it does not se
   skipped generation, reused target, zero target, former owner, action not bound, target not bound,
   seal twice, withdraw while SEALED, withdraw with V' != V - R, Box value not preserved, and six
   claim faults (no payout, wrong amount, wrong payee, unlisted Box, Box value changed, seller as target).
+- **Chain, offline.** `chain.test.ts` and `chain-failures.test.ts` drive `watchSpend` through every
+  transition and every terminal failure with a scripted reader (a reader that throws, malformed hex, a
+  successor at a non-zero output index, two Box-shaped outputs, a tampered stored record). `woc.test.ts`
+  pins the URL, method and body of every request on both networks and the mapping of every error.
 
 ## Gaps
 
@@ -293,8 +347,10 @@ the MAP fields to agree with it. The card is a reference: selling it does not se
 - **The pinned template is the fixture.** It is compiled for network 0. A testnet or mainnet
   collection needs its own artifact, pin and re-run of the gates.
 - **importGenesis builds the QPS2-side genesis only.** The Classic-side `upgrade` link is slice 5.
-- **No coin selection or network.** The shell supplies the fee input, its key and the quote. The
-  library never queries UTXOs, fees or the chain.
+- **No coin selection and no live chain.** The shell supplies the fee input, its key and the quote. The
+  library never queries UTXOs or fees. The core never queries the chain either: `chain.ts` decides only
+  from answers a reader supplies, and `src/boxsv/woc.ts` is called only by the desktop shell, on an
+  explicit owner action. Nothing in this repository has ever run against the live endpoints.
 - **JavaScript memory.** Secrets are zeroed where the library holds them, but a JS runtime gives no
   guarantee that a copy is gone.
 - **Not packaged.** No package export and no inventory entry; wiring it to a shell is a later slice

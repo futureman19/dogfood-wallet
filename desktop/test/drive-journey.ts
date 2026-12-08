@@ -13,6 +13,11 @@ import type { DriveStep } from "../src/main/smoke-drive";
 // the fixture Box and the scripted dialog answers, launches the app with `--smoke` and the drive
 // environment, and checks what the journey must leave on disk.
 //
+// The journey ends with the chain layer's screens: the broadcast switch in Settings (off by default,
+// turned on and off again) and the status line of the signed move ("Not broadcast"). The drive never
+// presses Broadcast or "Check the chain": nothing is sent, no chain is asked anything (and the
+// --smoke run's service has a chain reader without a fetch at all).
+//
 // Disposable deterministic test keys. NEVER FUND.
 
 const fwd = (path: string): string => path.split("\\").join("/");
@@ -105,7 +110,10 @@ export function launchDrive(exe: string, args: string[], run: { dataDir: string;
   });
 }
 
-/** What the journey must have left: the drive reports "ok", and the files and the ledger record are there. */
+/**
+ * What the journey must have left: the drive reports "ok", the files and the ledger record are
+ * there, and the broadcast switch is off again with nothing broadcast.
+ */
 export function assertDriveJourney(result: { code: number; checks: Record<string, unknown> }, files: string, dataDir: string): void {
   expect(result.code).toBe(0);
   expect(result.checks.drive).toBe("ok");
@@ -116,6 +124,14 @@ export function assertDriveJourney(result: { code: number; checks: Record<string
   const ledgerFiles = readdirSync(join(dataDir, "keys"));
   expect(ledgerFiles.filter((name) => name.endsWith(".json"))).toHaveLength(1);
   expect(ledgerFiles.length).toBe(2);
+  // the broadcast switch was turned on and off again through the real screen, and is off on disk;
+  // nothing was broadcast: the move is still exported-and-not-sent
+  expect(JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8"))).toMatchObject({ allowBroadcast: false, allowBroadcastAt: null });
+  const events = readFileSync(join(dataDir, "events.jsonl"), "utf8");
+  expect(events).toContain('"event":"broadcast.enabled"');
+  expect(events).toContain('"event":"broadcast.disabled"');
+  expect(events).not.toContain('"event":"move.broadcast"');
+  expect(JSON.parse(readFileSync(join(dataDir, "registry.json"), "utf8")).boxes[0].pending).toMatchObject({ watch: null, broadcastAt: null });
 }
 
 function steps(): DriveStep[] {
@@ -128,6 +144,7 @@ function steps(): DriveStep[] {
     { text: "No Boxes yet" },
     { shot: "02-boxes-empty" },
     { click: "Import a Box" },
+    { shot: "02b-import" },
     { fill: ["02000000", "{{genesisHex}}"] },
     { fill: ["Label", "fixture 1"] },
     { click: "Check and import" },
@@ -201,9 +218,39 @@ function steps(): DriveStep[] {
     { shot: "15-ledger" },
     { click: "Boxes" },
     { shot: "16-boxes-after" },
+
     ...(["sealed","opened"] as const).flatMap((phase): DriveStep[] => [
       {click:"Import a Box"},{fill:["02000000",`{{${phase}}}`]},{fill:["Label",`${phase} fixture`]},{click:"Check and import"},
       {text:phase.toUpperCase()},{shot:`detail-${phase}`},{click:"← Back"},{text:`${phase} fixture`},
     ]),
+
+    // the chain layer's screens: the broadcast switch (off by default) and the status line of a signed
+    // move. The drive never presses Broadcast or Check: nothing is sent and nothing is asked of any chain.
+    { click: "Settings" },
+    { text: "Allow broadcasting signed transactions (testnet only)" },
+    { text: "Off (the default): this app signs and exports" },
+    { text: "signs only · never broadcasts" },
+    { shot: "17-settings-off" },
+    { click: "Allow broadcasting signed transactions (testnet only)" },
+    { text: "switched ON by you" },
+    { text: "It never sends to mainnet" },
+    { shot: "18-settings-on" },
+    { click: "Boxes" },
+    { click: "fixture 1" },
+    { text: "Not broadcast" },
+    { text: "Broadcast to BSV testnet" },
+    { notext: "Check the chain" },
+    { eval: '(([...document.querySelectorAll("h2")].find((h) => (h.textContent || "").includes("Signed move")) || {}).scrollIntoView(), "scrolled")' },
+    { shot: "19-box-move-not-broadcast" },
+    { click: "Settings" },
+    { click: "Allow broadcasting signed transactions (testnet only)" },
+    { text: "signs only · never broadcasts" },
+    { click: "Boxes" },
+    { click: "fixture 1" },
+    { notext: "Broadcast to BSV testnet" },
+    { text: "Not broadcast" },
+    { eval: '(([...document.querySelectorAll("h2")].find((h) => (h.textContent || "").includes("Signed move")) || {}).scrollIntoView(), "scrolled")' },
+    { shot: "20-box-move-switch-off" },
+
   ];
 }
