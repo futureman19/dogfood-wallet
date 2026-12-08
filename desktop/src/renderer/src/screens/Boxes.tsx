@@ -50,7 +50,9 @@ export function Boxes() {
               </div>
               <div className="row" style={{ marginTop: 6 }}>
                 {box.holder === "self" ? (
-                  box.backupVerified ? (
+                  box.currentKeyLedgerState ? (
+                    <span className="badge info">current key: signed once, never again</span>
+                  ) : box.backupVerified ? (
                     <span className="badge ok">current key: backup verified</span>
                   ) : (
                     <span className="badge bad">current key: NO verified backup - cannot move</span>

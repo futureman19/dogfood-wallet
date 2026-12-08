@@ -96,7 +96,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
             <button disabled={busy} onClick={() => go({ name: "backup", boxId })}>
               Back up the current key (with restore check)
             </button>
-            <label className="field" style={{ flex: 1, minWidth: 200, margin: 0 }}>
+            <label className="field" style={{ flex: 1, maxWidth: 360, minWidth: 200, margin: 0 }}>
               <span>Label</span>
               <input type="text" value={label || box.label} onChange={(e) => setLabel(e.target.value)} />
             </label>
@@ -141,7 +141,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
           ) : null}
           <div className="grid">
             {([...OWNER_ACTIONS, "claim"] as BoxAction[]).map((action) => (
-              <button key={action} disabled={busy || !box.official || box.currentKeyLedgerState === "quarantined"} onClick={() => go({ name: "action", boxId, action })}>
+              <button key={action} data-action={action} disabled={busy || !box.official || box.currentKeyLedgerState === "quarantined"} onClick={() => go({ name: "action", boxId, action })}>
                 <strong>{action}</strong>
                 <div className="muted small" style={{ marginTop: 4 }}>
                   {ACTION_HELP[action]}

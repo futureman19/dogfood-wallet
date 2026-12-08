@@ -5,6 +5,7 @@ import { API_METHODS, type ApiMap, type ApiMethod } from "../shared/api";
 import { ARTIFACT_FILE } from "./collection";
 import { workerThreadsFreshContext } from "./fresh-context";
 import { BoxsvRefused, BoxsvService, type ExportWriter } from "./service";
+import { drive, type DriveStep } from "./smoke-drive";
 
 // Electron main process (G2 slice 4): lifecycle, ONE window, the IPC whitelist, the dialogs.
 //
@@ -80,6 +81,18 @@ function artifactText(): string {
   throw new Error(`the pinned compiled artifact (${ARTIFACT_FILE}) was not found`);
 }
 
+/**
+ * Smoke only (BOXSV_SMOKE_PATHS, a JSON array): the dialogs answer from a scripted queue instead of
+ * opening, so the UI drive can run unattended. undefined = no queue, open the real dialog.
+ */
+function scriptedPath(): { path: string } | null | undefined {
+  if (!SMOKE || !process.env.BOXSV_SMOKE_PATHS) return undefined;
+  const queue = JSON.parse(readFileSync(process.env.BOXSV_SMOKE_PATHS, "utf8")) as string[];
+  const next = queue.shift();
+  writeFileSync(process.env.BOXSV_SMOKE_PATHS, JSON.stringify(queue));
+  return next ? { path: next } : null;
+}
+
 function publicError(error: unknown): { code: string; message: string } {
   if (error instanceof BoxsvRefused) return { code: error.code, message: error.message };
   const message = error instanceof Error ? error.message : String(error);
@@ -123,12 +136,16 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
     case "pickOpenPath": {
       const p = payload as ApiMap["pickOpenPath"]["req"];
       if (!win) return null;
+      const scripted = scriptedPath();
+      if (scripted !== undefined) return scripted;
       const picked = await dialog.showOpenDialog(win, { title: p.title, properties: ["openFile"], filters: p.filters });
       return picked.canceled || !picked.filePaths[0] ? null : { path: picked.filePaths[0] };
     }
     case "pickSavePath": {
       const p = payload as ApiMap["pickSavePath"]["req"];
       if (!win) return null;
+      const scripted = scriptedPath();
+      if (scripted !== undefined) return scripted;
       const picked = await dialog.showSaveDialog(win, { title: p.title, defaultPath: p.defaultName, filters: p.filters });
       return picked.canceled || !picked.filePath ? null : { path: picked.filePath };
     }
@@ -200,15 +217,21 @@ function hardenSession(): void {
 /** The export destination: a save dialog, then the exact bytes to that file. Release follows the write. */
 function installExportWriter(): void {
   writer = async (bytes: Uint8Array, fileName: string): Promise<string> => {
-    if (!mainWindow) throw new BoxsvRefused("IO", "no window to ask for a destination");
-    const picked = await dialog.showSaveDialog(mainWindow, {
-      title: "Save the signed transaction (signed, NOT broadcast)",
-      defaultPath: fileName,
-      filters: [{ name: "Signed transaction (hex)", extensions: ["hex"] }],
-    });
-    if (picked.canceled || !picked.filePath) throw new BoxsvRefused("IO", "export cancelled: the signed bytes stay archived, nothing was released");
-    writeFileSync(picked.filePath, bytes, { mode: 0o600 });
-    return picked.filePath;
+    const scripted = scriptedPath();
+    let target: string | null = null;
+    if (scripted !== undefined) target = scripted?.path ?? null;
+    else {
+      if (!mainWindow) throw new BoxsvRefused("IO", "no window to ask for a destination");
+      const picked = await dialog.showSaveDialog(mainWindow, {
+        title: "Save the signed transaction (signed, NOT broadcast)",
+        defaultPath: fileName,
+        filters: [{ name: "Signed transaction (hex)", extensions: ["hex"] }],
+      });
+      target = picked.canceled ? null : picked.filePath;
+    }
+    if (!target) throw new BoxsvRefused("IO", "export cancelled: the signed bytes stay archived, nothing was released");
+    writeFileSync(target, bytes, { mode: 0o600 });
+    return target;
   };
 }
 
@@ -263,6 +286,15 @@ async function smoke(): Promise<void> {
     checks.firstRun = (await dispatch("settings", undefined) as { firstRunAcknowledgedAt: string | null }).firstRunAcknowledgedAt;
     const ok = checks.bridgeExposed === true && checks.noNodeInRenderer === true && checks.bridgeKeys === "invoke" && checks.rendererScreen === true
       && checks.boxes === 0 && checks.keys === 0 && checks.infoBroadcast === "never" && checks.ledgerLock === false && checks.firstRun === null;
+    if (process.env.BOXSV_SMOKE_DRIVE) {
+      // optional UI drive: real screens, real bridge, scripted dialogs (BOXSV_SMOKE_PATHS)
+      checks.drive = "running";
+      const steps = JSON.parse(readFileSync(process.env.BOXSV_SMOKE_DRIVE, "utf8")) as DriveStep[];
+      const failure = await drive(mainWindow!, steps, process.env.BOXSV_SMOKE_SHOT_DIR);
+      checks.drive = failure ?? "ok";
+      finish(failure ? 1 : 0, checks);
+      return;
+    }
     if (process.env.BOXSV_SMOKE_SHOT) {
       // optional: a picture of the first screen, for a human to look at (needs BOXSV_SMOKE_SHOW too)
       try {

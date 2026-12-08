@@ -47,6 +47,13 @@ export function Ledger() {
           <p className="muted">No key has signed yet. A record appears when a key is reserved for a move.</p>
         ) : (
           <table>
+            <colgroup>
+              <col style={{ width: "19%" }} />
+              <col style={{ width: "27%" }} />
+              <col style={{ width: "20%" }} />
+              <col style={{ width: "22%" }} />
+              <col style={{ width: "12%" }} />
+            </colgroup>
             <thead>
               <tr>
                 <th>Key</th>

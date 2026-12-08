@@ -12,7 +12,7 @@
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "bun test",
-    "test:smoke": "bun run build && BOXSV_SMOKE=1 bun test test/smoke.test.ts",
+    "test:smoke": "bun run build && BOXSV_SMOKE=1 bun test test/smoke.test.ts test/drive.test.ts",
     "verify": "bun run typecheck && bun test"
   },
   "dependencies": {

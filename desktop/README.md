@@ -100,7 +100,7 @@ bun install                 # desktop dependencies (Electron binary included)
 bun run typecheck           # tsc for the main/preload and the renderer projects
 bun test                    # service tests, plain Bun, temp data dir
 bun run build               # electron-vite build -> out/
-bun run test:smoke          # build + launch smoke: the real binary starts, checks the bridge, exits 0
+bun run test:smoke          # build + launch smoke + the end-to-end UI drive (see below)
 bun run dev                 # electron-vite dev; data under desktop/.data-dev (never your real profile)
 ```
 
@@ -109,6 +109,12 @@ its real window and service, verifies through the same dispatch the renderer use
 exposed and is the only global, that Node is absent from the renderer, that the renderer rendered and
 that the service answers (`broadcast: "never"`, empty registry, no lock), writes a result file and
 exits 0 only when all of that holds.
+
+The UI drive (`test/drive.test.ts`, same opt-in) walks the real screens through the whole owner
+journey - first run, import a fixture Box, create a receive key with plain shares, back up the Box's
+current key with a password, plan a seal, sign, export, and read the ledger - against a temporary
+data directory. Its dialogs answer from a scripted queue (`BOXSV_SMOKE_PATHS`, smoke only); set
+`BOXSV_SMOKE_SHOT_DIR` to keep a picture of every screen on the way (that variant shows the window).
 
 ## Refusal codes
 

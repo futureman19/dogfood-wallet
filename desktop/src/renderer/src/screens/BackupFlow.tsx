@@ -23,8 +23,6 @@ const VARIANTS: { name: BackupVariantName; title: string; text: string; strict?:
 export function BackupFlow({ boxId }: { boxId?: string }) {
   const { settings, reloadSettings, refreshBoxes, go } = useNav();
   const { value: box } = useLoad(() => (boxId ? api.invoke("boxDetail", { boxId }) : Promise.resolve(null)), [boxId]);
-  const { value: keys } = useLoad(() => api.invoke("listKeys", undefined), [boxId]);
-  const currentBackup = (keys ?? []).find((k) => k.keyId === box?.currentKeyId)?.backup ?? null;
   const [step, setStep] = useState(0);
   const [variant, setVariant] = useState<BackupVariantName>("plain-shares");
   const [label, setLabel] = useState("");
@@ -162,25 +160,24 @@ export function BackupFlow({ boxId }: { boxId?: string }) {
           {boxId ? (
             <>
               <h2>Where the current key is today</h2>
-              <p className="muted small">The key is recovered from the backup you already hold, then written again in the kind you chose and proven.</p>
+              <p className="muted small">
+                The key is recovered from the backup you already hold (made before this wallet saw the Box), then written again in the kind you chose and proven.
+                Give the password if that backup is sealed with one, or two of its share files if it is a shares backup.
+              </p>
               <Field label="Existing backup file of the current key">
                 <input type="text" value={sourcePath} onChange={(e) => setSourcePath(e.target.value)} />
               </Field>
               <div className="row">
                 <button onClick={pickSource}>Choose the existing backup…</button>
-                {currentBackup && currentBackup.variant !== "password" ? (
-                  [0, 1].map((i) => (
-                    <button key={i} onClick={() => pickShare(i)}>
-                      {sourceShares[i] ? `Share ${i + 1}: ${short(sourceShares[i], 30, 0)}…` : `Choose share ${i + 1}…`}
-                    </button>
-                  ))
-                ) : null}
+                {[0, 1].map((i) => (
+                  <button key={i} onClick={() => pickShare(i)}>
+                    {sourceShares[i] ? `Share ${i + 1}: ${short(sourceShares[i], 30, 0)}…` : `Choose share ${i + 1}…`}
+                  </button>
+                ))}
               </div>
-              {currentBackup && currentBackup.variant !== "plain-shares" ? (
-                <Field label="Password of the existing backup">
-                  <input type="password" value={sourcePassword} onChange={(e) => setSourcePassword(e.target.value)} autoComplete="off" />
-                </Field>
-              ) : null}
+              <Field label="Password of the existing backup (only if it needs one)">
+                <input type="password" value={sourcePassword} onChange={(e) => setSourcePassword(e.target.value)} autoComplete="off" />
+              </Field>
               <h2>The new backup</h2>
             </>
           ) : (

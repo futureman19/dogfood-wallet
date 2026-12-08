@@ -29,7 +29,9 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
   const [amount, setAmount] = useState("");
   const [payHash160, setPayHash160] = useState("");
   const [rateSats, setRateSats] = useState("1");
-  const [rateBytes, setRateBytes] = useState("1");
+  // the core's reference quote: 1 sat per 200 bytes. A Lamport signature makes a move ~100 kB, so
+  // a per-byte rate would price every move out of reach of a normal fee input.
+  const [rateBytes, setRateBytes] = useState("200");
   const [maxFeeSats, setMaxFeeSats] = useState("200000");
   const [fundingTxHex, setFundingTxHex] = useState("");
   const [fundingPath, setFundingPath] = useState("");
@@ -43,7 +45,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
   const [refusal, setRefusal] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
-  const usableKeys = useMemo(() => (keys ?? []).filter((k) => k.backupVerified && k.ledgerState === null), [keys]);
+  const usableKeys = useMemo(() => (keys ?? []).filter((k) => k.backupVerified && k.ledgerState === null && k.keyId !== box?.currentKeyId), [keys, box]);
   const currentKey: KeyDto | undefined = (keys ?? []).find((k) => k.keyId === box?.currentKeyId);
   const needsPassword = action !== "claim" && currentKey?.backup?.variant !== "plain-shares";
 
