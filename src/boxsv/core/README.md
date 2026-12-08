@@ -1,0 +1,301 @@
+# BoxSV wallet core (`src/boxsv/core`)
+
+G2 slice 3 of bsv-vault-box#42, built in the Dogfood Wallet repo. A pure TypeScript library: no CLI
+command, no MCP tool, no UI. Nothing here broadcasts, funds, deploys or touches the network. The
+runtime modules import `node:crypto`, `node:fs` and `@bsv/sdk` only; `scryptlib` is a devDependency
+used by the tests alone.
+
+This is a build of G2 only. Nothing here authorises a build beyond G2, funding, deployment or sale.
+
+## What is built
+
+| Module | What it does |
+| --- | --- |
+| `bytes.ts` | hex/utf8/sha256/hash160 helpers, minimal pushes, compact size, canonical JSON (sorted keys, no whitespace) |
+| `lamport.ts` | Lamport-256 one-time keys: 256 ordered pairs of 32-byte secrets, 512 public elements, key ID, sign (MSB first), verify |
+| `message.ts` | the QPS2 message of G2 section 3 and the legacy ALL\|FORKID sighash preimage, derived from the fields |
+| `state.ts` | continuation-form state tail, pinned template, identity literals at the template offsets, official-Box recogniser, genesis and successor script builders |
+| `plan.ts` | pure planning for every launch action, with the wallet policy; a plan re-derives byte for byte or is refused |
+| `build.ts` | the transaction with `@bsv/sdk`: nVersion 02000000, Box output rebuilt byte for byte, exact payout/exit outputs, fee input and change |
+| `ledger.ts` | durable one-time-key ledger: reserve before the secret is opened, archive before release, retrieve never re-sign |
+| `kdf.ts`, `shares.ts`, `backup.ts`, `backup-worker.ts` | encrypted backup of a Box's Lamport key, optional 2-of-3 Shamir shares, restore, clean-context restore proof |
+| `coa.ts` | Certificate of Authenticity: canonical JSON, issuer signature pinned to the compiled identity, 1Sat ordinal inscription scripts (build and verify) |
+| `test-support/` | test-only: the pinned fixture, the Script VM runner. Never imported by a runtime module |
+
+Entry points: `planMove` / `verifyPlan` (plan.ts), `executeGenesis`, `executeOwnerMove`, `executeClaim`
+(build.ts), `KeyLedger.open` (ledger.ts), `createBackup`, `createSharedBackup`, `restoreFromText`,
+`proveBackup`, `proveBackupInFreshContext` (backup.ts), `issueCoa`, `verifyCoa`, `coaOutputs`,
+`verifyCoaInscription` (coa.ts).
+
+The core is not re-exported from `src/index.ts` and is not in the package `files` allowlist: the
+published package inventory and the MCP/CLI surface are unchanged in this slice.
+
+## Running the tests
+
+From the repository root:
+
+```
+bun test src/boxsv
+bun run typecheck
+bun run verify:package
+```
+
+What ran for this commit, on Windows x64 with Bun 1.3.9, Node 24.13.0, `@bsv/sdk` 3.1.0 and
+`scryptlib` 2.2.6:
+
+- `bun test src/boxsv`: 89 tests across 8 files, 89 pass, 0 fail.
+- The cross-language gate runs inside `message.test.ts`: the 5 Python vectors of
+  `testdata/boxsv/xlang-vectors.json` are reproduced by `lamport.ts` + `message.ts`.
+- The interop gate runs inside `interop.test.ts`, under `bun` directly. scryptlib 2.2.6 loads and
+  executes under Bun 1.3.9, so no Node fallback script was needed and no script was added to
+  `package.json`.
+
+Test files: `lamport.test.ts`, `message.test.ts`, `state.test.ts`, `plan.test.ts`, `ledger.test.ts`,
+`backup.test.ts`, `coa.test.ts`, `interop.test.ts`. The tests use temporary directories only and never
+touch a vault directory; every key in them is a disposable fixture key.
+
+## Pins
+
+| What | Value |
+| --- | --- |
+| Compiled contract `testdata/boxsv/qps2box.json` | md5 `60ef81e5d2e34bff430588ecaba34dd0` |
+| Masked template hash of the fixture collection (network 0) | `ff8eac1a1643de27b37908a032f8673a67a93ae0f4a73a550dd0aaf5b8e8dfba` |
+| Python vectors `testdata/boxsv/xlang-vectors.json` | sha256 `1d857c5b44f7f5524219cf76b0815fdfbad9fddcb7743634e3863e0a743ca76a` |
+| Published evidence `testdata/boxsv/qps2-evidence.json` | sha256 `b365e85af4caafb020e971347d550867d1de4f7be49271b4343450bfa1913952` |
+
+`loadTemplate(artifactText, pin)` refuses an artifact whose md5 or masked template hash differs from
+the pin. A collection needs its own pin (artifact, masked template hash, identity); the fixture here is
+compiled for network 0.
+
+## Encoding rules
+
+**Lamport-256 (G1 byte contract).** A private key is 256 ordered pairs of 32-byte secrets, 16,384
+bytes. The public key is the 512 SHA-256s of those secrets in the order (pair 0 secret 0, pair 0
+secret 1, pair 1 secret 0, ...). Key ID = SHA256(public ‖ public). To sign a 32-byte digest, bit i of
+the digest is bit `7 - i % 8` of byte `i // 8` (MSB first) and selects secret 0 or 1 of pair i; the
+signature is the 256 selected secrets in pair order, 8,192 bytes. A signature is one-time: it reveals
+half the key. The private key has no serialiser, its inspect output is redacted and `JSON.stringify`
+drops it. The LSB-first order of the research harness is not used; the gate proves the contract
+rejects it.
+
+**QPS2 message (G2 section 3).** With D(x) = SHA256(SHA256(x)):
+
+```
+M  = SHA256( "BoxSV/QPS2" ‖ 0x00 ‖ network ‖ boxId32 ‖ genLE8 ‖ action ‖ 0x00 ‖ target32 ‖ D(preimage) )
+```
+
+The domain is the 9 raw ASCII bytes of `BoxSV/QPS2` with no length prefix. `network` is one byte,
+`genLE8` the spent generation as uint64 little-endian, `action` the action byte, `0x00` the role,
+`target32` the next owner's key ID.
+
+**Transaction and preimage.** nVersion is `02000000`. The Box input is signed over the legacy
+ALL|FORKID preimage, which ends `41000000`. `build.ts` computes the preimage twice, once with the SDK
+and once from the fields in `message.ts`, and refuses to sign when the two disagree.
+
+**Unlocking script.** ABI order is the unlock order, so the script is the reverse of the parameter
+list, and it ends with the public-method selector (`OP_0` for `move`, `OP_1` for `claim`):
+
+```
+move:  action ‖ pqSig (256 pushes) ‖ pqPk (512 pushes) ‖ target ‖ manifest ‖ newValue ‖ amount ‖ payHash160
+       ‖ changeAmount ‖ changeHash160 ‖ preimage ‖ OP_0          778 chunks
+claim: action (0x09) ‖ target ‖ changeAmount ‖ changeHash160 ‖ preimage ‖ OP_1          6 chunks
+```
+
+Witness numbers use the compiler's `serializer.int2hex`: `OP_0` for zero, `OP_1`..`OP_16` for 1..16,
+otherwise a push of the minimal little-endian sign-magnitude, padded with a zero byte when bit 7 of the
+top byte is set.
+
+**State tail.** A lock script is `code region ‖ state tail`. The tail is the compiler's own
+serialisation (scryptlib `Stateful.buildState`):
+
+```
+00 (not genesis) ‖ push owner(32) ‖ phase ‖ sealNo ‖ gen ‖ push contentRef(32) ‖ price ‖ push sellerHash(20)
+‖ state length (4 B LE) ‖ state version (00)
+```
+
+A tail number is `<push> <minimal little-endian sign-magnitude>`; zero is a push of ONE zero byte
+(`01 00`). The tail is 101 bytes (102 while listed, when the price needs two bytes), so a Box lock
+script is 37,085 bytes (37,086 listed).
+
+**Actions and successor state.** Action bytes: deposit 00, seal 01, transfer 02, open 03, withdraw 04,
+reseal 05, addValue 06, list 07, delist 08, claim 09, importGenesis 0A. Every Box transaction sets
+`owner := target32` and `gen := gen + 1`.
+
+| Action | Requires | Writes |
+| --- | --- | --- |
+| seal | PACKED, non-zero manifest | phase SEALED, sealNo 1, contentRef manifest |
+| transfer | SEALED or OPENED | owner only |
+| open | SEALED | phase OPENED |
+| reseal | OPENED, non-zero manifest | phase SEALED, sealNo + 1, contentRef manifest |
+| addValue | any phase, delta >= 1 | Box value V + delta |
+| withdraw | OPENED, 1 <= R <= V - 1, exit hash160 | Box value V - R, plus an exit output of exactly R sats |
+| list | SEALED or OPENED, price >= 1, payout hash160 | price, sellerHash |
+| delist | SEALED or OPENED | price 0, sellerHash 0 |
+| claim | price > 0, target32 not the seller key | price 0, sellerHash 0, plus a payment output of exactly `price` sats to `sellerHash` |
+| deposit | owner key ID non-zero | owner, phase PACKED, gen 0 |
+| importGenesis | Classic Box SEALED or OPENED, sealNo >= 1 | owner, the Classic phase, sealNo and contentRef, gen 0 |
+
+**Transaction shape.** Inputs are `[spent Box, one P2PKH fee input]`; outputs are `[successor Box,
+payout?, change?]`. Output 0 is the successor Box, rebuilt from the spent script's own code region so
+it is byte for byte what the contract rebuilds. A withdraw exit or a claim payment is output 1 with
+exactly the agreed sats. The miner fee is never taken from the Box value.
+
+**Official-Box recogniser (G2 section 7).** A lock script is official when all three hold: it is the
+continuation form; its code region with the boxId slot zeroed hashes to the published masked template
+hash; the genesis-state literals of its constructor are the canonical zeros. The boxId slot is the
+only free byte range, so another boxId is another official Box of the same collection. The deploy form
+and the owner-literal shape are spendable by the contract but not official.
+
+## Wallet policy (`plan.ts`)
+
+`planMove` reads the spent state from the spent script, never from the request, and refuses, before
+anything is built or signed:
+
+- Box value below 1 sat or above 2^31-1 sats, on the spent Box and on the successor (a wallet may set
+  a lower `maxBoxValue`);
+- `target32` that is not 32 bytes, is zero, or equals the current owner's key. This holds for claim too;
+- withdraw unless the Box is OPENED, and withdraw outside `1 <= R <= V - 1`;
+- a Box whose script is not an official script of the pinned collection on the wallet's network;
+- any action in a phase it does not belong to, and the per-action amounts, manifest and payee;
+- a generation that can no longer advance (`gen` is a signed 64-bit contract property).
+
+A plan is a complete description of the transaction. Its `digest` is SHA-256 of the canonical JSON of
+everything else in it, and `verifyPlan` re-plans from the plan's own inputs and refuses unless the
+same digest comes out, so an altered plan is never built.
+
+## Fee and signing order (`build.ts`)
+
+The shell supplies a miner-fee quote before the owner approves a move: a rate (`sats` per `bytes`) and
+the approved cap. `feeQuoteDecision` refuses an absent or malformed quote and nothing is signed. The
+fee of a transaction is `ceil(bytes * sats / bytes)`, taken from the size of the assembled transaction
+with the witness numbers at their widest, so it is an upper bound. If what remains of the fee input is
+at least 1,000 sats it becomes a change output, else it is the fee; in both cases a fee below the quoted
+rate or above the cap is refused.
+
+`executeOwnerMove` runs: plan, assemble and sign the fee input, `ledger.reserve` (durable), and only
+then open the secret, sign with Lamport, `ledger.archive` (durable), return the bytes. The secret
+buffer is zeroed in a `finally`. `executeGenesis` uses no Lamport key. `executeClaim` carries no owner
+signature.
+
+## Ledger state machine (`ledger.ts`)
+
+One directory `<root>/keys/`. Each key has a record `<keyId>.json`; archived transaction bytes are
+`<keyId>.<intentId>.tx`. Every transition is one synchronous critical section under an exclusively
+created `ledger.lock`, written as temp file, fsync, rename, directory fsync.
+
+```
+            reserve(keyId, intentId)         archive(grant, txBytes)        release(grant)
+  (absent) --------------------> reserved ------------------------> signed ---------------> released
+                                   |                                  |
+                                   | crash, no bytes                  | crash
+                                   v                                  v
+                              quarantined                         (stays signed; bytes kept)
+
+  quarantined  <---- burn(keyId, reason), and any record that cannot be understood or verified
+```
+
+- `reserve` is durable before the secret is opened. A key is reserved exactly once; a second
+  reservation is refused even for the identical intent.
+- `archive` stores the exact signed bytes durably before they are released, with their SHA-256.
+- After that the bytes are retrieved, never re-signed. `retrieve` refuses to return bytes that do not
+  match the recorded digest.
+- On open, a `reserved` record that has no bytes means the key was opened and may exist somewhere:
+  it is burned and quarantined. A `reserved` record whose bytes survived is promoted to `signed`.
+  Either way the key is never used again.
+- An unreadable record fails closed: it is listed as unresolved and every operation on that key is
+  refused.
+- A crash inside a critical section leaves the lock behind. A plain `open` refuses; only the explicit
+  forensic option `takeOverAbandonedLock` continues.
+
+Opening the ledger while another instance holds a reservation is treated as a crashed reservation and
+burns it. Run one wallet process per ledger directory.
+
+Crash points `afterReserve`, `afterBytes`, `afterSigned`, `afterRelease` are injectable through
+`KeyLedger.open(root, { crash })`; `ledger.test.ts` exercises each one, plus a crash right after the
+archive returned.
+
+## Backup (`kdf.ts`, `shares.ts`, `backup.ts`)
+
+A backup file never holds a secret in the clear. Inside an AES-256-GCM ciphertext is the canonical
+JSON of the 16,384 secret bytes. The key ID is in the clear, because it is public, so a wallet can
+pick the right backup without opening it.
+
+- `password` mode: the sealing key is PBKDF2-HMAC-SHA-256(NFKC(password), 16-byte salt, 600,000
+  iterations).
+- `shares` mode: the sealing key is random and is split 2-of-3 by Shamir over GF(2^8). The backup
+  file says how its shares travel (`shareKind`), so the app knows whether to ask for a password:
+  - `plain` (the default, `createSharedBackup(key, null)`): each custodian's share travels in the
+    clear. One share reveals nothing; any 2 custodians restore the Box **without the password**, which
+    is what makes the shares a recovery route when the password is forgotten. Choose custodians who
+    could be trusted with the Box itself: two of them together can move it.
+  - `sealed` (the strict variant, `createSharedBackup(key, password)`): each share is sealed under
+    the password with its own salt, so restoring needs the password AND any 2 custodians. A forgotten
+    password then leaves the Box locked, exactly as with `password` mode.
+  A password backup and a shared backup of the same key can coexist: the key ID names the key both
+  restore. Plain and sealed shares are never mixed, and a share of another backup is refused.
+
+A wrong password, a damaged file or a tampered field fails the GCM tag check and returns nothing.
+The file format is strict: an unknown or missing field is refused.
+
+`restoreFromText` proves its own result: the restored public elements must hash to the file's key ID.
+`proveBackup(text, password, expectedKeyId)` is the restore check a sale requires (`password` is `null` for plain shares); the expected key ID
+is read from the Box script on chain. `proveBackupInFreshContext` runs the same restore in a Worker
+that holds nothing of the wallet's and reports only the key ID it computed there.
+
+## Certificate of Authenticity (`coa.ts`)
+
+Two outputs, built and verified, never broadcast:
+
+```
+ordinal output (1 sat): OP_0 OP_IF "ord" OP_1 "application/json" OP_0 <canonical JSON> OP_ENDIF <P2PKH lock>
+MAP output (0 sat):     OP_RETURN <MAP prefix> "SET" app boxsv type coa v 1 collection <id> number <n>
+                              box <boxId> genesis <txid> issuer <pubkey>
+```
+
+The signed message is the canonical JSON of the certificate without the signature:
+`{ app, type, v, collection, number, box, issuer: { alg, pubkey } }`. The signature is a Bitcoin Signed
+Message by the issuer's key, and SHA-256(public key) must equal the `issuerId` compiled into the
+collection's contract, so the signer is pinned by the template and not by the certificate.
+`verifyCoaInscription` reads both output scripts back, requires the inscribed JSON to be canonical and
+the MAP fields to agree with it. The card is a reference: selling it does not sell the Box.
+
+## Gates and what they prove
+
+- **State bytes.** `state.test.ts` compares the tail and whole lock scripts the wallet writes with
+  scryptlib 2.2.6's own output for the same state.
+- **Cross-language.** `message.test.ts` reproduces the 5 Python vectors: key IDs, public elements,
+  messages and signatures computed by `xlang/sign.py`.
+- **Interop.** `interop.test.ts` builds the chain deposit -> seal -> transfer -> open -> reseal ->
+  list -> claim -> open -> withdraw -> addValue, plus importGenesis, open after import and delist,
+  and runs each transaction through the pinned compiled contract in the Script VM. All are ACCEPTED.
+  18 negatives are REJECTED with the evidence's error and opcode: LSB-first signature, stale and
+  skipped generation, reused target, zero target, former owner, action not bound, target not bound,
+  seal twice, withdraw while SEALED, withdraw with V' != V - R, Box value not preserved, and six
+  claim faults (no payout, wrong amount, wrong payee, unlisted Box, Box value changed, seller as target).
+
+## Gaps
+
+- **Standardness is not modelled.** The VM gate uses the research harness's flags and lifts the
+  interpreter's element-size limits as the harness does (BSV removed the 520-byte element limit at
+  Genesis). Miner policy on a real Box transaction (about 100 KB, 778 unlock chunks) is not modelled
+  here.
+- **Negative check addresses.** Control-flow rejections are matched at the evidence's exact program
+  counter. Lamport rejections are matched on error and opcode, and on any of the 256 bit-assertion
+  opcodes, because the first failing bit depends on the digest values of the run.
+- **The KDF is `node:crypto`, not an `@bsv/sdk` primitive.** The SDK's `Hash.pbkdf2` is SHA-512-only
+  and documented for deprecated BIP39 code, and its AES-GCM is pure JavaScript with a timing caveat.
+  PBKDF2 and AES-256-GCM from `node:crypto` are used instead, as the repo's `vault.ts` does. That
+  departs from the letter of the slice brief; the backup format is therefore wallet-local and not
+  interoperable with another wallet's backup.
+- **The CoA sub-formats are this wallet's reading.** G2 names the JSON fields; the BSM signature, the
+  MAP field set and the `page` pointer are not part of the compiled contract and have no
+  cross-language vectors.
+- **The pinned template is the fixture.** It is compiled for network 0. A testnet or mainnet
+  collection needs its own artifact, pin and re-run of the gates.
+- **importGenesis builds the QPS2-side genesis only.** The Classic-side `upgrade` link is slice 5.
+- **No coin selection or network.** The shell supplies the fee input, its key and the quote. The
+  library never queries UTXOs, fees or the chain.
+- **JavaScript memory.** Secrets are zeroed where the library holds them, but a JS runtime gives no
+  guarantee that a copy is gone.
+- **Not packaged.** No package export and no inventory entry; wiring it to a shell is a later slice
+  that must update the frozen-surface gates together.
