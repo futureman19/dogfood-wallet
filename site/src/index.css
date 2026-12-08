@@ -1305,3 +1305,69 @@ h2 span {
     padding-top: 48px;
   }
 }
+
+/* Brand lockup and headline (owner, 2026-12-08): DOGFOOD stays green; WALLET is white,
+   smaller and set tight to the right. Headline + promise line. */
+@font-face {
+  font-family: "Chakra Petch";
+  src: url("/fonts/chakra-petch-700-latin.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+.site-header .brand .brand-words {
+  align-items: baseline;
+  gap: 7px;
+}
+.site-header .brand .brand-wallet {
+  width: auto;
+  height: auto;
+  filter: none;
+  font-family: "Chakra Petch", Inter, ui-sans-serif, system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+.hero-copy h1 {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: nowrap;
+}
+.hero-copy h1 .hero-wordmark {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: calc(100% - 118px);
+  height: auto;
+}
+.hero-copy h1 .hero-wallet {
+  display: inline-block;
+  font-family: "Chakra Petch", Inter, ui-sans-serif, system-ui, sans-serif;
+  font-weight: 700;
+  font-size: clamp(20px, 2.4vw, 32px);
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #ffffff;
+  text-shadow: none;
+  margin-left: 14px;
+  transform: translateY(-3px);
+}
+.hero-sub {
+  font-size: 17px;
+  line-height: 1.5;
+  color: #9bab9f;
+  margin: -6px 0 22px;
+}
+@media (max-width: 720px) {
+  .hero-copy h1 .hero-wallet {
+    margin-left: 9px;
+    font-size: 19px;
+    transform: translateY(-1px);
+  }
+  .hero-copy h1 .hero-wordmark {
+    max-width: calc(100% - 92px);
+  }
+}

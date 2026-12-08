@@ -74,7 +74,7 @@ export default function App() {
               src="/dogfood-wordmark.png"
               alt=""
             />
-            <img className="brand-wallet" src="/wallet-wordmark.png" alt="" />
+            <span className="brand-wallet">Wallet</span>
           </span>
         </a>
         <nav aria-label="Main navigation">
@@ -103,14 +103,15 @@ export default function App() {
               width="571"
               height="84"
             />
-            WALLET
+            <span className="hero-wallet">Wallet</span>
           </h1>
-          <h2>
-            Your first agent wallet for Bitcoin.
-          </h2>
+          <h2>Your agent&rsquo;s first Bitcoin wallet.</h2>
+          <p className="hero-sub">
+            Pocket change for your agents. Not your keys.
+          </p>
           <p className="intro">
-            Give your AI agents pocket change, not your keys. Fund a little. Set
-            the rules. Let your agents spend within them. One vault key pays on
+            Fund a little. Set the rules. Let your agents spend within them. One
+            vault key pays on
             whatever rail is fastest and cheapest — settled in seconds, for a
             fraction of a cent — while your local signer enforces the limits and
             your private keys never reach the model.
