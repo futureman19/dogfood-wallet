@@ -129,7 +129,8 @@ interface StoredBox {
   parentTxHex: string;
   official: boolean;
   officialReasons: string[];
-  holder: "self" | "external";
+  // Legacy self values are ignored. External marks a recorded outbound transfer, not proof of custody.
+  holder: "self" | "external" | "unverified";
   pending: StoredPending | null;
   history: HistoryEntry[];
   importedAt: string;
@@ -336,7 +337,7 @@ export class BoxsvService {
       official: box.official,
       officialReasons: [...box.officialReasons],
       currentKeyId: state.owner,
-      holder: box.holder,
+      holder: backupVerified ? "self" : "external",
       backupVerified,
       currentKeyLedgerState,
       pending: this.pendingDto(box),
@@ -357,7 +358,7 @@ export class BoxsvService {
   }
 
   private toKeyDto(key: StoredKey): KeyDto {
-    const usedBy = this.registry.boxes.filter((b) => b.holder === "self" && this.stateOf(b).owner === key.keyId).map((b) => b.boxId);
+    const usedBy = this.registry.boxes.filter((b) => key.backup != null && this.stateOf(b).owner === key.keyId).map((b) => b.boxId);
     return {
       keyId: key.keyId, label: key.label, backupVerified: key.backup != null, backup: key.backup ? variantOf(key.backup) : null,
       createdAt: key.createdAt, ledgerState: this.ledgerStateOf(key.keyId), usedBy,
@@ -422,11 +423,11 @@ export class BoxsvService {
     const at = this.now().toISOString();
     const stored: StoredBox = existing ? {
       ...existing, label: label || existing.label, outpoint: { txid, vout: req.vout, satoshis: satoshis.toString() }, scriptHex, parentTxHex: parent.toHex(),
-      official: true, officialReasons: [], holder: "self", updatedAt: at,
+      official: true, officialReasons: [], holder: "unverified", updatedAt: at,
     } : {
       boxId: parsed.identity.boxId, label, network: parsed.identity.network, issuerId: parsed.identity.issuerId, collectionId: parsed.identity.collectionId,
       outpoint: { txid, vout: req.vout, satoshis: satoshis.toString() }, scriptHex, parentTxHex: parent.toHex(),
-      official: true, officialReasons: [], holder: "self", pending: null, history: [], importedAt: at, updatedAt: at,
+      official: true, officialReasons: [], holder: "unverified", pending: null, history: [], importedAt: at, updatedAt: at,
     };
     if (existing) this.registry.boxes[this.registry.boxes.indexOf(existing)] = stored;
     else this.registry.boxes.push(stored);
@@ -581,7 +582,7 @@ export class BoxsvService {
   async backupBox(req: BackupBoxRequest): Promise<BoxDto> {
     this.live();
     const box = this.box(req.boxId);
-    if (box.holder !== "self") refuse("HOLDER", `${box.boxId} was moved to a key this wallet does not hold`);
+    if (box.holder !== "self" && box.holder !== "unverified") refuse("HOLDER", `${box.boxId} was moved to a key this wallet does not hold`);
     const targets = this.backupTargets(req);
     const state = this.stateOf(box);
     const source = this.readBackupSource(req.source, "the current key's backup");
@@ -660,7 +661,7 @@ export class BoxsvService {
   private blockersFor(box: StoredBox, plan: BoxPlan): string[] {
     const state = this.stateOf(box);
     const blockers: string[] = [];
-    if (box.holder !== "self") blockers.push("this Box was moved to a key this wallet does not hold");
+    if (box.holder !== "self" && box.holder !== "unverified") blockers.push("this Box was moved to a key this wallet does not hold");
     if (plan.method === "claim") return blockers;
     const ledgerState = this.ledgerStateOf(state.owner);
     if (ledgerState) blockers.push(ledgerBlocker(ledgerState));
@@ -678,7 +679,7 @@ export class BoxsvService {
     if (!req || typeof req !== "object") refuse("ARGUMENT", "a plan request is required");
     const box = this.box(req.boxId);
     if (box.pending) refuse("PENDING", `${box.boxId} has a signed move that was not applied yet; export it and apply the confirmed move before planning another`);
-    if (box.holder !== "self") refuse("HOLDER", `${box.boxId} was moved to a key this wallet does not hold`);
+    if (box.holder !== "self" && box.holder !== "unverified") refuse("HOLDER", `${box.boxId} was moved to a key this wallet does not hold`);
     const state = this.stateOf(box);
     const action = req.action as BoxAction;
     const targetKeyId = typeof req.targetKeyId === "string" ? req.targetKeyId.trim().toLowerCase() : "";
@@ -738,7 +739,7 @@ export class BoxsvService {
     try { verifyPlan(plan, this.template); } catch (error) { return refuse("PLAN", `the plan does not verify (${(error as Error).message})`); }
     const box = this.box(entry.boxId);
     if (box.pending) refuse("PENDING", "a signed move is already waiting; this app never signs a Box twice");
-    if (box.holder !== "self") refuse("HOLDER", "this Box was moved to a key this wallet does not hold");
+    if (box.holder !== "self" && box.holder !== "unverified") refuse("HOLDER", "this Box was moved to a key this wallet does not hold");
     const spent = plan.spent;
     if (!spent || spent.txid !== box.outpoint.txid || spent.vout !== box.outpoint.vout) refuse("STATE", "the Box's outpoint changed since this plan was made: plan again");
     const state = this.stateOf(box);

@@ -99,3 +99,19 @@ table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { color: var(--muted); font-weight: 500; }
 .center { max-width: 640px; margin: 8vh auto 0; }
+
+.collection-shell { color-scheme:light; --bg:#f5f4ed; --panel:#fffef8; --panel-2:#e9ede4; --line:#c2c9be; --text:#202923; --muted:#536057; --accent:#254c3c; --ok:#185637; --warn:#6b4700; --bad:#822a25; background:var(--bg); color:var(--text); font:16px/1.5 'Segoe UI',system-ui,sans-serif; }
+.collection-shell h1 { font:normal clamp(32px,5vw,54px)/1.08 Georgia,serif; margin-bottom:12px; }
+.collection-shell h2 { margin-top:12px; }
+.collection-shell .content { padding:clamp(16px,4vw,48px); }
+.collection-shell .eyebrow { font-size:12px; letter-spacing:.14em; font-weight:bold; text-transform:uppercase; color:var(--accent); }
+.collection-shell .banner,.collection-shell input { background:var(--panel); }
+.collection-shell .topbar { flex-wrap:wrap; }
+.collection-shell .topbar nav[hidden] { display:none; }
+.collection-shell .card { width:100%; text-align:left; border-left:4px solid var(--accent); }
+.collection-shell .warning,.collection-shell .dangerbox { background:#fff1cc; color:#543908; border-color:#c5a65d; }
+.collection-shell .infobox,.collection-shell .okbox { background:#e8f1e6; color:#254c3c; border-color:#99ae9c; }
+.collection-shell .primary { background:#254c3c; color:white; border-color:#254c3c; }
+.collection-shell :focus-visible { outline:3px solid #246b9a; outline-offset:3px; }
+.collection-shell summary { cursor:pointer; }
+@media(max-width:620px) { .collection-shell .center { margin:0 auto; } .collection-shell .kv { grid-template-columns:1fr; } .collection-shell .grid { grid-template-columns:1fr; } }

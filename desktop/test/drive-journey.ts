@@ -44,6 +44,19 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
   const sourceBackup = join(files, "source-backup.json");
   writeFileSync(sourceBackup, backupText(createBackup(owner, SOURCE_PASSWORD)));
   const fee = feeUtxo(20_000, 951);
+  const phaseFiles: Record<string,string> = {};
+  for (const [name, phase] of [["sealed",1n],["opened",2n]] as const) {
+    const boxId = fixtureHash(`slice-1-${name}`);
+    const input = feeUtxo(20_000, 960 + Number(phase));
+    const phaseKey = testKey(`slice-1-${name}-owner`);
+    const receipt = await executeGenesis({
+      request:{action:"importGenesis",boxId,ownerKeyId:phaseKey.keyId,satoshis:1000n,classic:{boxId,contentRef:fixtureHash(name),sealNo:1n,phase}},
+      template:loadPinnedTemplate(),policy:{network:0},parent:null,
+      funding:{quote:{rate:{sats:1n,bytes:200n},maxFeeSats:2000n},input:input.input,key:input.key}
+    });
+    phaseKey.destroy();
+    phaseFiles[name] = receipt.txHex;
+  }
   const v = {
     genesisHex: genesis.txHex, sourceBackup: fwd(sourceBackup), sourcePassword: SOURCE_PASSWORD, newPassword: NEW_PASSWORD,
     feeHex: fee.source.toHex(), wif: fee.key.toWif(), manifest: fixtureHash("boxsv42-g2-slice4-drive-manifest"),
@@ -51,8 +64,8 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
   const stepsPath = join(base, "steps.json");
   const queuePath = join(base, "paths.json");
   // the fixture values go into the steps; {{keyId}} stays for the drive to fill in at run time
-  const values = v as Record<string, string>;
-  writeFileSync(stepsPath, JSON.stringify(steps()).replace(/\{\{(genesisHex|sourceBackup|sourcePassword|newPassword|feeHex|wif|manifest)\}\}/g, (_m, name: string) => values[name]!));
+  const values: Record<string,string> = {...v,...phaseFiles,proofPath:fwd(join(files,"fixture-proof.json"))};
+  writeFileSync(stepsPath, JSON.stringify(steps()).replace(/\{\{(\w+)\}\}/g, (m, name: string) => values[name] ?? m));
   // every dialog in order: receive key (backup + 3 plain shares), the Box key's new password backup, the export
   writeFileSync(queuePath, JSON.stringify([
     join(files, "receive-backup.json"), join(files, "share-1.json"), join(files, "share-2.json"), join(files, "share-3.json"),
@@ -97,7 +110,7 @@ export function assertDriveJourney(result: { code: number; checks: Record<string
   expect(result.code).toBe(0);
   expect(result.checks.drive).toBe("ok");
   // what the journey left on disk, in the temporary file area only
-  expect(readdirSync(files).map(fwd).sort()).toEqual(["box-backup.json", "receive-backup.json", "seal.tx.hex", "share-1.json", "share-2.json", "share-3.json", "source-backup.json"]);
+  expect(readdirSync(files).map(fwd).sort()).toEqual(["box-backup.json", "fixture-proof.json", "receive-backup.json", "seal.tx.hex", "share-1.json", "share-2.json", "share-3.json", "source-backup.json"]);
   expect(readFileSync(join(files, "seal.tx.hex"), "utf8")).toMatch(/^[0-9a-f]+$/);
   // one ledger record (the key that signed) and the archived signed bytes, in the temporary data dir
   const ledgerFiles = readdirSync(join(dataDir, "keys"));
@@ -118,7 +131,9 @@ function steps(): DriveStep[] {
     { fill: ["02000000", "{{genesisHex}}"] },
     { fill: ["Label", "fixture 1"] },
     { click: "Check and import" },
-    { text: "No verified backup of the current key" },
+    { text: "Imported · ownership not verified" },
+    { notext: "Back up the current key" },
+    { notext: "Actions" },
     { text: "official Box" },
     { shot: "03-box-detail" },
     { click: "Receive" },
@@ -136,6 +151,14 @@ function steps(): DriveStep[] {
     { click: "Done" },
     { text: "fixture 1" },
     { shot: "07-boxes-list" },
+    { eval: '(() => { const el=document.querySelector("button.card"); el.focus(); if(document.activeElement!==el || el.tabIndex!==0) throw Error("Card not keyboard reachable"); const root=document.querySelector(".app"); root.style.width="420px";root.style.zoom="1.25"; })()' },
+    { eval: '(() => { const el=document.querySelector(".content"); if(el.scrollWidth>el.clientWidth+1)throw Error("Gallery overflows at narrow width"); })()' },
+    { shot: "gallery-narrow" },
+    { eval: 'document.querySelector(".app").removeAttribute("style")' },
+    { text: "Needs attention · 1" },
+    // Establish the disposable owner's existing backup through the real restore-proof service.
+    // The unverified detail intentionally has no such control. Then exercise replacement via UI.
+    { eval: 'window.boxsv.invoke("listBoxes").then(([b]) => window.boxsv.invoke("backupBox",{boxId:b.boxId,source:{backupPath:"{{sourceBackup}}",password:"{{sourcePassword}}"},variant:"password",password:"{{sourcePassword}}",backupPath:"{{proofPath}}"})).then(b=>b.backupVerified)' },
     { click: "fixture 1" },
     { click: "Back up the current key" },
     { text: "Back up the Box's current key" },
@@ -172,10 +195,15 @@ function steps(): DriveStep[] {
     { shot: "14-action-exported" },
     { click: "Later" },
     { text: "Signed move" },
+    { shot: "detail-pending" },
     { click: "Ledger" },
     { text: "released" },
     { shot: "15-ledger" },
     { click: "Boxes" },
     { shot: "16-boxes-after" },
+    ...(["sealed","opened"] as const).flatMap((phase): DriveStep[] => [
+      {click:"Import a Box"},{fill:["02000000",`{{${phase}}}`]},{fill:["Label",`${phase} fixture`]},{click:"Check and import"},
+      {text:phase.toUpperCase()},{shot:`detail-${phase}`},{click:"← Back"},{text:`${phase} fixture`},
+    ]),
   ];
 }

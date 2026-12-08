@@ -10,7 +10,8 @@ export function Boxes() {
 
   return (
     <div>
-      <Title sub="Boxes you hold with a key this wallet created and backed up, or moved to one.">Your Boxes</Title>
+      <p className="eyebrow">Collection</p>
+      <Title sub="See which Boxes have a verified key on this device.">Your Boxes</Title>
       {error ? <ErrorBox error={error} /> : null}
       {!boxes ? (
         <p className="muted">Loading…</p>
@@ -35,18 +36,20 @@ export function Boxes() {
             </button>
             <button onClick={() => go({ name: "receive" })}>Create a receive key</button>
           </div>
-          {boxes.map((box) => (
-            <div key={box.boxId} className="card" onClick={() => go({ name: "box", boxId: box.boxId })}>
+          {(["self", "external"] as const).map(holder => <section key={holder}>
+            <h2>{holder === "self" ? "Key held on this device" : "Needs attention"} · {boxes.filter(box => box.holder === holder).length}</h2>
+          {boxes.filter(box => box.holder === holder).map((box) => (
+            <button key={box.boxId} className="card" onClick={() => go({ name: "box", boxId: box.boxId })}>
               <div className="row">
                 <strong>{box.label || `Box ${short(box.boxId)}`}</strong>
                 <span className={`badge ${box.official ? "ok" : "bad"}`}>{box.official ? "official" : "NOT official"}</span>
                 <span className="badge info">{box.state.phase}</span>
-                {box.holder === "external" ? <span className="badge warn">moved to an external key</span> : null}
+                {box.holder === "external" ? <span className="badge warn">Imported · ownership not verified</span> : null}
                 <span className="grow" />
                 <span className="muted small">{box.outpoint.satoshis} sats</span>
               </div>
               <div className="muted small mono" style={{ marginTop: 4 }}>
-                {box.boxId} · seal #{box.state.sealNo} · gen {box.state.gen}
+                Seal #{box.state.sealNo} · Not checked on the chain
               </div>
               <div className="row" style={{ marginTop: 6 }}>
                 {box.holder === "self" ? (
@@ -65,8 +68,8 @@ export function Boxes() {
                   </span>
                 ) : null}
               </div>
-            </div>
-          ))}
+            </button>
+          ))}</section>)}
         </>
       )}
     </div>

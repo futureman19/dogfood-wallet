@@ -51,10 +51,10 @@ export function App() {
 
   return (
     <Nav.Provider value={{ go: setScreen, settings, reloadSettings: loadSettings, refreshBoxes: () => setBoxesTick((t) => t + 1), boxesTick }}>
-      <div className="app">
+      <div className={`app ${!settings.firstRunAcknowledgedAt || screen.name === "boxes" || screen.name === "box" ? "collection-shell" : ""}`}>
         <div className="topbar">
           <span className="brand">Dogfood BoxSV Wallet</span>
-          <nav>
+          <nav aria-label="Wallet" hidden={!settings.firstRunAcknowledgedAt}>
             {tabs.map(([label, s]) => (
               <button key={s.name} className={active(s) ? "active" : ""} onClick={() => setScreen(s)}>
                 {label}

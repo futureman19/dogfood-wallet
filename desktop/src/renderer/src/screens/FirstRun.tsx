@@ -25,13 +25,13 @@ export function FirstRun() {
 
   return (
     <div className="center">
-      <h1>Before you use this wallet</h1>
-      <p className="muted">Read this once. It does not change later.</p>
+      <p className="eyebrow">Before you begin</p>
+      <h1>Your keys. Your Boxes.</h1>
+      <p>This wallet keeps your keys on this device. There is no account or password reset.</p>
       <Danger>
         <strong>{LOST_WARNING}</strong>
         <p style={{ marginTop: 8 }}>
-          Your keys are Lamport one-time keys created on this device. Each key signs <em>once</em>. There is no server, no account and nobody who can
-          restore a Box for you. A Box moves only when its current key has a backup that was proven by an actual restore.
+          Each key signs once. Keep a backup away from this device. The wallet checks that the backup restores the right key before you can use it.
         </p>
       </Danger>
       <Info>

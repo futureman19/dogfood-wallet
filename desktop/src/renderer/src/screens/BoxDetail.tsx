@@ -48,7 +48,8 @@ export function BoxDetail({ boxId }: { boxId: string }) {
   return (
     <div>
       <Back to={{ name: "boxes" }} />
-      <Title sub={<span className="mono">{box.boxId}</span>}>{box.label || `Box ${short(box.boxId)}`}</Title>
+      <p className="eyebrow">Box details</p>
+      <Title sub="Not checked on the chain">{box.label || `Box ${short(box.boxId)}`}</Title>
       <div className="row" style={{ marginBottom: 12 }}>
         <span className={`badge ${box.official ? "ok" : "bad"}`}>{box.official ? "official Box" : "NOT official"}</span>
         <span className="badge info">{box.state.phase}</span>
@@ -56,11 +57,16 @@ export function BoxDetail({ boxId }: { boxId: string }) {
         <span className="badge">generation {box.state.gen}</span>
         <span className="badge">{box.outpoint.satoshis} sats</span>
         {box.state.price !== "0" ? <span className="badge warn">listed for {box.state.price} sats</span> : null}
-        {box.holder === "external" ? <span className="badge warn">held by a key this wallet does not have</span> : null}
+        {box.holder === "self" ? <span className="badge ok">Key held on this device</span> : null}
       </div>
-      <div className="panel">
-        <h2>State (read from the Box's script)</h2>
+      <section className="panel"><h2>{({PACKED:"Packed · not yet sealed",SEALED:"Sealed · contents recorded",OPENED:"Opened · seal broken"})[box.state.phase]}</h2>
+        <p>{box.state.phase === "PACKED" ? "No contents have been recorded yet." : "The file records a fingerprint of the contents, not a list of what is inside."}</p>
+        <p className="muted small">Collection script recognised. Certificate and chain history not verified.</p>
+      </section>
+      <details className="panel">
+        <summary>Technical details from the file</summary>
         <dl className="kv">
+          <dt>Box ID</dt><dd className="mono">{box.boxId}</dd>
           <dt>Outpoint</dt>
           <dd className="mono">{box.outpoint.txid}:{box.outpoint.vout}</dd>
           <dt>Owner key (current)</dt>
@@ -74,13 +80,13 @@ export function BoxDetail({ boxId }: { boxId: string }) {
             network {box.network} · {short(box.collectionId, 12, 8)}
           </dd>
         </dl>
-      </div>
+      </details>
 
       {box.holder === "self" ? (
         <div className="panel">
           <h2>Current key</h2>
           {box.backupVerified ? (
-            <OkBox>Backup verified: this key's backup was restored in a fresh context from the files on disk. The Box may move.</OkBox>
+            <OkBox>Backup verified: this key's backup was restored and matched the key in the Box file.</OkBox>
           ) : (
             <Warning>
               No verified backup of the current key. <strong>The Box cannot be moved until you back this key up</strong> (one flow: the files are written and the restore is
@@ -109,7 +115,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
           </div>
         </div>
       ) : (
-        <Warning>This Box was transferred to a key this wallet did not back up. It can no longer be moved from here.</Warning>
+        <Warning><strong>Imported · ownership not verified</strong><p>The file identifies this Box. This device has no verified backup for the key named in it.</p></Warning>
       )}
 
       {pending ? (
@@ -141,7 +147,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
           ) : null}
           <div className="grid">
             {([...OWNER_ACTIONS, "claim"] as BoxAction[]).map((action) => (
-              <button key={action} data-action={action} disabled={busy || !box.official || box.currentKeyLedgerState === "quarantined"} onClick={() => go({ name: "action", boxId, action })}>
+              <button key={action} data-action={action} disabled={busy || !box.official || box.currentKeyLedgerState !== null} onClick={() => go({ name: "action", boxId, action })}>
                 <strong>{action}</strong>
                 <div className="muted small" style={{ marginTop: 4 }}>
                   {ACTION_HELP[action]}

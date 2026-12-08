@@ -129,7 +129,7 @@ describe("import: the official-Box check against the pinned template", () => {
     expect(box.network).toBe(0);
     expect(box.backupVerified).toBe(false);
     expect(box.currentKeyId).toBe(owner0.keyId);
-    expect(box.holder).toBe("self");
+    expect(box.holder).toBe("external");
     expect(box.pending).toBeNull();
     expect(service.listBoxes()).toHaveLength(1);
   });
@@ -201,6 +201,7 @@ describe("backup: one flow, restore proof in a fresh context, verified only on s
     expect(box.backupVerified).toBe(true);
     expect(box.currentKeyId).toBe(owner0.keyId);
     const record = key("key of fixture 1");
+    expect(service.listBoxes()[0]!.holder).toBe("self");
     expect(record.keyId).toBe(owner0.keyId);
     expect(record.backupVerified).toBe(true);
     expect(record.backup).toMatchObject({ variant: "password", mode: "password", shareKind: null, backupFile: backupPath, shareFiles: [] });
