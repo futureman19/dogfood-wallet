@@ -1,10 +1,10 @@
 # Windows first · proposed delivery slices
 
-Estimates are focused engineering days for one developer, not dates. Start only after owner approval. Each slice includes keyboard checks, an offline error case, a driven Windows journey and a picture comparison against each touched mockup. Record and approve differences before merge. No live funds in acceptance tests.
+Estimates are focused engineering days for one developer, not dates. Order is provisional; start only after the owner approves the design and chooses BoxSV-first or the sequence below. Each slice includes keyboard checks, an offline error case, a driven Windows journey and a picture comparison against each touched mockup. Record and approve differences before merge. No live funds in acceptance tests.
 
 | Order | Deliverable | Gate and evidence | Days |
 |---|---|---|---:|
-| 1 | Navigation, Wallet home, Settings, read-only vault selection | Isolated renderer reads only approved fields. Switch vaults without showing stale balances; disconnect and show unknown rather than zero. First reviewable read-only cut. | 2–3 |
+| 1 | Eight-destination navigation including three copy-only Coming soon pages (Gryd, Access & payments, Makers); Wallet home, Settings, read-only vault selection | Open each preview by keyboard and return to Wallet; no action or capture controls. Isolated renderer reads only approved fields. Switch vaults without showing stale balances; disconnect and show unknown rather than zero. First reviewable read-only cut. | 2–3 |
 | 2 | Safety and activity inspection | Reconcile actual limits, recipient rules and outstanding payments. Two competing requests cannot spend the same funds; a stop survives restart. Never release uncertain holds from the UI. | 3–5 |
 | 3 | Receive, send and fee review | Requires non-signing fee preview bound to exact reviewed payment. Cancel, change fee, deny and interrupt after signing; prove no duplicate and no silent repricing. Unknown state blocks retry. | 4–6 |
 | 4 | Agent requests, one-use permissions and receipts | Requires owner-only review and durable request/receipt matching. Deny, withdraw, consume once, attempt reuse; prove permission alone never pays and stop still wins. | 3–5 |
