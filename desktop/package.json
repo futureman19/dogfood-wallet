@@ -1,0 +1,32 @@
+{
+  "name": "dogfood-boxsv-desktop",
+  "productName": "Dogfood BoxSV Wallet",
+  "version": "0.1.0",
+  "description": "Desktop shell around the BoxSV wallet core: sign-only, no broadcast, no chain reader.",
+  "private": true,
+  "license": "MIT",
+  "type": "commonjs",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "bun test",
+    "test:smoke": "bun run build && BOXSV_SMOKE=1 bun test test/smoke.test.ts test/drive.test.ts",
+    "verify": "bun run typecheck && bun test"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-vite": "^6.0.0",
+    "typescript": "5.9.3",
+    "vite": "^8.4.2"
+  }
+}

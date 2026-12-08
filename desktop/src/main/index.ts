@@ -1,0 +1,357 @@
+import { app, BrowserWindow, dialog, ipcMain, session } from "electron";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { API_METHODS, type ApiMap, type ApiMethod } from "../shared/api";
+import { ARTIFACT_FILE } from "./collection";
+import { workerThreadsFreshContext } from "./fresh-context";
+import { BoxsvRefused, BoxsvService, type ExportWriter } from "./service";
+import { drive, type DriveStep } from "./smoke-drive";
+
+// Electron main process (G2 slice 4): lifecycle, ONE window, the IPC whitelist, the dialogs.
+//
+// Hardening that is not negotiable here: contextIsolation on, nodeIntegration off, sandbox on, no
+// remote content (a strict CSP, navigation and new windows denied, every permission denied), and a
+// single-instance lock (one process per ledger directory). Everything the renderer can do goes
+// through the preload's one `invoke` function and the whitelist below.
+//
+// The data directory is never assumed: BOXSV_DATA_DIR wins; a packaged app uses Electron's userData;
+// a development run uses desktop/.data-dev; the --smoke run REFUSES to start without BOXSV_DATA_DIR
+// so a smoke test can never touch a real wallet directory.
+
+const SMOKE = process.argv.includes("--smoke");
+const CHANNEL = "boxsv:invoke";
+
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-src 'none'",
+  "worker-src 'none'",
+].join("; ");
+/** Development only: Vite's dev server injects an inline refresh preamble and talks over WebSocket. */
+const DEV_CSP = CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'").replace("connect-src 'self'", "connect-src 'self' ws://localhost:* http://localhost:*");
+
+function isDev(): boolean {
+  return !app.isPackaged && Boolean(process.env.ELECTRON_RENDERER_URL);
+}
+
+/** desktop/ itself: the build output is desktop/out/main, so two levels up from this file. */
+const DESKTOP_ROOT = resolve(__dirname, "..", "..");
+
+/**
+ * The wallet's data directory: registry, settings, events and the key ledger. BOXSV_DATA_DIR wins
+ * (tests, smoke, an owner who wants it elsewhere); a packaged app uses Electron's userData; a
+ * development run uses desktop/.data-dev. The --smoke run refuses to start without BOXSV_DATA_DIR
+ * so it can never touch a real wallet directory.
+ */
+function dataDirectory(): string {
+  const explicit = process.env.BOXSV_DATA_DIR;
+  if (explicit) return resolve(explicit);
+  if (SMOKE) throw new Error("the --smoke run needs BOXSV_DATA_DIR pointing at a temporary directory; it never opens a real wallet directory");
+  if (!app.isPackaged) return join(DESKTOP_ROOT, ".data-dev");
+  return app.getPath("userData");
+}
+
+/**
+ * Chromium's own profile (cache, GPU shaders, local storage) is kept apart from the user's real
+ * Electron profile in every unpackaged run: development uses desktop/.data-dev/electron, the smoke
+ * run a sibling of its temporary data directory.
+ */
+function chromiumProfileDirectory(dataDir: string): string {
+  if (app.isPackaged) return app.getPath("userData");
+  if (SMOKE) return `${dataDir}-chromium`;
+  return join(DESKTOP_ROOT, ".data-dev", "electron");
+}
+
+function artifactText(): string {
+  // The pinned compiled artifact of the fixture collection travels next to the repository's testdata
+  // in development and as an extra resource in a packaged build. Never fetched, never guessed.
+  const candidates = app.isPackaged
+    ? [join(process.resourcesPath, "qps2box.json")]
+    : [resolve(DESKTOP_ROOT, "..", ARTIFACT_FILE), ARTIFACT_FILE];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return readFileSync(candidate, "utf8");
+  }
+  throw new Error(`the pinned compiled artifact (${ARTIFACT_FILE}) was not found`);
+}
+
+/**
+ * Smoke only (BOXSV_SMOKE_PATHS, a JSON array): the dialogs answer from a scripted queue instead of
+ * opening, so the UI drive can run unattended. undefined = no queue, open the real dialog.
+ */
+function scriptedPath(): { path: string } | null | undefined {
+  if (!SMOKE || !process.env.BOXSV_SMOKE_PATHS) return undefined;
+  const queue = JSON.parse(readFileSync(process.env.BOXSV_SMOKE_PATHS, "utf8")) as string[];
+  const next = queue.shift();
+  writeFileSync(process.env.BOXSV_SMOKE_PATHS, JSON.stringify(queue));
+  return next ? { path: next } : null;
+}
+
+function publicError(error: unknown): { code: string; message: string } {
+  if (error instanceof BoxsvRefused) return { code: error.code, message: error.message };
+  const message = error instanceof Error ? error.message : String(error);
+  return { code: "INTERNAL", message: message.replace(/[^\x20-\x7e]/g, "?").slice(0, 400) };
+}
+
+let service: BoxsvService | null = null;
+let mainWindow: BrowserWindow | null = null;
+let writer: ExportWriter = () => {
+  throw new BoxsvRefused("IO", "no export destination was chosen");
+};
+
+async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
+  if (!service) throw new BoxsvRefused("STATE", "the wallet is not open");
+  const win = mainWindow;
+  switch (method) {
+    case "info": return service.info();
+    case "settings": return service.settings();
+    case "acknowledgeFirstRun": return service.acknowledgeFirstRun();
+    case "importBox": return service.importBox(payload as ApiMap["importBox"]["req"]);
+    case "listBoxes": return service.listBoxes();
+    case "boxDetail": return service.boxDetail((payload as ApiMap["boxDetail"]["req"]).boxId);
+    case "setBoxLabel": { const p = payload as ApiMap["setBoxLabel"]["req"]; return service.setBoxLabel(p.boxId, p.label); }
+    case "forgetBox": service.forgetBox((payload as ApiMap["forgetBox"]["req"]).boxId); return undefined;
+    case "listKeys": return service.listKeys();
+    case "prepareReceive": return service.prepareReceive(payload as ApiMap["prepareReceive"]["req"]);
+    case "backupBox": return service.backupBox(payload as ApiMap["backupBox"]["req"]);
+    case "planAction": return service.planAction(payload as ApiMap["planAction"]["req"]);
+    case "signAction": {
+      const p = payload as ApiMap["signAction"]["req"];
+      return service.signAction({ planId: p.planId, fee: p.fee, password: p.password });
+    }
+    case "exportSigned": {
+      const box = service.boxDetail((payload as ApiMap["exportSigned"]["req"]).boxId);
+      if (!box.pending) throw new BoxsvRefused("STATE", "nothing is signed for this Box");
+      return service.exportSigned(box.boxId, writer);
+    }
+    case "archivedBytes": return service.archivedBytes((payload as ApiMap["archivedBytes"]["req"]).boxId);
+    case "applyConfirmedMove": return service.applyConfirmedMove((payload as ApiMap["applyConfirmedMove"]["req"]).boxId);
+    case "ledgerStatus": return service.ledgerStatus();
+    case "pickOpenPath": {
+      const p = payload as ApiMap["pickOpenPath"]["req"];
+      if (!win) return null;
+      const scripted = scriptedPath();
+      if (scripted !== undefined) return scripted;
+      const picked = await dialog.showOpenDialog(win, { title: p.title, properties: ["openFile"], filters: p.filters });
+      return picked.canceled || !picked.filePaths[0] ? null : { path: picked.filePaths[0] };
+    }
+    case "pickSavePath": {
+      const p = payload as ApiMap["pickSavePath"]["req"];
+      if (!win) return null;
+      const scripted = scriptedPath();
+      if (scripted !== undefined) return scripted;
+      const picked = await dialog.showSaveDialog(win, { title: p.title, defaultPath: p.defaultName, filters: p.filters });
+      return picked.canceled || !picked.filePath ? null : { path: picked.filePath };
+    }
+    case "readTextFile": {
+      const p = payload as ApiMap["readTextFile"]["req"];
+      let text: string;
+      try { text = readFileSync(p.path, "utf8"); } catch { throw new BoxsvRefused("IO", "that file cannot be read"); }
+      if (text.length > 8_000_000) throw new BoxsvRefused("ARGUMENT", "that file is too large to be a transaction or a backup");
+      return { text };
+    }
+    default:
+      throw new BoxsvRefused("ARGUMENT", `unknown method ${String(method)}`);
+  }
+}
+
+function installIpc(): void {
+  ipcMain.handle(CHANNEL, async (event, method: unknown, payload: unknown) => {
+    // only our own window's main frame may call in, and only whitelisted methods
+    const senderOk = mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
+    if (!senderOk || typeof method !== "string" || !API_METHODS.includes(method as ApiMethod)) {
+      return { ok: false, error: { code: "REFUSED", message: "refused: not a call this window may make" } };
+    }
+    try {
+      return { ok: true, result: await dispatch(method as ApiMethod, payload) };
+    } catch (error) {
+      return { ok: false, error: publicError(error) };
+    }
+  });
+}
+
+function createWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1120,
+    height: 780,
+    show: false,
+    autoHideMenuBar: true,
+    title: "Dogfood BoxSV Wallet",
+    backgroundColor: "#14161a",
+    webPreferences: {
+      preload: join(__dirname, "..", "preload", "index.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webviewTag: false,
+      spellcheck: false,
+      allowRunningInsecureContent: false,
+      navigateOnDragDrop: false,
+    },
+  });
+  win.once("ready-to-show", () => { if (!SMOKE || process.env.BOXSV_SMOKE_SHOW) win.show(); });
+  // no remote content, ever
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (event) => event.preventDefault());
+  win.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  win.webContents.on("will-redirect", (event) => event.preventDefault());
+  return win;
+}
+
+function hardenSession(): void {
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  ses.setPermissionCheckHandler(() => false);
+  const csp = isDev() ? DEV_CSP : CSP;
+  ses.webRequest.onHeadersReceived((details, callback) => {
+    callback({ responseHeaders: { ...details.responseHeaders, "Content-Security-Policy": [csp] } });
+  });
+}
+
+/** The export destination: a save dialog, then the exact bytes to that file. Release follows the write. */
+function installExportWriter(): void {
+  writer = async (bytes: Uint8Array, fileName: string): Promise<string> => {
+    const scripted = scriptedPath();
+    let target: string | null = null;
+    if (scripted !== undefined) target = scripted?.path ?? null;
+    else {
+      if (!mainWindow) throw new BoxsvRefused("IO", "no window to ask for a destination");
+      const picked = await dialog.showSaveDialog(mainWindow, {
+        title: "Save the signed transaction (signed, NOT broadcast)",
+        defaultPath: fileName,
+        filters: [{ name: "Signed transaction (hex)", extensions: ["hex"] }],
+      });
+      target = picked.canceled ? null : picked.filePath;
+    }
+    if (!target) throw new BoxsvRefused("IO", "export cancelled: the signed bytes stay archived, nothing was released");
+    writeFileSync(target, bytes, { mode: 0o600 });
+    return target;
+  };
+}
+
+/**
+ * Opens the wallet. A lock a crashed process left inside the ledger's critical section is never taken
+ * over automatically: the owner is told what it means and decides (the core's forensic option).
+ */
+function openWallet(dataDir: string): BoxsvService {
+  const base = { dataDir, artifactText: artifactText(), freshContext: workerThreadsFreshContext(join(__dirname, "fresh-context-worker.js")) };
+  try {
+    return BoxsvService.open(base);
+  } catch (error) {
+    if (!(error instanceof BoxsvRefused) || error.code !== "LEDGER_HELD" || SMOKE) throw error;
+    const choice = dialog.showMessageBoxSync({
+      type: "warning",
+      buttons: ["Quit for now", "I am sure: take over the lock"],
+      defaultId: 0,
+      cancelId: 0,
+      title: "Key ledger is locked",
+      message: "The key ledger holds a lock left by a process that died inside a critical section.",
+      detail: `${error.message}\n\nTake it over ONLY when no other Dogfood BoxSV Wallet process is open on this data directory. A reservation that was interrupted is burned and quarantined on opening; nothing is re-signed.`,
+    });
+    if (choice !== 1) throw new BoxsvRefused("LEDGER_HELD", "the owner declined to take over the ledger lock");
+    return BoxsvService.open({ ...base, ledgerOptions: { takeOverAbandonedLock: true } });
+  }
+}
+
+async function loadRenderer(): Promise<void> {
+  if (isDev() && process.env.ELECTRON_RENDERER_URL) await mainWindow!.loadURL(process.env.ELECTRON_RENDERER_URL);
+  else await mainWindow!.loadFile(join(__dirname, "..", "renderer", "index.html"));
+}
+
+async function smoke(): Promise<void> {
+  // The launch smoke test: the real window, the real bridge, the real service wiring, a temporary
+  // data directory. Exit 0 only when every check holds.
+  const checks: Record<string, boolean | string | number | null> = {};
+  try {
+    await new Promise<void>((ok, fail) => {
+      const timer = setTimeout(() => fail(new Error("the renderer did not load in 60 s")), 60_000);
+      mainWindow!.webContents.once("did-finish-load", () => { clearTimeout(timer); ok(); });
+      mainWindow!.webContents.once("did-fail-load", (_e, code, description) => { clearTimeout(timer); fail(new Error(`renderer failed to load: ${code} ${description}`)); });
+      loadRenderer().catch((error: unknown) => { clearTimeout(timer); fail(error instanceof Error ? error : new Error(String(error))); });
+    });
+    checks.bridgeExposed = await mainWindow!.webContents.executeJavaScript("typeof window.boxsv === 'object' && typeof window.boxsv.invoke === 'function'", true);
+    checks.noNodeInRenderer = await mainWindow!.webContents.executeJavaScript("typeof window.require === 'undefined' && typeof window.process === 'undefined'", true);
+    checks.bridgeKeys = await mainWindow!.webContents.executeJavaScript("Object.keys(window.boxsv).join(',')", true);
+    checks.rendererScreen = await mainWindow!.webContents.executeJavaScript("document.body.innerText.length > 20", true);
+    checks.boxes = ((await dispatch("listBoxes", undefined)) as unknown[]).length;
+    checks.keys = ((await dispatch("listKeys", undefined)) as unknown[]).length;
+    checks.infoBroadcast = (await dispatch("info", undefined) as { broadcast: string }).broadcast;
+    checks.ledgerLock = (await dispatch("ledgerStatus", undefined) as { lockPresent: boolean }).lockPresent;
+    checks.firstRun = (await dispatch("settings", undefined) as { firstRunAcknowledgedAt: string | null }).firstRunAcknowledgedAt;
+    const ok = checks.bridgeExposed === true && checks.noNodeInRenderer === true && checks.bridgeKeys === "invoke" && checks.rendererScreen === true
+      && checks.boxes === 0 && checks.keys === 0 && checks.infoBroadcast === "never" && checks.ledgerLock === false && checks.firstRun === null;
+    if (process.env.BOXSV_SMOKE_DRIVE) {
+      // optional UI drive: real screens, real bridge, scripted dialogs (BOXSV_SMOKE_PATHS)
+      checks.drive = "running";
+      const steps = JSON.parse(readFileSync(process.env.BOXSV_SMOKE_DRIVE, "utf8")) as DriveStep[];
+      const failure = await drive(mainWindow!, steps, process.env.BOXSV_SMOKE_SHOT_DIR);
+      checks.drive = failure ?? "ok";
+      finish(failure ? 1 : 0, checks);
+      return;
+    }
+    if (process.env.BOXSV_SMOKE_SHOT) {
+      // optional: a picture of the first screen, for a human to look at (needs BOXSV_SMOKE_SHOW too)
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        const image = await mainWindow!.capturePage();
+        if (image.isEmpty()) throw new Error("empty");
+        writeFileSync(process.env.BOXSV_SMOKE_SHOT, image.toPNG());
+      } catch (error) {
+        checks.shot = `unavailable: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
+    finish(ok ? 0 : 1, checks);
+  } catch (error) {
+    checks.error = error instanceof Error ? error.message : String(error);
+    finish(1, checks);
+  }
+}
+
+function finish(code: number, checks: Record<string, boolean | string | number | null>): void {
+  const target = process.env.BOXSV_SMOKE_RESULT;
+  if (target) { try { writeFileSync(target, JSON.stringify({ code, checks }, null, 2)); } catch { /* reported by exit code */ } }
+  service?.close();
+  app.exit(code);
+}
+
+// The wallet's data directory and Chromium's own profile are fixed before anything else starts, so
+// no unpackaged run (development or smoke) ever touches the user's real Electron profile.
+let dataDir = "";
+let startupFailed: string | null = null;
+try {
+  dataDir = dataDirectory();
+  mkdirSync(chromiumProfileDirectory(dataDir), { recursive: true });
+  app.setPath("userData", chromiumProfileDirectory(dataDir));
+  app.setPath("sessionData", chromiumProfileDirectory(dataDir));
+} catch (error) {
+  startupFailed = publicError(error).message;
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => { if (mainWindow && !SMOKE) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.focus(); } });
+  app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+  app.on("will-quit", () => { service?.close(); });
+  app.whenReady().then(async () => {
+    hardenSession();
+    installIpc();
+    if (startupFailed) throw new BoxsvRefused("STATE", startupFailed);
+    service = openWallet(dataDir);
+    mainWindow = createWindow();
+    installExportWriter();
+    if (SMOKE) await smoke();
+    else await loadRenderer();
+  }).catch((error: unknown) => {
+    if (SMOKE) { finish(1, { startup: error instanceof Error ? error.message : String(error) }); return; }
+    dialog.showErrorBox("Dogfood BoxSV Wallet - could not open", publicError(error).message);
+    app.quit();
+  });
+}
