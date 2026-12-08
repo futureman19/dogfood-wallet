@@ -20,6 +20,9 @@
 .brand img{display:block;height:22px;width:auto}
 .brand-wallet{font:700 13.5px/1 "Chakra Petch",var(--sans);letter-spacing:.05em;color:#fff;text-transform:uppercase;white-space:nowrap;transform:translateY(-1px)}
 .vault-chip{display:inline-flex;align-items:center;gap:9px;height:34px;padding:0 14px 0 8px;border:1px solid var(--line);border-radius:999px;color:var(--ivory);font-weight:500;font-size:13.5px;background:rgba(255,255,255,.02)}
+.vault-chip.broadcast-on{background:var(--ember);border-color:var(--ember);color:var(--ember-ink)}
+.vault-chip.broadcast-on small{color:inherit;font-weight:700}
+.vault-chip.broadcast-on .dot{background:currentColor;box-shadow:none}
 .vault-chip img{width:26px;height:auto;display:block}
 .vault-chip .dot{width:6px;height:6px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 3px rgba(63,227,137,.15)}
 .vault-chip small{color:var(--fog);font-weight:400}
