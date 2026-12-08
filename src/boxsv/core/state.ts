@@ -13,11 +13,12 @@ import { GEN_MAX } from "./message";
 //   00 (isGenesis = false) ‖ 20 owner ‖ phase ‖ sealNo ‖ gen ‖ 20 contentRef ‖ price ‖ 14 sellerHash
 //   ‖ state length (4 B LE) ‖ state version (00)
 //
-// where every number is `<length byte> <little-endian>` (00 for zero) and every byte string is a
-// plain push. A deposit is built from the CANONICAL-ZERO constructor (every genesis-state literal
-// zero) with the real state in the tail, so the code region of every Box of a collection is the
-// same bytes except the boxId slot. That is a builder rule: the contract also spends the deploy
-// form and an owner-literal shape, so "spendable" does not mean "official".
+// where every number is a push of its minimal little-endian sign-magnitude (zero is ONE zero byte,
+// 01 00) and every byte string is a plain push. A deposit is built from the CANONICAL-ZERO
+// constructor (every genesis-state literal zero) with the real state in the tail, so the code region
+// of every Box of a collection is the same bytes except the boxId slot. That is a builder rule: the
+// contract also spends the deploy form and an owner-literal shape, so "spendable" does not mean
+// "official".
 
 export const STATE_VERSION = 0x00;
 export const PHASE = { PACKED: 0n, SEALED: 1n, OPENED: 2n } as const;

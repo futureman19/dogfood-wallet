@@ -3,7 +3,7 @@ import { compactSize, concat, equalBytes, fromHex, isHex20, pushData, toHex, zer
 import { publicPushes, signDigest, signaturePushes, type LamportPrivateKey } from "./lamport";
 import type { LedgerGrant, KeyLedger } from "./ledger";
 import { SIGHASH_ALL_FORKID, TX_VERSION, forkidPreimage, qps2Message } from "./message";
-import { PlanRejectedError, planMove, verifyPlan, type BoxPlan, type FeeQuote, type GenesisRequest, type MoveRequest, type WalletPolicy } from "./plan";
+import { PlanRejectedError, feeQuoteDecision, planMove, quotedFee, verifyPlan, type BoxPlan, type FeeQuote, type GenesisRequest, type MoveRequest, type WalletPolicy } from "./plan";
 import { type BoxTemplate, witnessBytes, witnessInt } from "./state";
 
 // Transaction construction with @bsv/sdk (design/issue42/G2.md sections 3, 4 and 6; lib.js builders).
@@ -135,15 +135,15 @@ export function hash160Of(key: PrivateKey): string {
   return typeof hash === "string" ? hash : toHex(Uint8Array.from(hash));
 }
 
+/** The quoted fee of a transaction of `bytes` bytes (plan.ts quotedFee: ceil(bytes x sats / bytes)). */
 function ceilFee(bytes: number, quote: FeeQuote): bigint {
-  return (BigInt(bytes) * quote.rate.sats + quote.rate.bytes - 1n) / quote.rate.bytes;
+  return quotedFee(bytes, quote);
 }
 
+/** Wallet policy, plan.ts: no usable fee quote, nothing is signed. */
 function checkQuote(quote: FeeQuote): void {
-  if (!quote || typeof quote.rate?.sats !== "bigint" || typeof quote.rate.bytes !== "bigint" || quote.rate.sats < 0n || quote.rate.bytes < 1n) {
-    refuse("FEE_QUOTE", "a miner-fee quote (rate sats per byte, and the approved cap) is required before anything is signed");
-  }
-  if (typeof quote.maxFeeSats !== "bigint" || quote.maxFeeSats < 0n) refuse("FEE_QUOTE", "the fee quote must carry the approved cap in sats");
+  const decision = feeQuoteDecision(quote);
+  if (!decision.ok) refuse("FEE_QUOTE", decision.message.replace(/^REJECTED: /, ""));
 }
 
 /** The unlock of `move`, in lib.js's exact layout. `signature` (8,192 B) and `publicKey` (16,384 B) are raw. */

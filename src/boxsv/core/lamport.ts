@@ -93,6 +93,17 @@ export class LamportPrivateKey {
     return new LamportPrivateKey(out, false);
   }
 
+  /**
+   * A key restored from backup.ts: the 16,384 secret bytes of an existing key. Takes ownership and
+   * zeroes the caller's buffer, so a restored secret exists in exactly one place.
+   */
+  static fromSecrets(secrets: Uint8Array): LamportPrivateKey {
+    if (!(secrets instanceof Uint8Array) || secrets.length !== LAMPORT_SECRET_BYTES) throw new Error(`Lamport secrets must be ${LAMPORT_SECRET_BYTES} bytes`);
+    const key = new LamportPrivateKey(secrets, true);
+    zero(secrets);
+    return key;
+  }
+
   get keyId(): string {
     return this.publicKey.keyId;
   }

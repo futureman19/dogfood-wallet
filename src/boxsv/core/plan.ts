@@ -1,8 +1,8 @@
 import { canonicalSha256, fromHex, isHex20, isHex32, toHex } from "./bytes";
-import { GEN_MAX, QPS2_ROLE } from "./message";
+import { QPS2_ROLE } from "./message";
 import {
   depositState, genesisScript, importState, parseBoxScript, recogniseBox, successorScript, successorState,
-  type BoxState, type BoxTemplate, type ClassicBox, type OwnerAction, type ParsedBoxScript,
+  INT64_MAX, type BoxState, type BoxTemplate, type ClassicBox, type OwnerAction, type ParsedBoxScript,
 } from "./state";
 
 // Pure move planning (design/issue42/G2.md sections 4 and 5). A plan is a complete description of the
@@ -30,7 +30,7 @@ export const MAX_BOX_VALUE = 2n ** 31n - 1n;
 
 export type PlanCode =
   | "ARGUMENT" | "SCRIPT" | "UNOFFICIAL" | "NETWORK" | "PHASE" | "VALUE" | "VALUE_CAP" | "GEN"
-  | "TARGET" | "MANIFEST" | "AMOUNT" | "PAYEE" | "UNLISTED";
+  | "TARGET" | "MANIFEST" | "AMOUNT" | "PAYEE" | "UNLISTED" | "FEE_QUOTE";
 
 export type PlanDecision<T> = { ok: true; plan: T } | { ok: false; code: PlanCode; message: string };
 
@@ -148,6 +148,27 @@ function valueDecision(value: bigint, cap: bigint): PlanDecision<bigint> {
   if (value < 1n) return reject("VALUE", `Box value must be at least 1 sat (${value})`);
   if (value > cap) return reject("VALUE_CAP", `Box value ${value} exceeds the launch limit of ${cap} sats`);
   return { ok: true, plan: value };
+}
+
+/**
+ * The miner-fee quote a shell must hold BEFORE the owner approves a move: a rate (sats per `bytes`
+ * transaction bytes) and the cap the owner approved for this move. Anything else is refused, so
+ * nothing is signed without a usable quote.
+ */
+export function feeQuoteDecision(quote: unknown): PlanDecision<FeeQuote> {
+  const candidate = quote as Partial<FeeQuote> | null | undefined;
+  if (!candidate || typeof candidate !== "object") return reject("FEE_QUOTE", "a miner-fee quote (rate sats per byte, and the approved cap) is required before anything is signed");
+  const rate = candidate.rate as Partial<FeeRate> | undefined;
+  if (typeof rate?.sats !== "bigint" || typeof rate.bytes !== "bigint" || rate.sats < 0n || rate.bytes < 1n) {
+    return reject("FEE_QUOTE", "the fee quote needs a rate of whole sats per whole bytes");
+  }
+  if (typeof candidate.maxFeeSats !== "bigint" || candidate.maxFeeSats < 0n) return reject("FEE_QUOTE", "the fee quote must carry the approved cap in sats");
+  return { ok: true, plan: { rate: { sats: rate.sats, bytes: rate.bytes }, maxFeeSats: candidate.maxFeeSats } };
+}
+
+/** The fee of a transaction of `bytes` bytes at the quoted rate, rounded up: ceil(bytes x sats / bytes). */
+export function quotedFee(bytes: number, quote: FeeQuote): bigint {
+  return (BigInt(bytes) * quote.rate.sats + quote.rate.bytes - 1n) / quote.rate.bytes;
 }
 
 function readSpent(request: MoveRequest, template: BoxTemplate, policy: WalletPolicy): PlanDecision<ParsedBoxScript> {
@@ -269,7 +290,8 @@ export function planMove(request: MoveRequest | GenesisRequest, template: BoxTem
   if (!spentValue.ok) return spentValue;
   const nextValue = valueDecision(successorValue, cap);
   if (!nextValue.ok) return nextValue;
-  if (state.gen >= GEN_MAX) return bad("GEN", "generation overflow: this Box cannot advance");
+  // gen is a signed 64-bit contract property: the successor's gen must still be representable
+  if (state.gen >= INT64_MAX) return bad("GEN", "generation overflow: this Box cannot advance");
 
   let next: BoxState;
   try {
