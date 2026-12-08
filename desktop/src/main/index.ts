@@ -60,12 +60,14 @@ function dataDirectory(): string {
 
 /**
  * Chromium's own profile (cache, GPU shaders, local storage) is kept apart from the user's real
- * Electron profile in every unpackaged run: development uses desktop/.data-dev/electron, the smoke
- * run a sibling of its temporary data directory.
+ * Electron profile by every run that is not the real thing: development uses desktop/.data-dev/electron,
+ * the smoke run a sibling of its temporary data directory (packaged or not).
  */
 function chromiumProfileDirectory(dataDir: string): string {
-  if (app.isPackaged) return app.getPath("userData");
+  // The smoke run comes first on purpose: in a packaged build too, `--smoke` keeps Chromium's
+  // profile next to its temporary data directory and never touches the owner's real profile.
   if (SMOKE) return `${dataDir}-chromium`;
+  if (app.isPackaged) return app.getPath("userData");
   return join(DESKTOP_ROOT, ".data-dev", "electron");
 }
 

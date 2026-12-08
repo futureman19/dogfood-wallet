@@ -1,0 +1,46 @@
+# electron-builder configuration: the Windows installer (NSIS) and the portable build of the
+# Dogfood BoxSV Wallet desktop app. `bun run dist:win` builds both into desktop/release/.
+# See desktop/README.md, "Windows installer", for what is built and how it is verified.
+
+appId: world.boxsv.dogfoodwallet
+productName: Dogfood BoxSV Wallet
+
+directories:
+  output: release
+
+# A local build never publishes anywhere.
+publish: null
+
+asar: true
+
+# Only the build output and package.json go into the asar (this list REPLACES electron-builder's
+# default `**/*`): electron-vite already bundles everything the app needs at run time, the main
+# process requires nothing but `electron` and node built-ins, so no node_modules travel with it.
+files:
+  - out/**
+  - package.json
+
+# The pinned compiled artifact of the fixture collection. A packaged build reads it from
+# process.resourcesPath (artifactText in src/main/index.ts) - never from the network, never from a
+# checkout - so it has to sit next to the asar, outside of it.
+extraResources:
+  - from: ../testdata/boxsv/qps2box.json
+    to: qps2box.json
+
+forceCodeSigning: false
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  # UNSIGNED on purpose: no certificate is configured anywhere and signing is switched off
+  # explicitly. Editing the executable's resources (name, version, execution level) stays on.
+  signExecutable: false
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true

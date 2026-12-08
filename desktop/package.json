@@ -13,7 +13,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "bun test",
     "test:smoke": "bun run build && BOXSV_SMOKE=1 bun test test/smoke.test.ts test/drive.test.ts",
-    "verify": "bun run typecheck && bun test"
+    "verify": "bun run typecheck && bun test",
+    "dist:win": "bun run build && electron-builder --win --x64",
+    "dist:win:portable": "bun run build && electron-builder --win portable --x64",
+    "test:package": "BOXSV_PACKAGE_TEST=1 bun test test/package.test.ts"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -25,6 +28,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "typescript": "5.9.3",
     "vite": "^8.4.2"
