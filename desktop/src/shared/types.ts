@@ -200,7 +200,7 @@ export interface SignedDto {
   feeSats: string;
   lamport: { keyId: string; messageDigest: string } | null;
   ledgerState: LedgerState | null;
-  /** Fixed: this app never broadcasts. */
+  /** Fixed: signing never broadcasts. Sending is a separate, explicit owner action (BroadcastDto). */
   broadcast: "never";
 }
 
