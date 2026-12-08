@@ -25,19 +25,19 @@ export function FirstRun() {
 
   return (
     <div className="center">
-      <h1>Before you use this wallet</h1>
-      <p className="muted">Read this once. It does not change later.</p>
+      <p className="eyebrow">Before you begin</p>
+      <h1>Your keys. Your Boxes.</h1>
+      <p>This wallet keeps your keys on this device. There is no account or password reset.</p>
       <Danger>
         <strong>{LOST_WARNING}</strong>
         <p style={{ marginTop: 8 }}>
-          Your keys are Lamport one-time keys created on this device. Each key signs <em>once</em>. There is no server, no account and nobody who can
-          restore a Box for you. A Box moves only when its current key has a backup that was proven by an actual restore.
+          Each key signs once. Keep a backup away from this device. The wallet checks that the backup restores the right key before you can use it.
         </p>
       </Danger>
       <Info>
         <p>
           <strong>What this app does:</strong> creates your keys, writes encrypted backups, plans and signs Box transactions, and exports the signed bytes
-          to a file. <strong>What it never does:</strong> broadcast, read the chain, or contact any network service.
+          to a file. It checks the chain only when you ask. It never broadcasts unless you turn on broadcasting in Settings (testnet only) and choose to send.
         </p>
         <p>
           This build recognises the network-0 <em>fixture</em> collection only. It is a reference wallet, not a product for real Boxes.
