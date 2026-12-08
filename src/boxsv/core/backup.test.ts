@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { pbkdf2Sync } from "node:crypto";
-import { backupText, createBackup, createSharedBackup, parseBackup, parseShare, proveBackup, proveBackupInFreshContext, restoreFromText, shareText } from "./backup";
+import { PLAIN_SHARE_FORMAT, backupText, createBackup, createSharedBackup, parseBackup, parseShare, proveBackup, proveBackupInFreshContext, restoreFromText, shareText } from "./backup";
 import { executeGenesis } from "./build";
 import { canonicalJson, fromHex, toHex, utf8 } from "./bytes";
 import { KDF_ITERATIONS, BackupError, deriveKey, normalizePassword, open, seal } from "./kdf";
@@ -157,7 +157,8 @@ describe("encrypted backup of a Box's Lamport key (backup.ts)", () => {
     expect(() => parseBackup(flip(text, (v) => { v.format = "boxsv-lamport-backupx"; }))).toThrow(/version 1/);
     expect(() => parseBackup(flip(text, (v) => { v.cipher = "aes-128-ctr"; }))).toThrow(/unknown backup cipher/);
     expect(() => parseBackup(flip(text, (v) => { v.mode = "shares"; }))).toThrow(/missing fields|2-of-3/);
-    expect(() => parseBackup(flip(text, (v) => { v.mode = "shares"; v.threshold = 2; v.total = 3; }))).toThrow(/2-of-3/);
+    expect(() => parseBackup(flip(text, (v) => { v.mode = "shares"; v.threshold = 2; v.total = 3; }))).toThrow(/missing fields/);
+    expect(() => parseBackup(flip(text, (v) => { v.mode = "shares"; v.threshold = 2; v.total = 3; v.shareKind = "plain"; }))).toThrow(/2-of-3/);
     expect(() => parseBackup(flip(text, (v) => { v.kdf.iterations = 999; }))).toThrow(/iterations/);
     expect(() => parseBackup(flip(text, (v) => { v.kdf.name = "scrypt"; }))).toThrow(/malformed/);
     expect(() => parseBackup(flip(text, (v) => { v.kdf.salt = "00"; }))).toThrow(/malformed/);
@@ -215,7 +216,7 @@ describe("encrypted backup of a Box's Lamport key (backup.ts)", () => {
     expect(() => restoreFromText(text, PASSWORD, [shareFiles[0]!, shareText(other.shares[1]!)])).toThrow(/another backup/);
     expect(() => parseShare(shareFiles[0]!.replace('"index":1', '"index":0'))).toThrow(/malformed/);
     expect(() => parseShare(shareFiles[0]!.replace('"index":1', '"index":1,"extra":1'))).toThrow(/unknown field/);
-    expect(() => parseShare(text)).toThrow(/not a boxsv-lamport-backup-share/);
+    expect(() => parseShare(text)).toThrow(/not a boxsv-lamport-backup-sealed-share/);
     // no share value and no secret stands in a share file or in the backup
     for (const file of [...shareFiles, text]) {
       for (const secret of secretsOf(key)) expect(file.includes(secret)).toBe(false);
@@ -224,6 +225,57 @@ describe("encrypted backup of a Box's Lamport key (backup.ts)", () => {
     const proof = proveBackup(text, PASSWORD, key.keyId, [shareFiles[2]!, shareFiles[0]!]);
     expect(proof.verified).toBe(true);
     expect(() => proveBackup(text, PASSWORD, key.keyId, [shareFiles[2]!, shareFiles[0]!, shareFiles[1]!])).not.toThrow();
+    expect(() => restoreFromText(text, null, [shareFiles[0]!, shareFiles[1]!])).toThrow(/sealed and need the password/);
+  });
+
+  test("2-of-3 plain shares (the default): any two custodians restore without the password; one, a duplicate, a mix or a password does not", () => {
+    const key = testKey("backup-key-11");
+    let seed = 21;
+    const { backup, shares } = createSharedBackup(key, null, { ...FAST, random: (length) => Uint8Array.from({ length }, () => (seed = (seed * 31 + 17) & 0xff)) });
+    const text = backupText(backup);
+    expect(backup.mode).toBe("shares");
+    expect(backup.shareKind).toBe("plain");
+    expect(shares.every((share) => share.format === PLAIN_SHARE_FORMAT)).toBe(true);
+    expect(shares.map((share) => share.index)).toEqual([1, 2, 3]);
+    const shareFiles = shares.map(shareText);
+    for (const pair of [[0, 1], [0, 2], [1, 2], [2, 0]]) {
+      const restored = restoreFromText(text, null, [shareFiles[pair[0]!], shareFiles[pair[1]!]]);
+      expect(restored.keyId).toBe(key.keyId);
+      expect(secretsOf(restored)).toEqual(secretsOf(key));
+      restored.destroy();
+    }
+    // one share reveals nothing: a single share does not restore, and no secret stands in any share file
+    expect(() => restoreFromText(text, null, [shareFiles[0]!])).toThrow(/2 shares are required, 1 given/);
+    expect(() => restoreFromText(text, null, [])).toThrow(/2 shares are required, 0 given/);
+    for (const file of shareFiles) for (const secret of secretsOf(key)) expect(file.includes(secret)).toBe(false);
+    expect(() => restoreFromText(text, null, [shareFiles[0]!, shareFiles[0]!])).toThrow(/same share was given twice/);
+    expect(() => restoreFromText(text, PASSWORD, [shareFiles[0]!, shareFiles[1]!])).toThrow(/plain and need no password/);
+    const strict = createSharedBackup(key, PASSWORD, FAST);
+    expect(strict.backup.shareKind).toBe("sealed");
+    expect(() => restoreFromText(text, null, [shareFiles[0]!, shareText(strict.shares[1]!)])).toThrow(/plain and sealed shares were mixed/);
+    expect(() => restoreFromText(text, null, strict.shares.map(shareText).slice(0, 2))).toThrow(/shares are plain; sealed shares were given/);
+    expect(() => restoreFromText(backupText(strict.backup), PASSWORD, [shareFiles[0]!, shareFiles[1]!])).toThrow(/shares are sealed; plain shares were given/);
+    expect(() => restoreFromText(backupText(strict.backup), null, strict.shares.map(shareText).slice(0, 2))).toThrow(/sealed and need the password/);
+    const other = createSharedBackup(testKey("backup-key-12"), null, FAST);
+    expect(() => restoreFromText(text, null, [shareFiles[0]!, shareText(other.shares[1]!)])).toThrow(/another backup/);
+    expect(() => parseShare(shareFiles[0]!.replace('"index":1', '"index":0'))).toThrow(/malformed/);
+    expect(() => parseShare(shareFiles[0]!.replace('"index":1', '"index":1,"extra":1'))).toThrow(/unknown field/);
+    expect(() => parseShare(flip(shareFiles[0]!, (v) => { v.value = v.value.slice(0, 62); }))).toThrow(/malformed/);
+    expect(() => parseShare(text)).toThrow(/not a boxsv-lamport-backup-sealed-share/);
+    // the backup file says how its shares travel; a file that claims the other kind fails closed at restore, not at parse
+    const mislabelled = flip(text, (v) => { v.shareKind = "sealed"; });
+    expect(parseBackup(mislabelled).shareKind).toBe("sealed");
+    expect(() => restoreFromText(mislabelled, PASSWORD, [shareFiles[0]!, shareFiles[1]!])).toThrow(/shares are sealed; plain shares were given/);
+    expect(() => parseBackup(flip(text, (v) => { delete v.shareKind; }))).toThrow(/missing fields/);
+    expect(() => parseBackup(flip(text, (v) => { v.shareKind = "open"; }))).toThrow(/plain or sealed/);
+    // a password backup and a shared backup of the same key coexist: both restore the same key
+    const withPassword = restoreFromText(backupText(createBackup(key, PASSWORD, FAST)), PASSWORD);
+    expect(withPassword.keyId).toBe(key.keyId);
+    expect(secretsOf(withPassword)).toEqual(secretsOf(key));
+    const proof = proveBackup(text, null, key.keyId, [shareFiles[2]!, shareFiles[0]!]);
+    expect(proof.verified).toBe(true);
+    expect(() => proveBackup(text, null, key.keyId, [shareFiles[2]!, shareFiles[0]!, shareFiles[1]!])).not.toThrow();
+    expect(() => proveBackup(backupText(createBackup(key, PASSWORD, FAST)), null, key.keyId)).toThrow(/needs its password/);
   });
 
   test("clean-context restore: a Worker that holds nothing of the wallet's restores the key and reports only the key ID", async () => {
@@ -243,5 +295,10 @@ describe("encrypted backup of a Box's Lamport key (backup.ts)", () => {
     const sharedProof = await proveBackupInFreshContext(backupText(shared.backup), PASSWORD, key.keyId, [shareFiles[1]!, shareFiles[2]!]);
     expect(sharedProof).toMatchObject({ context: "fresh", keyId: key.keyId, verified: true });
     await expect(proveBackupInFreshContext(backupText(shared.backup), PASSWORD, key.keyId, [shareFiles[1]!])).rejects.toThrow(/2 sealed shares are required/);
+    const plainShared = createSharedBackup(key, null, FAST);
+    const plainFiles = plainShared.shares.map(shareText);
+    const plainProof = await proveBackupInFreshContext(backupText(plainShared.backup), null, key.keyId, [plainFiles[0]!, plainFiles[2]!]);
+    expect(plainProof).toMatchObject({ context: "fresh", keyId: key.keyId, verified: true });
+    await expect(proveBackupInFreshContext(backupText(plainShared.backup), null, key.keyId, [plainFiles[1]!])).rejects.toThrow(/2 shares are required/);
   }, 120_000);
 });

@@ -10,9 +10,12 @@ import { SHARE_THRESHOLD, SHARE_TOTAL, combineKey, splitKey, type Share } from "
 // A backup file never holds a secret in the clear. Inside its AES-256-GCM ciphertext is the canonical
 // JSON of the 16,384 secret bytes. The sealing key is
 //   mode "password": PBKDF2-HMAC-SHA-256(password, salt, 600,000 iterations), or
-//   mode "shares":   a random key split 2-of-3 by Shamir (shares.ts). Each share is sealed under the
-//                    password with its own salt and travels to its own custodian, so restoring needs
-//                    the password AND any 2 custodians.
+//   mode "shares":   a random key split 2-of-3 by Shamir (shares.ts); any 2 custodians restore it.
+//                    By default a share travels in the clear (one share reveals nothing), so the
+//                    custodians recover a Box whose password was forgotten. With a password the
+//                    shares are sealed too (the strict variant): restoring then needs the password
+//                    AND any 2 custodians. A password backup and a shared backup of the same key can
+//                    coexist: the key ID is public and names the key both of them restore.
 // The file carries the key ID in the clear (it is public) so a wallet can pick the right backup unopened.
 //
 // restoreKey proves its own result: the restored public elements must hash to the file's key ID, else
@@ -20,7 +23,9 @@ import { SHARE_THRESHOLD, SHARE_TOTAL, combineKey, splitKey, type Share } from "
 // runs in a Worker that holds nothing of the wallet's, and returns only the key ID it computed there.
 
 export const BACKUP_FORMAT = "boxsv-lamport-backup";
-export const SHARE_FORMAT = "boxsv-lamport-backup-share";
+export const SHARE_FORMAT = "boxsv-lamport-backup-sealed-share";
+/** A share that travels in the clear: one share reveals nothing, any 2 rebuild the backup key. */
+export const PLAIN_SHARE_FORMAT = "boxsv-lamport-backup-share";
 const PAYLOAD_FORMAT = "boxsv-lamport-private-key";
 
 export interface KdfParams {
@@ -42,6 +47,8 @@ export interface LamportBackupFile {
   sealed: Sealed;
   threshold?: 2;
   total?: 3;
+  /** Mode "shares" only: how the shares travel, so the app knows whether to ask for a password. */
+  shareKind?: "plain" | "sealed";
   created: string;
 }
 
@@ -52,8 +59,23 @@ export interface SealedShareFile {
   index: number;
   kdf: KdfParams;
   cipher: "aes-256-gcm";
-  /** The 32-byte share, sealed under the password with its own salt. */
+  /** The 32-byte share, sealed under the password with its own salt (the strict variant). */
   sealed: Sealed;
+}
+
+export interface PlainShareFile {
+  format: typeof PLAIN_SHARE_FORMAT;
+  version: 1;
+  keyId: string;
+  index: number;
+  /** The 32-byte Shamir share in the clear. */
+  value: string;
+}
+
+export type ShareFile = PlainShareFile | SealedShareFile;
+
+export function isPlainShare(share: ShareFile): share is PlainShareFile {
+  return share.format === PLAIN_SHARE_FORMAT;
 }
 
 export interface BackupOptions {
@@ -64,7 +86,7 @@ export interface BackupOptions {
 
 export interface SharedBackup {
   backup: LamportBackupFile;
-  shares: SealedShareFile[];
+  shares: ShareFile[];
 }
 
 /** The slice of Bun's Worker this module uses (the DOM-flavoured global type has no event emitter). */
@@ -138,15 +160,34 @@ export function parseBackup(text: string): LamportBackupFile {
     if (backup.kdf === null) throw new BackupError("BACKUP_SEALED", "a password backup names its KDF");
     checkKdf(backup.kdf as KdfParams);
   } else if (backup.mode === "shares") {
-    exactKeys(backup as unknown as Record<string, unknown>, ["format", "version", "keyId", "mode", "kdf", "cipher", "sealed", "created", "threshold", "total"], "the backup");
+    exactKeys(backup as unknown as Record<string, unknown>, ["format", "version", "keyId", "mode", "kdf", "cipher", "sealed", "created", "threshold", "total", "shareKind"], "the backup");
     if (backup.kdf !== null || backup.threshold !== SHARE_THRESHOLD || backup.total !== SHARE_TOTAL) throw new BackupError("BACKUP_SEALED", "a shared backup is 2-of-3 and carries no KDF");
+    if (backup.shareKind !== "plain" && backup.shareKind !== "sealed") throw new BackupError("BACKUP_SEALED", "a shared backup says whether its shares are plain or sealed");
   } else {
     throw new BackupError("BACKUP_SEALED", "unknown backup mode");
   }
   return backup as LamportBackupFile;
 }
 
-export function parseShare(text: string): SealedShareFile {
+/** Any share file: dispatched on its format, so a plain share and a sealed share never swap roles. */
+export function parseShare(text: string): ShareFile {
+  let format: unknown;
+  try { format = (JSON.parse(text) as { format?: unknown } | null)?.format; } catch { format = undefined; }
+  return format === PLAIN_SHARE_FORMAT ? parsePlainShare(text) : parseSealedShare(text);
+}
+
+/** A share in the clear: index 1..255 and 32 bytes of hex, nothing else. */
+export function parsePlainShare(text: string): PlainShareFile {
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { throw new BackupError("BACKUP_SEALED", "the share is not JSON"); }
+  const share = value as Partial<PlainShareFile> | null;
+  if (!share || share.format !== PLAIN_SHARE_FORMAT || share.version !== 1) throw new BackupError("BACKUP_SEALED", `not a ${PLAIN_SHARE_FORMAT} version 1 file`);
+  exactKeys(share as unknown as Record<string, unknown>, ["format", "version", "keyId", "index", "value"], "the share");
+  if (!isHex(share.keyId, 32) || !Number.isInteger(share.index) || (share.index as number) < 1 || (share.index as number) > 255 || !isHex(share.value, 32)) throw new BackupError("BACKUP_SHARES", "the share is malformed");
+  return share as PlainShareFile;
+}
+
+export function parseSealedShare(text: string): SealedShareFile {
   let value: unknown;
   try { value = JSON.parse(text); } catch { throw new BackupError("BACKUP_SEALED", "the share is not JSON"); }
   const share = value as Partial<SealedShareFile> | null;
@@ -174,17 +215,26 @@ export function createBackup(key: LamportPrivateKey, password: string, options: 
   return { format: BACKUP_FORMAT, version: 1, keyId: key.keyId, mode: "password", kdf, cipher: "aes-256-gcm", sealed, created: (options.now ?? (() => new Date().toISOString()))() };
 }
 
-/** A backup whose key exists only as 2-of-3 Shamir shares, each sealed under the password. */
-export function createSharedBackup(key: LamportPrivateKey, password: string, options: BackupOptions & { random?: (length: number) => Uint8Array } = {}): SharedBackup {
+/**
+ * A backup whose key exists only as 2-of-3 Shamir shares. Without a password the shares travel in
+ * the clear (any 2 custodians restore); with a password each share is sealed under it too (the strict
+ * variant: the password AND any 2 custodians).
+ */
+export function createSharedBackup(key: LamportPrivateKey, password: string | null, options: BackupOptions & { random?: (length: number) => Uint8Array } = {}): SharedBackup {
   const iterations = options.iterations ?? KDF_ITERATIONS;
   const random = options.random ?? ((length: number) => Uint8Array.from(randomBytes(length)));
   const secrets = key.reveal();
   const backupKey = random(32);
-  const shares: SealedShareFile[] = [];
+  const shares: ShareFile[] = [];
+  const shareKind = password ? "sealed" : "plain";
   let sealed: Sealed;
   try {
     sealed = seal(backupKey, payload(key.keyId, secrets));
     for (const share of splitKey(backupKey, { threshold: SHARE_THRESHOLD, total: SHARE_TOTAL, random })) {
+      if (!password) {
+        shares.push({ format: PLAIN_SHARE_FORMAT, version: 1, keyId: key.keyId, index: share.index, value: share.value });
+        continue;
+      }
       const shareKdf = kdfParams(iterations);
       const shareKey = deriveKey(password, fromHex(shareKdf.salt), iterations);
       try {
@@ -198,22 +248,34 @@ export function createSharedBackup(key: LamportPrivateKey, password: string, opt
     destroyKey(backupKey);
   }
   return {
-    backup: { format: BACKUP_FORMAT, version: 1, keyId: key.keyId, mode: "shares", kdf: null, cipher: "aes-256-gcm", sealed, threshold: SHARE_THRESHOLD, total: SHARE_TOTAL, created: (options.now ?? (() => new Date().toISOString()))() },
+    backup: { format: BACKUP_FORMAT, version: 1, keyId: key.keyId, mode: "shares", kdf: null, cipher: "aes-256-gcm", sealed, threshold: SHARE_THRESHOLD, total: SHARE_TOTAL, shareKind, created: (options.now ?? (() => new Date().toISOString()))() },
     shares,
   };
 }
 
-/** The backup key: the password-derived key, or the Shamir secret rebuilt from sealed shares. */
-function backupKeyOf(backup: LamportBackupFile, password: string, shares: SealedShareFile[]): Uint8Array {
+/** The backup key: the password-derived key, or the Shamir secret rebuilt from plain or sealed shares. */
+function backupKeyOf(backup: LamportBackupFile, password: string | null, shares: ShareFile[]): Uint8Array {
   if (backup.mode === "password") {
     if (shares.length > 0) throw new BackupError("BACKUP_SHARES", "this backup needs the password only; shares were given");
+    if (!password) throw new BackupError("BACKUP_ARGUMENT", "this backup needs its password");
     return deriveKey(password, fromHex(backup.kdf!.salt), backup.kdf!.iterations);
   }
-  if (shares.length < SHARE_THRESHOLD) throw new BackupError("BACKUP_SHARES", `${SHARE_THRESHOLD} sealed shares are required, ${shares.length} given`);
+  if (shares.length < SHARE_THRESHOLD) throw new BackupError("BACKUP_SHARES", `${SHARE_THRESHOLD} ${backup.shareKind === "sealed" ? "sealed " : ""}shares are required, ${shares.length} given`);
+  const chosen = shares.slice(0, SHARE_THRESHOLD);
+  if (chosen.some((share) => share.format !== chosen[0]!.format)) throw new BackupError("BACKUP_SHARES", "plain and sealed shares were mixed");
+  const plain = isPlainShare(chosen[0]!);
+  if (!plain && backup.shareKind !== "sealed") throw new BackupError("BACKUP_SHARES", "this backup's shares are plain; sealed shares were given");
+  if (plain && backup.shareKind !== "plain") throw new BackupError("BACKUP_SHARES", "this backup's shares are sealed; plain shares were given");
+  if (!plain && !password) throw new BackupError("BACKUP_ARGUMENT", "these shares are sealed and need the password");
+  if (plain && password) throw new BackupError("BACKUP_ARGUMENT", "these shares are plain and need no password");
   const opened: Share[] = [];
-  for (const file of shares.slice(0, SHARE_THRESHOLD)) {
+  for (const file of chosen) {
     if (file.keyId !== backup.keyId) throw new BackupError("BACKUP_SHARES", "a share belongs to another backup");
-    const shareKey = deriveKey(password, fromHex(file.kdf.salt), file.kdf.iterations);
+    if (isPlainShare(file)) {
+      opened.push({ index: file.index, value: file.value });
+      continue;
+    }
+    const shareKey = deriveKey(password!, fromHex(file.kdf.salt), file.kdf.iterations);
     let value: Uint8Array;
     try { value = open(shareKey, file.sealed); } finally { destroyKey(shareKey); }
     if (value.length !== 32) {
@@ -230,7 +292,7 @@ function backupKeyOf(backup: LamportBackupFile, password: string, shares: Sealed
  * Restores the private key. A wrong password, wrong or missing shares, a damaged file, or a key that
  * does not hash to the backup's key ID: throws and leaves no secret behind.
  */
-export function restoreKey(backup: LamportBackupFile, password: string, shares: SealedShareFile[] = []): LamportPrivateKey {
+export function restoreKey(backup: LamportBackupFile, password: string | null, shares: ShareFile[] = []): LamportPrivateKey {
   const backupKey = backupKeyOf(backup, password, shares);
   let plaintext: Uint8Array;
   try { plaintext = open(backupKey, backup.sealed); } finally { destroyKey(backupKey); }
@@ -253,7 +315,7 @@ export function restoreKey(backup: LamportBackupFile, password: string, shares: 
 }
 
 /** Restores from file text, as a process that holds nothing else would. */
-export function restoreFromText(backupText: string, password: string, shareTexts: string[] = []): LamportPrivateKey {
+export function restoreFromText(backupText: string, password: string | null, shareTexts: string[] = []): LamportPrivateKey {
   return restoreKey(parseBackup(backupText), password, shareTexts.map(parseShare));
 }
 
@@ -261,7 +323,7 @@ export function restoreFromText(backupText: string, password: string, shareTexts
  * The restore check in THIS context: restore, prove the public key hashes to the on-chain key ID,
  * destroy the key, return only the proof.
  */
-export function proveBackup(backupText: string, password: string, expectedKeyId: string, shareTexts: string[] = [], now: () => string = () => new Date().toISOString()): RestoreProof {
+export function proveBackup(backupText: string, password: string | null, expectedKeyId: string, shareTexts: string[] = [], now: () => string = () => new Date().toISOString()): RestoreProof {
   if (!isHex(expectedKeyId, 32)) throw new BackupError("BACKUP_ARGUMENT", "the on-chain key ID must be 32 bytes of hex");
   const key = restoreFromText(backupText, password, shareTexts);
   const keyId = key.keyId;
@@ -275,7 +337,7 @@ export function proveBackup(backupText: string, password: string, expectedKeyId:
  * the wallet's state) receives only the backup text, the password and the share texts, restores the
  * key, reports the key ID it computed and exits. The secret is never transferred back.
  */
-export async function proveBackupInFreshContext(backupText: string, password: string, expectedKeyId: string, shareTexts: string[] = [], options: { timeoutMs?: number; now?: () => string } = {}): Promise<RestoreProof> {
+export async function proveBackupInFreshContext(backupText: string, password: string | null, expectedKeyId: string, shareTexts: string[] = [], options: { timeoutMs?: number; now?: () => string } = {}): Promise<RestoreProof> {
   if (!isHex(expectedKeyId, 32)) throw new BackupError("BACKUP_ARGUMENT", "the on-chain key ID must be 32 bytes of hex");
   if (typeof Worker === "undefined") throw new BackupError("BACKUP_ARGUMENT", "a fresh context needs a Worker runtime (Bun)");
   // The files are validated before anything is sent: a malformed backup never starts a worker.
@@ -310,6 +372,6 @@ export function backupText(backup: LamportBackupFile): string {
   return canonicalJson(backup) + "\n";
 }
 
-export function shareText(share: SealedShareFile): string {
+export function shareText(share: ShareFile): string {
   return canonicalJson(share) + "\n";
 }

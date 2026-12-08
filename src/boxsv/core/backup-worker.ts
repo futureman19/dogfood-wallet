@@ -6,7 +6,8 @@ import { restoreFromText } from "./backup";
 
 interface Request {
   backupText: string;
-  password: string;
+  /** null for a backup whose shares travel in the clear. */
+  password: string | null;
   shareTexts: string[];
 }
 

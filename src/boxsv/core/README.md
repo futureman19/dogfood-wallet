@@ -43,7 +43,7 @@ bun run verify:package
 What ran for this commit, on Windows x64 with Bun 1.3.9, Node 24.13.0, `@bsv/sdk` 3.1.0 and
 `scryptlib` 2.2.6:
 
-- `bun test src/boxsv`: 88 tests across 8 files, 88 pass, 0 fail.
+- `bun test src/boxsv`: 89 tests across 8 files, 89 pass, 0 fail.
 - The cross-language gate runs inside `message.test.ts`: the 5 Python vectors of
   `testdata/boxsv/xlang-vectors.json` are reproduced by `lamport.ts` + `message.ts`.
 - The interop gate runs inside `interop.test.ts`, under `bun` directly. scryptlib 2.2.6 loads and
@@ -222,14 +222,23 @@ pick the right backup without opening it.
 
 - `password` mode: the sealing key is PBKDF2-HMAC-SHA-256(NFKC(password), 16-byte salt, 600,000
   iterations).
-- `shares` mode: the sealing key is random and is split 2-of-3 by Shamir over GF(2^8). Each share is
-  sealed under the password with its own salt, so restoring needs the password AND any 2 custodians.
+- `shares` mode: the sealing key is random and is split 2-of-3 by Shamir over GF(2^8). The backup
+  file says how its shares travel (`shareKind`), so the app knows whether to ask for a password:
+  - `plain` (the default, `createSharedBackup(key, null)`): each custodian's share travels in the
+    clear. One share reveals nothing; any 2 custodians restore the Box **without the password**, which
+    is what makes the shares a recovery route when the password is forgotten. Choose custodians who
+    could be trusted with the Box itself: two of them together can move it.
+  - `sealed` (the strict variant, `createSharedBackup(key, password)`): each share is sealed under
+    the password with its own salt, so restoring needs the password AND any 2 custodians. A forgotten
+    password then leaves the Box locked, exactly as with `password` mode.
+  A password backup and a shared backup of the same key can coexist: the key ID names the key both
+  restore. Plain and sealed shares are never mixed, and a share of another backup is refused.
 
 A wrong password, a damaged file or a tampered field fails the GCM tag check and returns nothing.
 The file format is strict: an unknown or missing field is refused.
 
 `restoreFromText` proves its own result: the restored public elements must hash to the file's key ID.
-`proveBackup(text, password, expectedKeyId)` is the restore check a sale requires; the expected key ID
+`proveBackup(text, password, expectedKeyId)` is the restore check a sale requires (`password` is `null` for plain shares); the expected key ID
 is read from the Box script on chain. `proveBackupInFreshContext` runs the same restore in a Worker
 that holds nothing of the wallet's and reports only the key ID it computed there.
 
