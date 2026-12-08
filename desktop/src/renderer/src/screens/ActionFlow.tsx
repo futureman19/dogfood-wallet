@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { BoxAction, BoxDto, FeeInputRequest, KeyDto, PlanDto, SignedDto, ExportedDto } from "../../../shared/types";
 import { api, errorMessage, errorCode, isHex } from "../api";
 import { Back, Title, useNav } from "../App";
-import { Danger, ErrorBox, Field, Info, OkBox, SIGNED_NOT_BROADCAST, Steps, Warning, useLoad } from "../ui";
+import { Danger, ErrorBox, Field, Info, MoveStatus, OkBox, SIGNED_NOT_BROADCAST, Steps, Warning, useLoad, BROADCAST_LABEL, CHECK_CHAIN_LABEL, canBroadcast, canCheckChain } from "../ui";
 
 const ACTION_TITLE: Record<BoxAction, string> = {
   seal: "Seal",
@@ -17,9 +17,10 @@ const ACTION_TITLE: Record<BoxAction, string> = {
 };
 
 export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction }) {
-  const { go, refreshBoxes } = useNav();
-  const { value: box, error } = useLoad(() => api.invoke("boxDetail", { boxId }), [boxId]);
+  const { go, refreshBoxes, settings } = useNav();
+  const { value: box, error, reload } = useLoad(() => api.invoke("boxDetail", { boxId }), [boxId]);
   const { value: keys } = useLoad(() => api.invoke("listKeys", undefined), [boxId]);
+  const allowBroadcast = settings?.allowBroadcast === true;
   const [step, setStep] = useState(0);
   const [targetKeyId, setTargetKeyId] = useState("");
   const [external, setExternal] = useState(false);
@@ -42,6 +43,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
   const [plan, setPlan] = useState<PlanDto | null>(null);
   const [signed, setSigned] = useState<SignedDto | null>(null);
   const [exported, setExported] = useState<ExportedDto | null>(null);
+  const [chainNote, setChainNote] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
@@ -99,6 +101,40 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
     try {
       setExported(await api.invoke("exportSigned", { boxId }));
       refreshBoxes();
+      reload();
+    } catch (e) {
+      setRefusal(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // The archived, exported bytes go to the chain ONCE (only with the switch on); the answer is one sentence.
+  const doBroadcast = async () => {
+    setBusy(true);
+    setRefusal(null);
+    try {
+      setChainNote((await api.invoke("broadcastSigned", { boxId })).note);
+      refreshBoxes();
+      reload();
+    } catch (e) {
+      setRefusal(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // One watch step. When it applied the move, the Box screen shows the new outpoint and key.
+  const doCheckChain = async () => {
+    setBusy(true);
+    setRefusal(null);
+    setChainNote(null);
+    try {
+      await api.invoke("applyAfterConfirmation", { boxId });
+      refreshBoxes();
+      const after = await api.invoke("boxDetail", { boxId });
+      if (!after.pending) go({ name: "box", boxId });
+      else reload();
     } catch (e) {
       setRefusal(e);
     } finally {
@@ -293,7 +329,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
               Export the signed transaction to a file…
             </button>
           </div>
-          <p className="muted small">Exporting writes the archived bytes to a file you choose and only then releases the key in the ledger. Broadcasting is your separate step.</p>
+          <p className="muted small">Exporting writes the archived bytes to a file you choose and only then releases the key in the ledger. Broadcasting is your separate step unless you allow it in Settings (BSV testnet only).</p>
         </div>
       ) : null}
 
@@ -303,16 +339,32 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
           <OkBox>
             Written to <span className="mono">{exported.path}</span>. Ledger state: {exported.ledgerState ?? "n/a"}. <strong>Signed, not broadcast.</strong>
           </OkBox>
-          <p className="muted small">Broadcast it with the tool you trust. When it has confirmed, come back and apply it so this wallet records the Box's new outpoint and key.</p>
+          {box.pending ? <MoveStatus pending={box.pending} /> : null}
+          {chainNote ? <Info>{chainNote}</Info> : null}
           {refusal ? <ErrorBox error={refusal} /> : null}
           <div className="actions">
             <button disabled={busy} onClick={() => go({ name: "box", boxId })}>
               Later
             </button>
+            {allowBroadcast && box.pending && !box.pending.watch ? (
+              <button className="danger" disabled={busy || !canBroadcast(box.pending, allowBroadcast)} onClick={doBroadcast}>
+                {BROADCAST_LABEL}
+              </button>
+            ) : null}
+            {box.pending && canCheckChain(box.pending) ? (
+              <button className="primary" disabled={busy} onClick={doCheckChain}>
+                {CHECK_CHAIN_LABEL}
+              </button>
+            ) : null}
             <button className="primary" disabled={busy} onClick={doApply}>
               It confirmed - apply the move
             </button>
           </div>
+          <p className="muted small">
+            {box.pending?.watch
+              ? "Use the check to follow the move until this wallet applies it; nothing is asked of the chain unless you press it."
+              : "Broadcast it with the tool you trust. When it has confirmed, come back and apply it so this wallet records the Box's new outpoint and key."}
+          </p>
         </div>
       ) : null}
     </div>

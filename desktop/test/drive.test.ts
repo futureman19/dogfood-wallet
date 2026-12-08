@@ -8,15 +8,24 @@ import { assertDriveJourney, launchDrive, prepareDriveJourney } from "./drive-jo
 // the built app against a TEMPORARY data directory and walks the real screens through the whole
 // owner journey: first run -> import a fixture Box -> create a receive key (plain shares) -> back up
 // the Box's current key (password) -> plan a seal -> sign -> export ("signed, not broadcast") -> the
-// ledger shows the key released. Dialogs answer from a scripted queue (BOXSV_SMOKE_PATHS). Exit 0
-// only when every step holds. The journey itself lives in test/drive-journey.ts; the same one runs
-// against the packaged exe in test/package.test.ts.
+// ledger shows the key released -> Settings: the broadcast switch, off by default, turned on and off
+// again -> the signed move's status line ("Not broadcast"). Dialogs answer from a scripted queue
+// (BOXSV_SMOKE_PATHS). Exit 0 only when every step holds. The drive never presses Broadcast or
+// "Check the chain": nothing is sent, no chain is asked anything. The journey itself lives in
+// test/drive-journey.ts; the same one runs against the packaged exe in test/package.test.ts.
 
 const ROOT = resolve(import.meta.dir, "..");
 const ELECTRON = join(ROOT, "node_modules", "electron", "dist", process.platform === "win32" ? "electron.exe" : "electron");
 const ENTRY = join(ROOT, "out", "main", "index.js");
 const enabled = process.env.BOXSV_SMOKE === "1";
 const built = existsSync(ENTRY);
+
+/**
+ * Chromium switches that leave the drive no way out to a network: names resolve to nothing and any
+ * request is routed to a dead proxy. (The main process needs no such switch: in a --smoke run the
+ * service's chain reader is built without a fetch at all.)
+ */
+const OFFLINE = ["--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=http://127.0.0.1:9"];
 
 describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
   test.skipIf(!enabled || !built)(
@@ -30,7 +39,7 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
       const journey = await prepareDriveJourney(parent);
       try {
         const resultPath = join(parent, "result.json");
-        const exitCode = await launchDrive(ELECTRON, [ENTRY], { dataDir, resultPath, journey, shots });
+        const exitCode = await launchDrive(ELECTRON, [...OFFLINE, ENTRY], { dataDir, resultPath, journey, shots });
         const result = JSON.parse(readFileSync(resultPath, "utf8")) as { code: number; checks: Record<string, unknown> };
         if (result.checks.drive !== "ok") console.error(JSON.stringify(result, null, 2));
         expect(exitCode).toBe(0);
