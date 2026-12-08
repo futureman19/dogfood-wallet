@@ -1,0 +1,35 @@
+# Dogfood Wallet · proposed desktop map
+
+![Phone review sheet: launch and later](owner-map.png)
+
+**Start at Wallet, not at a Box gallery.** On opening, the owner should be able to answer: Which vault am I looking at? What can it spend? Does anyone need my decision? A collector can go straight to BoxSV without connecting an agent. An agent never gets the owner’s controls.
+
+## Where things live
+
+First release means the proposed scope, **not features available in the desktop app today**. Keep Wallet, Agents, BoxSV, Safety and Settings together, in that order. A separate Coming soon row links to three read-only previews.
+
+| Destination | Who opens it, and why | First release proposal | Later / dependency |
+|---|---|---|---|
+| **Wallet** (home) | The owner checks the selected vault before receiving or paying. | Local BSV vault selection; balance with network and last check; receive address; send review showing recipient, amount, network fee and total before explicit send; activity linked to receipts or unresolved holds. If the network cannot answer, say “Balance not checked,” not zero. | Base/Solana USDC; owner-only BTC/DOGE treasury views. Keep assets and fees separate, not a blended balance. Desktop fee preview needs a non-signing integration; never use a send as a preview. |
+| **Agents** | When an agent asks for something it cannot do, the owner opens Requests. | Queue → who asked, what changes, why → deny or approve. Distinguish adding a recipient, raising a continuing limit and permitting one exact payment. Show available/used/revoked permits and associated receipts. Approving a permit is not paying. Held decisions have no retry button. | Sign-in proofs (no funds move); message inbox and sent threads for durable coordination; signed observations, with “verified author” distinct from “verified fact”; allowances. Offline agreement/payment libraries do not prove delivery or settlement. |
+| **BoxSV** | A collector prepares to receive, verifies recovery, inspects a Box or hands it on. | Reuse the approved buyer designs, not the current renderer as a template. First cut: prepare a key, prove backup, share ID, import, inspect state/history, review a move, sign once, export; local key ledger and owner-requested chain checks. Fixture/test network clearly separated. | Real collection requires its verified artifact, chain evidence and fee path. No mainnet BoxSV or implied real ownership in a rehearsal. Further market/Classic paths only as their dependencies pass. |
+| **Safety** | Before connecting an agent, or immediately if something looks wrong. | Inspect applicable per-payment/day/lifetime caps and allowed recipients; show usage; stop spending from any section. Read-only hold inspection explains which action may have signed, what evidence to keep and why not to retry. Owner-only rule changes show before/after. | Signed policy issuance, scoped budgets and advanced owner recovery. A stop cannot retract signed bytes. No blanket “clear hold”; owner sweep is a separate exceptional procedure, not a resume button. |
+| **Settings** | The owner checks which installation, network and backup location they are using. | Show selected data folder, backup guidance, about/version, per-feature network and signing/sending boundaries. BoxSV → Boundaries links here to its test-only switch, off by default. Do not offer a global network toggle that silently repoints unrelated funds. | Additional supported network profiles, with separate verified capabilities. Distinguish whole-vault backup (including records) from an individual Box key backup. |
+| **Gryd** | A human operator wants to create or fund an agent, or trade its ownership in the world. | Coming soon page only; do not imply the wallet is the world browser. | Create on chain → register → verify profile; deposit → claim credit; buy → verify close; list/cancel; review and submit signed requests. Keep chain and backend results separate. CLI exists; end-to-end acceptance must be checked per route and listing shape. |
+| **Access & payments** | A buyer pays for one service, a door owner grants access, or a merchant collects payment. | Coming soon page only. Route any incoming permission request to Agents, rather than building a second approval queue. | OSP doors: review exact access terms, payee, price, fee and expiry before grant; one spend authorizes, pays and receipts. Pay a priced HTTP request; merchant register; distinguish sponsored fees from wallet-funded payments; bridge order → deposit → reconcile arrival. Configured services and evidence required, never substitute a second rail after denial. |
+| **Makers** | A maker reviews what a signature authorizes, or inspects a collectible. | Coming soon page only. | Popnlocks: show the entire selected input at risk and the capped budget; a partial signature is not a sale. General 1Sat collection browser/transfers are planned, not established by the Gryd-specific property code. |
+
+## Two paths through the same wallet
+
+* **An agent needs a one-off payment:** Wallet → “1 request needs you” → Agents → review exact amount and recipient, including which limits this exception waives → approve once or deny → permit issued → activity only becomes a receipt after evidence arrives. Stop still wins. Approval of an OSP grant is different: it can sign and send immediately; its eventual button must say so.
+* **Someone wants to send me a Box:** BoxSV → Prepare to receive → password backup (default), any two of three people, or password **and** two people → restore check → share receiving ID. Lost device + lost backup = locked forever. An imported record alone does not establish ownership. A used key never signs again. Signing, exporting, sending and confirmation are separate states.
+
+## What exists versus what is proposed
+
+Baseline: `main` at `3ff7fbe`. [Wallet capabilities and limits](../../../README.md), [agent integration boundary](../../../SKILL.md), [desktop scope](../../README.md), [approved Box screens](../mockups/index.html), [slice-1 comparison](FIDELITY.md). Existing local wallet/CLI, message source modules, merchant and protocol libraries are **not desktop screens**. Only the partial fixture Box desktop flows exist on this baseline. Every other desktop surface above is planned. No first-release path may expose an existing command that signs by default as a preview. Missing permission, incomplete evidence or unsupported network blocks the action. Browsing never signs or sends. The eight original Box rules, including the isolated renderer and no jargon on primary paths, carry forward.
+
+## D14 · Windows desktop first
+
+[Open the proposed wallet offline](wallet.html) · [Delivery plan](PLAN.md). The five sections above are the recommendation, not a final launch commitment. No build before owner approval. Checkout covers ten Box moves; review shows one paid fee line, no forecasts or early warnings.
+
+**D15:** All eight destinations are included. [Gryd](gryd.html), [Access & payments](access.html) and [Makers](makers.html) introduce future features without activating them. Owner design approval and build order remain open.
