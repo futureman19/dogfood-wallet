@@ -5,6 +5,10 @@
   "description": "Desktop shell around the BoxSV wallet core: sign-only, no broadcast, no chain reader.",
   "private": true,
   "license": "MIT",
+  "author": {
+    "name": "Dogfood Wallet"
+  },
+  "homepage": "https://github.com/futureman19/dogfood-wallet",
   "type": "commonjs",
   "main": "out/main/index.js",
   "scripts": {

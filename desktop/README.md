@@ -161,7 +161,9 @@ The configuration is `electron-builder.yml`:
 - The first build downloads Electron 45.6.1 for packaging (into `%LOCALAPPDATA%\electron\Cache`,
   the cache the development install uses too) and NSIS, its resources and 7-zip (into
   `%LOCALAPPDATA%\electron-builder\Cache`). Both are outside the repository and reused later.
-- The application icon is Electron's default one; the project has no icon yet.
+- The application icon is `build/icon.png`: the Dogfood bowl mark (`site/public/cyber-bowl.png`) centred
+  on a dark rounded tile, made for every icon size by electron-builder (it still reads at 16 px). A
+  full icon set from a larger source belongs to the UI/UX design pass (dogfood-wallet#4).
 
 ### It is UNSIGNED
 
@@ -169,9 +171,9 @@ No certificate is configured and signing is switched off explicitly (`win.signEx
 On a machine other than the one that built it, Windows SmartScreen therefore warns about an
 unrecognized app: click **More info**, then **Run anyway**. A signed build needs a code-signing
 certificate, which is an owner decision. Two more things that follow from the missing publisher
-settings: the executable's file properties still name Electron's stock company (`GitHub, Inc.`),
-and neither artifact can be verified by anyone who downloads it - compare the SHA-256 with the one
-the builder publishes.
+settings: the executable's file properties name the product's author (`Dogfood Wallet`, from
+`package.json`) but no verified publisher, and neither artifact can be verified by anyone who
+downloads it - compare the SHA-256 with the one the builder publishes.
 
 ### How it was verified
 
