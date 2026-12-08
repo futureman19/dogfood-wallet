@@ -2,6 +2,7 @@ import { ReactNode, createContext, useContext, useEffect, useState } from "react
 import type { AppInfoDto, BoxAction, SettingsDto } from "../../shared/types";
 import { api } from "./api";
 import { ErrorBox } from "./ui";
+import { DeskShell } from "./DeskShell";
 import { FirstRun } from "./screens/FirstRun";
 import { Boxes, ImportBox } from "./screens/Boxes";
 import { BoxDetail } from "./screens/BoxDetail";
@@ -53,27 +54,15 @@ export function App() {
 
   return (
     <Nav.Provider value={{ go: setScreen, settings, reloadSettings: loadSettings, refreshBoxes: () => setBoxesTick((t) => t + 1), boxesTick }}>
-      <div className={`app ${!settings.firstRunAcknowledgedAt || screen.name === "boxes" || screen.name === "box" ? "collection-shell" : ""}`}>
-        <div className="topbar">
-          <span className="brand">Dogfood BoxSV Wallet</span>
-          <nav aria-label="Wallet" hidden={!settings.firstRunAcknowledgedAt}>
-            {tabs.map(([label, s]) => (
+      <DeskShell ready={!!settings.firstRunAcknowledgedAt} section={screen.name==='settings'?'Settings':'BoxSV'} onSection={name=>setScreen(name==='boxes'?{name:'boxes'}:{name:'settings'})} collection={nav} broadcast={settings.allowBroadcast}>
+          <nav className="subnav" aria-label="BoxSV" hidden={!settings.firstRunAcknowledgedAt || screen.name==='settings'}>
+            {tabs.filter(([,s])=>s.name!=='settings').map(([label, s]) => (
               <button key={s.name} className={active(s) ? "active" : ""} onClick={() => setScreen(s)}>
                 {label}
               </button>
             ))}
           </nav>
-          <span className="grow" />
-          {settings.allowBroadcast ? (
-            <span className="badge warn">broadcast to BSV testnet: switched ON by you</span>
-          ) : (
-            <span className="badge info">signs only · never broadcasts</span>
-          )}
-        </div>
-        <div className="banner">
-          {nav} Keys are yours alone: created on this device, no server, no account. Data directory: this device only.
-        </div>
-        <div className="content">
+
           {!settings.firstRunAcknowledgedAt ? (
             <FirstRun />
           ) : screen.name === "boxes" ? (
@@ -93,8 +82,7 @@ export function App() {
           ) : (
             <Ledger />
           )}
-        </div>
-      </div>
+      </DeskShell>
     </Nav.Provider>
   );
 }

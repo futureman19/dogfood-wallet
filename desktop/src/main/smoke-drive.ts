@@ -13,6 +13,7 @@ export type DriveStep =
   | { text: string }
   | { notext: string }
   | { shot: string }
+  | { viewport: 'narrow' | 'restore' }
   | { wait: number };
 
 const HELPERS = `
@@ -51,6 +52,7 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
  */
 export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: string | undefined): Promise<string | null> {
   const values: Record<string, unknown> = {};
+  const [width, height] = win.getContentSize();
   const sub = (text: string): string => text.replace(/\{\{(\w+)\}\}/g, (_m, name: string) => (name in values ? String(values[name]) : `{{${name}}}`));
   const installed = await win.webContents.executeJavaScript(HELPERS, true);
   if (installed !== "ok") return "the drive helpers could not be installed";
@@ -59,6 +61,11 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
     const where = `step ${index + 1} ${JSON.stringify(raw).slice(0, 90)}`;
     try {
       if ("wait" in step) { await sleep(step.wait); continue; }
+      if ("viewport" in step) {
+        win.setContentSize(step.viewport === 'narrow' ? 420 : width, height);
+        await win.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+        continue;
+      }
       if ("eval" in step) {
         const result = await win.webContents.executeJavaScript(`Promise.resolve(${step.eval}).then((v) => (v === undefined ? null : v))`, true);
         if (step.as) values[step.as] = typeof result === "string" ? result : JSON.stringify(result);
