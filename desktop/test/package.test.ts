@@ -4,12 +4,15 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { assertDriveJourney, launchDrive, prepareDriveJourney } from "./drive-journey";
 
 // Verification of the PACKAGED binaries (opt-in: BOXSV_PACKAGE_TEST=1, on Windows, after `bun run
 // dist:win`). It launches the artifacts under desktop/release/ - never the development build - with
 // the smoke contract of smoke.test.ts (`--smoke`, BOXSV_DATA_DIR, BOXSV_SMOKE_RESULT):
 //
-//   1. the portable exe, launched directly;
+//   1. the portable exe, launched directly - and once more through the whole owner journey of
+//      test/drive.test.ts, so the packaged restore proof (its worker, from inside the asar), the
+//      signing and the export run from the packaged files too;
 //   2. the NSIS installer: a silent install into a TEMPORARY directory (`/S /D=<dir>`, /D last and
 //      unquoted), the installed exe with the same smoke contract, then the silent uninstall - and
 //      the installed exe must be gone.
@@ -62,7 +65,12 @@ function run(exe: string, args: string[], options: { timeoutMs: number; env?: No
     let output = "";
     child.stdout?.on("data", (chunk: Buffer) => { output += chunk.toString(); });
     child.stderr?.on("data", (chunk: Buffer) => { output += chunk.toString(); });
-    const timer = setTimeout(() => { child.kill(); resolveExit(null); }, options.timeoutMs);
+    const timer = setTimeout(() => {
+      // the whole tree: the portable launcher has the app as a child of its own
+      if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      else child.kill();
+      resolveExit(null);
+    }, options.timeoutMs);
     child.on("error", (error) => { clearTimeout(timer); console.error(`${exe} could not be started: ${error.message}`); resolveExit(-1); });
     child.on("exit", (code) => {
       clearTimeout(timer);
@@ -220,6 +228,33 @@ describe("packaged Windows binaries (opt-in: BOXSV_PACKAGE_TEST=1 on Windows aft
       await packagedSmoke(PORTABLE, "portable");
     },
     { timeout: 300_000 },
+  );
+
+  test.skipIf(!runTests || !built)(
+    "the portable exe runs the whole owner journey: the packaged app verifies a backup (worker from inside the asar) and signs",
+    async () => {
+      const parent = mkdtempSync(join(tmpdir(), "boxsv-pkg-drive-"));
+      const dataDir = join(parent, "wallet");
+      mkdirSync(dataDir);
+      const journey = await prepareDriveJourney(parent);
+      const profileBefore = snapshotDir(realUserDataDir());
+      try {
+        // optional pictures of every screen on the way (BOXSV_SMOKE_SHOT_DIR; the window is shown for them)
+        const shots = process.env.BOXSV_SMOKE_SHOT_DIR || undefined;
+        const resultPath = join(parent, "result.json");
+        const exitCode = await launchDrive(PORTABLE, [], { dataDir, resultPath, journey, shots });
+        const result = JSON.parse(readFileSync(resultPath, "utf8")) as { code: number; checks: Record<string, unknown> };
+        if (result.checks.drive !== "ok") console.error(JSON.stringify(result, null, 2));
+        expect(exitCode).toBe(0);
+        assertDriveJourney(result, journey.files, dataDir);
+        console.log(`drive through the portable exe: ${JSON.stringify(result.checks)}`);
+      } finally {
+        journey.destroy();
+        rmSync(parent, { recursive: true, force: true });
+      }
+      expect(snapshotDir(realUserDataDir()), "the owner's real profile directory must not change").toEqual(profileBefore);
+    },
+    { timeout: 360_000 },
   );
 
   test.skipIf(!runTests || !built || alreadyInstalled.length > 0)(

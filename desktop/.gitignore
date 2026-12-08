@@ -1,5 +1,6 @@
 node_modules/
 out/
 release/
+# electron-builder's downloads (NSIS, 7-zip; Electron for packaging) are cached under %LOCALAPPDATA%\electron-builder\Cache and %LOCALAPPDATA%\electron\Cache, never in the tree
 .data-dev/
 *.log

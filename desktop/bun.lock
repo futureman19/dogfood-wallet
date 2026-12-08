@@ -4,10 +4,6 @@
   "workspaces": {
     "": {
       "name": "dogfood-boxsv-desktop",
-      "dependencies": {
-        "react": "^19.3.1",
-        "react-dom": "^19.3.1",
-      },
       "devDependencies": {
         "@types/node": "^26.6.11",
         "@types/react": "^19.3.3",
@@ -16,6 +12,8 @@
         "electron": "^45.6.1",
         "electron-builder": "^26.18.0",
         "electron-vite": "^6.0.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
         "typescript": "5.9.3",
         "vite": "^8.4.2",
       },
