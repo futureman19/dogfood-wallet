@@ -106,7 +106,7 @@ export default function App() {
             WALLET
           </h1>
           <h2>
-            The first Agent Wallet for Bitcoin.
+            Your first agent wallet for Bitcoin.
           </h2>
           <p className="intro">
             Give your AI agents pocket change, not your keys. Fund a little. Set
