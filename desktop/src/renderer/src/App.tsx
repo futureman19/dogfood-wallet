@@ -13,7 +13,7 @@ import { SettingsScreen } from "./screens/SettingsScreen";
 
 export type Screen =
   | { name: "boxes" }
-  | { name: "import" }
+  | { name: "import"; chain?: boolean }
   | { name: "box"; boxId: string }
   | { name: "action"; boxId: string; action: BoxAction }
   | { name: "backup"; boxId: string }
@@ -68,7 +68,7 @@ export function App() {
           ) : screen.name === "boxes" ? (
             <Boxes />
           ) : screen.name === "import" ? (
-            <ImportBox />
+            <ImportBox chain={screen.chain} />
           ) : screen.name === "box" ? (
             <BoxDetail boxId={screen.boxId} />
           ) : screen.name === "action" ? (

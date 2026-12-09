@@ -7,13 +7,13 @@ import { Danger, ErrorBox, Field, Info, MoveStatus, OkBox, SIGNED_NOT_BROADCAST,
 const ACTION_TITLE: Record<BoxAction, string> = {
   seal: "Seal",
   transfer: "Transfer",
-  open: "Open (break the seal)",
+  open: "Open",
   withdraw: "Withdraw sats",
   reseal: "Reseal",
   addValue: "Add sats to the Box",
   list: "List for sale",
   delist: "Delist",
-  claim: "Claim (buy the listed Box)",
+  claim: "Buy",
 };
 
 export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction }) {
@@ -174,17 +174,14 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
   return (
     <div>
       <Back to={{ name: "box", boxId }} label="Back to the Box" />
-      <Title sub={<span className="mono">{box.boxId}</span>}>{ACTION_TITLE[action]}</Title>
-      <Info>{SIGNED_NOT_BROADCAST}</Info>
-      <Steps names={["Parameters and fee input", "Plan and quote", "Sign", "Export", "Apply after confirmation"]} current={step} />
+      <p className="eyebrow">Move / {exported ? '4 · Exported' : ['1 · Prepare','2 · Review','3 · Archived'][step]}</p>
+      <Title>{step < 2 ? `${ACTION_TITLE[action]} ${box.label || 'Box'}${step === 1 ? '?' : ''}` : exported ? box.pending?.watch || chainNote ? 'File saved.' : 'File saved. Not broadcast.' : 'Signed, not broadcast.'}</Title>
+      {action === 'claim' && step < 2 && <p>{box.state.price} sats to the listed seller. The Box keeps its value and moves to your verified key. No seller signature.</p>}
 
       {step === 0 ? (
         <div className="panel">
-          <h2>Next owner key</h2>
-          <p className="muted small">
-            Every Box transaction rotates the key. {action === "claim" ? "The Box becomes yours at this key." : "The Box moves to this key."} A key that already signed once can never be an owner again, and a key
-            of yours must have a verified backup first.
-          </p>
+          <h2>Next holder</h2>
+          <p>Reviewing this move does not sign it or use your key.</p>
           {action === "transfer" ? (
             <label className="check">
               <input type="checkbox" checked={external} onChange={(e) => setExternal(e.target.checked)} />
@@ -235,7 +232,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
             </Field>
           ) : null}
 
-          <h3>Miner fee</h3>
+          <h3>Network fee</h3>
           <p className="muted small">Paid by a P2PKH output you supply, never from the Box. The quote (rate and cap) is yours; nothing is signed above the cap.</p>
           <div className="row">
             <label className="field" style={{ width: 140 }}>
@@ -268,7 +265,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
           {refusal ? <ErrorBox error={refusal} /> : null}
           <div className="actions">
             <button className="primary" disabled={busy || !(external ? acknowledge && isHex(externalKeyId.trim().toLowerCase(), 32) : targetKeyId) || !fundingTxHex.trim() || !wif.trim()} onClick={doPlan}>
-              Plan it (quote only, signs nothing)
+              {action === 'claim' ? 'Review fee and outcome' : 'Review fee and plan'}
             </button>
           </div>
         </div>
@@ -276,40 +273,42 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
 
       {step === 1 && plan ? (
         <div className="panel move-ticket">
-          <h2>Plan</h2>
-          <div className="human">{plan.human.join("\n")}</div>
+          <p>Next holder: <code>{external ? externalKeyId : targetKeyId}</code></p>
+          {manifestHash && <p>Manifest commitment: <code>{manifestHash}</code></p>}
+          {amount && <p>{ACTION_TITLE[action]}: {amount} sats</p>}
+          {payHash160 && <p>Payment destination: <code>{payHash160}</code></p>}
+          <p>Network fee: {plan.quote.feeSats} sats.</p>
+          {action !== 'claim' && <p>Signing uses the current key once. It cannot sign again, even if you never broadcast.</p>}
           {plan.blockers.length ? <Danger>{plan.blockers.map((b) => <p key={b}>{b}</p>)}</Danger> : null}
           {needsPassword ? (
             <Field label={`Password of the current key's backup (${currentKey?.backup?.variant})`}>
               <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
             </Field>
-          ) : (
+          ) : action !== 'claim' ? (
             <p className="muted small">The current key's backup is plain 2-of-3 shares: no password is needed to sign.</p>
-          )}
+          ) : null}
           {refusal ? <ErrorBox error={refusal} /> : null}
           <label className="check">
             <input type="checkbox" checked={approved} onChange={(e) => setApproved(e.target.checked)} />
             <span>
-              I approve this move, the rotation to the key above and a miner fee of at most {plan.quote.feeSats} sats ({plan.quote.budgetBytes} bytes). I understand the signing key is one-time: it
-              signs now and never again.
+              I approve this move.
             </span>
           </label>
           <div className="actions">
             <button disabled={busy} onClick={() => setStep(0)}>
-              Back
+              {action === 'claim' ? 'Back to preparation' : 'Edit plan'}
             </button>
             <button className="primary" disabled={busy || !approved || !plan.canSign || (needsPassword && !password)} onClick={doSign}>
-              Sign (one-time key, never broadcast by this app)
+              {action === 'claim' ? 'Approve this plan and sign' : 'Approve this plan and sign once'}
             </button>
           </div>
         </div>
       ) : null}
 
-      {step === 2 && signed ? (
+      {step === 2 && signed && !exported ? (
         <div className="panel">
-          <h2>Signed</h2>
           <OkBox>
-            <strong>Signed, not broadcast.</strong> The exact bytes are archived in the key ledger and the key will never sign again.
+            {ACTION_TITLE[action]} {box.label || 'Box'} · {action === 'claim' ? 'The exact signed file is ready. The Box has not changed on chain.' : 'Exact signed bytes are archived. Save a copy to a file you choose. Nothing has been sent and the Box has not changed on chain.'}
           </OkBox>
           <dl className="kv">
             <dt>Transaction</dt>
@@ -326,26 +325,27 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
           {refusal ? <ErrorBox error={refusal} /> : null}
           <div className="actions">
             <button className="primary" disabled={busy} onClick={doExport}>
-              Export the signed transaction to a file…
+              Export signed file
             </button>
           </div>
-          <p className="muted small">Exporting writes the archived bytes to a file you choose and only then releases the key in the ledger. Broadcasting is your separate step unless you allow it in Settings (BSV testnet only).</p>
+          <p className="muted small">Nothing has been sent.</p>
         </div>
       ) : null}
 
       {step === 2 && exported ? (
         <div className="panel">
-          <h2>Exported</h2>
+          <h2>{ACTION_TITLE[action]} {box.label || 'Box'}</h2>
           <OkBox>
-            Written to <span className="mono">{exported.path}</span>. Ledger state: {exported.ledgerState ?? "n/a"}. <strong>Signed, not broadcast.</strong>
+            The exported bytes matched the archive. Written to <span className="mono">{exported.path}</span>.
           </OkBox>
           {box.pending ? <MoveStatus pending={box.pending} /> : null}
           {chainNote ? <Info>{chainNote}</Info> : null}
           {refusal ? <ErrorBox error={refusal} /> : null}
           <div className="actions">
             <button disabled={busy} onClick={() => go({ name: "box", boxId })}>
-              Later
+              View move status
             </button>
+            <button onClick={() => go({name:'ledger'})}>View key history</button><button onClick={() => go({name:'boxes'})}>Back to BoxSV</button>
             {allowBroadcast && box.pending && !box.pending.watch ? (
               <button className="danger" disabled={busy || !canBroadcast(box.pending, allowBroadcast)} onClick={doBroadcast}>
                 {BROADCAST_LABEL}

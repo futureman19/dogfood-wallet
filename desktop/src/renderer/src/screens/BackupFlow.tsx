@@ -7,14 +7,14 @@ import { Danger, ErrorBox, Field, Info, LOST_WARNING, OkBox, SHARES_WARNING, Sta
 const VARIANTS: { name: BackupVariantName; title: string; text: string; strict?: boolean }[] = [
   {
     name: "plain-shares",
-    title: "2-of-3 shares (default)",
-    text: "Three share files, one per custodian. Any two restore the key WITHOUT the password. One share reveals nothing.",
+    title: "Use plain recovery shares · default",
+    text: "Plain shares (default): any two people plus the file, no password.",
   },
-  { name: "password", title: "Password", text: "One file sealed with your password. A forgotten password leaves the Box locked; there is no reset." },
+  { name: "password", title: "Use password backup", text: "Password only: file plus password." },
   {
     name: "sealed-shares",
-    title: "2-of-3 shares + password (strict)",
-    text: "The password AND any two of the three shares. A forgotten password leaves the Box locked, exactly as with the password variant.",
+    title: "Use password-protected shares",
+    text: "Sealed shares: any two plus the file AND password.",
     strict: true,
   },
 ];
@@ -114,18 +114,15 @@ export function BackupFlow({ boxId, onCancel }: { boxId?: string; onCancel?: () 
   return (
     <div>
       {onCancel ? <button disabled={busy} onClick={onCancel}>← Back to Receive</button> : <Back to={back} />}
-      <Title sub={boxId ? (box ? `Current key ${short(box.currentKeyId)}` : "Loading…") : "A fresh one-time key is created on this device and backed up in the same flow. Its key ID is shown only after the backup was proven by a restore."}>
-        {boxId ? "Back up the Box's current key" : "Create a receive key"}
-      </Title>
-      <Steps names={["Choose protection", "Save your files", "Check the backup"]} current={step} />
+      <p className="eyebrow">{error ? 'Backup / Not verified' : step === 2 ? boxId ? 'Restore / Key matched' : 'Receive / Backup verified' : `Backup / Step ${step+1} of 3`}</p>
+      <Title>{error ? String(error).includes('cancelled') ? 'No backup was written' : String(error).includes('another key') ? 'The restore did not match' : 'Backup not verified' : step === 2 ? boxId ? 'Backup restored' : 'Your receiving ID is ready' : step === 0 ? 'Choose how to recover' : 'Save your recovery files'}</Title>
 
       {step === 0 ? (
         <div className="panel">
           <Warning>
             <strong>{LOST_WARNING}</strong>
             <p style={{ marginTop: 6 }}>
-              A backup file never holds the key in the clear. After writing, this wallet restores the key from the files on disk in a separate, empty context and only then counts the backup as
-              verified. Nothing is shown for receiving before that.
+              Save the encrypted backup outside this device. Every option below includes a restore check before you finish.
             </p>
           </Warning>
           {firstBackup ? (
@@ -158,16 +155,14 @@ export function BackupFlow({ boxId, onCancel }: { boxId?: string; onCancel?: () 
         </div>
       ) : null}
 
-      {step === 1 ? (
+      {step === 1 && error ? <section className="panel" role="alert"><p>{boxId ? 'No replacement backup was verified.' : 'No receiving ID was released.'} Check that you selected the matching files and, if required, the right password.</p><ErrorBox error={error}/><button onClick={() => setError(null)}>Review recovery files</button></section> : null}
+      {step === 1 && !error ? (
         <div className="panel">
           {boxId ? (
             <>
-              <h2>Prove this is the right backup</h2>
+              <p>Choose the existing backup and its required password or shares to unlock the current key.</p>
               <p>Keep the old files. Making a replacement does not cancel copies held by anyone else.</p>
-              <p className="muted small">
-                The key is recovered from the backup you already hold (made before this wallet saw the Box), then written again in the kind you chose and proven.
-                Give the password if that backup is sealed with one, or two of its share files if it is a shares backup.
-              </p>
+
               <Field label="Existing backup file of the current key">
                 <input type="text" value={sourcePath} onChange={(e) => setSourcePath(e.target.value)} />
               </Field>
@@ -192,32 +187,32 @@ export function BackupFlow({ boxId, onCancel }: { boxId?: string; onCancel?: () 
           {needsPassword ? (
             <div className="row">
               <label className="field" style={{ flex: 1, minWidth: 220 }}>
-                <span>Password (one prompt, then one confirmation)</span>
+                <span>New backup password</span>
                 <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
               </label>
               <label className="field" style={{ flex: 1, minWidth: 220 }}>
-                <span>Repeat the password</span>
+                <span>Confirm password</span>
                 <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
               </label>
             </div>
           ) : (
-            <p className="muted small">Plain shares restore without a password, so there is none to type. One file per custodian: 3 files, any 2 restore.</p>
+            <p>Two of your three people together can recover this Box — choose people you would trust with the Box itself. They need the backup and any two shares, without a password.</p>
           )}
           <Info>
-            {shares ? "You will be asked for 4 destinations: the encrypted backup and three share files." : "You will be asked for one destination: the encrypted backup file."} An existing file is never overwritten. The password is used for this call
-            only and is never written to disk.
+            {needsPassword && <p>{shares ? 'Recovery needs the backup, your password AND any two of the three shares. Lose the password and the shares alone cannot recover the Box.' : 'Recovery needs the backup file and its password. Neither works alone.'}</p>}
+            Save the encrypted backup on separate media. {shares && 'Save three separate share files and give one to each person.'}
           </Info>
           {error ? <ErrorBox error={error} /> : null}
           <div className="actions">
-            <button disabled={busy} onClick={() => setStep(0)}>
-              Back
+            <button disabled={busy} onClick={() => {setError(null);setStep(0)}}>
+              Change recovery method
             </button>
             <button
               className="primary"
               disabled={busy || (boxId && !sourcePath) || (needsPassword && (!password || password !== confirm))}
               onClick={create}
             >
-              {boxId ? "Write the backup and run the restore check" : "Create the key, write the backup and run the restore check"}
+              Save files and check restore
             </button>
           </div>
         </div>
@@ -226,7 +221,7 @@ export function BackupFlow({ boxId, onCancel }: { boxId?: string; onCancel?: () 
       {step === 2 ? (
         <div className="panel">
           <OkBox>
-            <strong>Verified.</strong> The wallet reopened the saved files independently and recovered the same key. {boxId ? "Your replacement is ready. Earlier copies still work." : "Give the sender only your public receiving ID. Keep your backup files private."}
+            {boxId ? 'The files recover the expected key. An empty history is not proof the key is unused.' : '✓ The restored key matched. Share only this public ID with the sender, then compare it over a separate trusted channel.'}
           </OkBox>
           {result ? (
             <dl className="kv">
@@ -250,10 +245,10 @@ export function BackupFlow({ boxId, onCancel }: { boxId?: string; onCancel?: () 
               Box <span className="mono">{short(resultBox.boxId)}</span> · Current key backup verified
             </p>
           ) : null}
-          <p className="muted small">A seller sends a Box to this key ID. Each key is one-time: after it signs one move it is never an owner key again, so create a new receive key for every rotation.</p>
+          <p>Never share the backup, password or shares.</p>
           <div className="actions">
             <button className="primary" onClick={() => go(boxId ? { name: "box", boxId } : { name: "boxes" })}>
-              {boxId ? "Back to the Box" : "Done"}
+              {boxId ? "Find the Box" : "Return to BoxSV"}
             </button>
           </div>
         </div>
@@ -269,13 +264,13 @@ export function Receive() {
   if (creating) return <BackupFlow onCancel={() => setCreating(false)} />;
   return (
     <div>
-      <Title sub="Keys are created here, backed up in the same flow, and only then shown. Buyer-held keys: no server, no account.">Receive</Title>
+      <p className="eyebrow">Receive / Step 1</p>
+      <Title>Prepare a receiving key</Title>
       <div className="panel">
-        <h2>Receive a Box</h2>
-        <p>First save a backup. The wallet checks it can recover your key before showing an ID to give the sender. Use a fresh ID for each Box.</p>
+        <p>Your public key ID stays hidden until the saved backup restores successfully. Nothing to copy yet.</p>
         <div className="actions">
           <button className="primary" onClick={() => setCreating(true)}>
-            Create a receive key (backup included)
+            Create key and back it up
           </button>
         </div>
       </div>

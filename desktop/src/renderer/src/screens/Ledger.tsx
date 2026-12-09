@@ -14,7 +14,7 @@ export function Ledger() {
 
   return (
     <div>
-      <Title sub="One-time keys and what became of them. Nothing here can be undone, retried or re-signed.">Key ledger</Title>
+      <p className="eyebrow">Local history</p><Title>One-time key ledger</Title>
       {status.lockPresent ? (
         <Warning>
           The ledger directory holds a lock. It is left by a process that died inside a critical section; on the next start the app asks before taking it over.
@@ -98,18 +98,19 @@ export function Ledger() {
         <h2>What the states mean</h2>
         <ul className="plain small">
           <li>
-            <strong>reserved</strong>: the key was taken to sign one move. Its record and the signed bytes are written before anything else happens.
+            <strong>Reserved</strong> — Set aside before the secret opens. Never sign again.
           </li>
           <li>
-            <strong>signed</strong>: exact signed bytes are archived. Exporting writes them to a file the owner chose; the record then becomes released.
+            <strong>Signed · Archived</strong> — Exact bytes saved. Export those bytes, not a new signature.
           </li>
           <li>
-            <strong>released</strong>: the signed transaction left the wallet. This key is spent for good.
+            <strong>Released</strong> — Export verified. This is not confirmation.
           </li>
           <li>
-            <strong>quarantined</strong>: a reservation ended without signed bytes (a crash). The key is burned on purpose: a one-time signature may exist somewhere, so this key can never sign again. There is no retry.
+            <strong>Quarantined</strong> — Reserved key without recoverable bytes. Permanently blocked.
           </li>
         </ul>
+        <p>Available: unused with verified backup. Used and waiting: signed; confirmation not established. Done: confirmed move applied. Problem: missing bytes or conflict. Export alone is never Done.</p>
       </div>
       <p className="muted small mono">
         {status.ledgerDir}
