@@ -12,8 +12,8 @@ import { assertDriveJourney, launchDrive, prepareDriveJourney, ownerMoveJourney,
 // the Box's current key (password) -> plan a seal -> sign -> export ("signed, not broadcast") -> the
 // ledger shows the key released -> Settings: the broadcast switch, off by default, turned on and off
 // again -> the signed move's status line ("Not broadcast"). Dialogs answer from a scripted queue
-// (BOXSV_SMOKE_PATHS). Exit 0 only when every step holds. The drive never presses Broadcast or
-// "Check the chain": nothing is sent, no chain is asked anything. The journey itself lives in
+// (BOXSV_SMOKE_PATHS). Only this smoke drive presses Send now, against a scripted reader and
+// sender. Nothing reaches a real chain. The journey itself lives in
 // test/drive-journey.ts; the same one runs against the packaged exe in test/package.test.ts.
 
 const ROOT = resolve(import.meta.dir, "..");

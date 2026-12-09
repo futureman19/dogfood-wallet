@@ -3,7 +3,7 @@ import type { BoxAction, BoxDto } from "../../../shared/types";
 import { OWNER_ACTIONS } from "../../../shared/types";
 import { api, short } from "../api";
 import { Back, Title, useNav } from "../App";
-import { ErrorBox, Danger, Info, MoveStatus, OkBox, StateBadge, Warning, useLoad, BROADCAST_LABEL, CHECK_CHAIN_LABEL, canBroadcast, canCheckChain } from "../ui";
+import { ErrorBox, Danger, Info, MoveStatus, OkBox, StateBadge, Warning, useLoad, SWITCH_OFF, CHECK_CHAIN_LABEL, canBroadcast, canCheckChain } from "../ui";
 
 const ACTION_HELP: Record<BoxAction, string> = {
   seal: "PACKED to SEALED: seal #1 with a manifest hash. Irreversible without opening.",
@@ -60,7 +60,7 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
     }
   };
 
-  // Broadcast sends the archived, exported bytes ONCE; what happened comes back as one sentence.
+  // Only the ticket's confirmation submits the archived bytes. No file export is needed.
   const broadcast = () =>
     run(async () => {
       const result = await api.invoke("sendNow", { boxId });
@@ -78,7 +78,7 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
 
   const forget = () => run(() => api.invoke("forgetBox", { boxId }).then(() => go({ name: "boxes" })));
 
-  if (ticket && pending && canBroadcast(pending,allowBroadcast)) return <SendTicket boxName={box.label || 'Box'} method={pending.action==='claim'?'claim':'move'} feeSats={pending.feeSats} network="BSV testnet" busy={busy} error={actionError} onSend={broadcast} onCancel={()=>{setActionError(null);setTicket(false);}}/>;
+  if (ticket && pending && canBroadcast(pending)) return <SendTicket boxName={box.label || 'Box'} method={pending.action==='claim'?'claim':'move'} feeSats={pending.feeSats} network="BSV testnet" busy={busy} error={actionError} onSend={broadcast} onCancel={()=>{setActionError(null);setTicket(false);}}/>;
   if (sent && pending) return <SentReceipt method={pending.action==='claim'?'claim':'move'} onStatus={()=>{setSent(false);setShowStatus(true);}} onBack={()=>go({name:'boxes'})}/>;
   if (showStatus && pending) return <section className="panel">
     <p className="eyebrow">History / Move status</p><Title>Where is my move?</Title>
@@ -204,7 +204,7 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
         <div className="panel">
           <h2>Signed move</h2>
           <button onClick={() => setShowStatus(true)}>Where is my move?</button>
-          {pending.exportedTo && !pending.watch && <><p className="eyebrow">Handover / Exported</p><h3>Not broadcast</h3><p>Your signed file is saved. Nothing has been submitted by this wallet.</p></>}
+          {pending.exportedTo && !pending.watch && <><p className="eyebrow">Handover / Exported</p><h3>Not broadcast</h3><p>Your signed file is saved. Nothing has been submitted.</p></>}
           <MoveStatus pending={pending} />
           <Info>
             <p>Network fee: {pending.feeSats} sats.</p>Transaction <span className="mono">{pending.txid}</span>, {pending.bytes} bytes. Ledger state:{" "}
@@ -219,9 +219,9 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
             <button className="primary" disabled={busy || !canExport} onClick={() => run(() => api.invoke("exportSigned", { boxId }))}>
               {pending.ledgerState === "released" || pending.keyId === null ? (pending.exportedTo ? "Export again (same bytes)" : "Export the signed file") : "Export the signed file"}
             </button>
-            {allowBroadcast && !pending.watch ? (
-              <button className="danger" disabled={busy || !canBroadcast(pending, allowBroadcast)} onClick={()=>{setActionError(null);setTicket(true);}}>
-                {BROADCAST_LABEL}
+            {canBroadcast(pending) ? (
+              <button className="primary" disabled={busy} onClick={()=>{if (!allowBroadcast) return setActionError(SWITCH_OFF); setActionError(null);setTicket(true);}}>
+                {pending.exportedTo ? 'Send this saved move…' : 'Send this move…'}
               </button>
             ) : null}
             {pending.watch ? (

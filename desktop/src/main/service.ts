@@ -1072,7 +1072,7 @@ export class BoxsvService {
     this.live();
     // the switch comes first: while it is off this method refuses everything and reveals nothing
     if (this.settingsFile.allowBroadcast !== true) {
-      refuse("BROADCAST", "broadcasting is switched off. This app sends nothing until you turn on 'Allow broadcasting signed transactions (testnet only)' in Settings; the signed file is yours to broadcast with a tool you trust.");
+      refuse("BROADCAST", "Nothing was sent. Broadcasting is switched off. This app sends nothing until you turn on 'Allow broadcasting signed transactions (testnet only)' in Settings; the signed file is yours to broadcast with a tool you trust.");
     }
     const box = this.box(boxId);
     if (box.lost) refuse("LOST", `this Box was raced away and is no longer where this wallet recorded it: ${box.lost.reason}`);
