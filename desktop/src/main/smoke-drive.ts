@@ -93,7 +93,7 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
           text = await win.webContents.executeJavaScript("document.body.innerText", true);
           if (text.includes(step.text)) break;
         }
-        if (!text.includes(step.text)) return `${where}: expected screen did not appear`;
+        if (!text.includes(step.text)) return `${where}: expected ${JSON.stringify(step.text)}; visible page: ${text.slice(0, 4000)}`;
         continue;
       }
       await sleep(120);
@@ -106,8 +106,8 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
       if ("click" in step) failure = await win.webContents.executeJavaScript(`window.__drive.click(${JSON.stringify(step.click)})`, true);
       else if ("fill" in step) failure = await win.webContents.executeJavaScript(`window.__drive.fill(${JSON.stringify(step.fill[0])}, ${JSON.stringify(step.fill[1])})`, true);
       if (failure) return `${where}: ${failure}`;
-    } catch {
-      return `${where}: renderer operation failed`;
+    } catch (error) {
+      return `${where}: renderer operation failed: ${error instanceof Error ? error.message : String(error)}`;
     }
   }
   return null;
