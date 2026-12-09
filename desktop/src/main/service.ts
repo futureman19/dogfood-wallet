@@ -148,6 +148,18 @@ export interface WalletBoxDto extends BoxDto {
 }
 
 /**
+ * Wallet mode: the store's status, and whether this device is ahead of the wallet because the last
+ * mirror failed. It answers without waiting for a mirror: `mirrorBehind` is true from the moment a
+ * mirror fails until a later one succeeds (the next unlock tries again).
+ */
+export interface ServiceWalletStatus extends WalletStatus {
+  /** True while the device holds a change the wallet does not: the last mirror failed, and none has succeeded since. */
+  mirrorBehind: boolean;
+  /** The sentence said about it, the one the next call that can throw refuses with; null while the wallet is level with the device. */
+  mirrorMessage: string | null;
+}
+
+/**
  * Wallet mode: where a Box sits on this wallet's key lines. A Box is `held` only while its current
  * key is K(line, keyIndex) of a line it arrived on; everything else is locked here.
  */
@@ -427,6 +439,12 @@ export class BoxsvService {
   private mirror: Promise<void> = Promise.resolve();
   /** Wallet mode: the failure of a mirror that was not RECORD_BEHIND, thrown by the next call that can throw it. */
   private mirrorFailure: BoxsvRefused | null = null;
+  /**
+   * Wallet mode: the sentence of the last mirror that failed, shown by walletStatus from the moment
+   * of the failure (it does not wait); cleared only when a later mirror succeeds. It stays while a
+   * new try is running: the device is ahead until that try is done.
+   */
+  private mirrorBehind: string | null = null;
   /** Wallet mode: why the service itself is locking the wallet while it does; null when the store locks on its own (the idle lock). */
   private lockCause: string | null = null;
 
@@ -1471,18 +1489,25 @@ export class BoxsvService {
   // The service keeps no seed and no key beyond one call: both live in the store's session and reach
   // this code inside withSeed, as a copy that is zeroed when the callback returns.
 
-  /** Wallet mode: whether a wallet is here and open, its address while open, the backup on record and the idle lock. */
-  walletStatus(): WalletStatus {
+  /** Wallet mode: whether a wallet is here and open, its address while open, the backup on record and the idle lock; and whether this device is ahead of the wallet (the last mirror failed). Answered without waiting for a mirror. */
+  walletStatus(): ServiceWalletStatus {
     this.live();
-    return this.withWallet((store) => store.status());
+    return { ...this.withWallet((store) => store.status()), mirrorBehind: this.mirrorBehind !== null, mirrorMessage: this.mirrorBehind };
   }
 
-  /** Wallet mode: sets the wallet up and leaves it unlocked. The store makes the keys, writes the device copy and the first backup, and proves that backup in this process. */
-  async setupWallet(password: string, backupPath: string): Promise<WalletStatus> {
+  /**
+   * Wallet mode: sets the wallet up and leaves it LOCKED (specification 7.1 step 5). The store makes
+   * the keys, writes the device copy and the first backup, and proves that backup in this process;
+   * the wallet is locked right after that succeeds. The owner unlocks it for a session: nothing is
+   * issued, located or signed before.
+   */
+  async setupWallet(password: string, backupPath: string): Promise<ServiceWalletStatus> {
     this.live();
+    const wallet = this.needWalletMode();
     const status = await this.fromWallet((store) => store.create(password, backupPath));
     this.event("wallet.setup", { backup: status.backup?.path ?? "" });
-    return status;
+    this.lockFor("setup", wallet);
+    return this.walletStatus();
   }
 
   /**
@@ -1490,7 +1515,7 @@ export class BoxsvService {
    * (specification 7.2 step 3) before anything else. Where they cannot be brought to agree, the
    * wallet is locked again and the refusal says why.
    */
-  async unlockWallet(password: string): Promise<WalletStatus> {
+  async unlockWallet(password: string): Promise<ServiceWalletStatus> {
     this.live();
     const wallet = this.needWalletMode();
     await this.fromWallet((store) => store.unlock(password));
@@ -1501,7 +1526,7 @@ export class BoxsvService {
       throw error;
     }
     this.event("wallet.unlocked", {});
-    return this.withWallet((store) => store.status());
+    return this.walletStatus();
   }
 
   /** Wallet mode: locks now (the store zeroes the seed, the key and the data key). The store's idle lock needs no call here: every call that needs the seed is refused while the wallet is locked. */
@@ -1540,7 +1565,7 @@ export class BoxsvService {
    * existing crash reconcile. The transaction that holds a Box is not in the wallet: a Box is located
    * again, and bound to its key line again, by importing it at its outpoint.
    */
-  async restoreWallet(backupPath: string, password: string): Promise<WalletStatus> {
+  async restoreWallet(backupPath: string, password: string): Promise<ServiceWalletStatus> {
     this.live();
     const wallet = this.needWalletMode();
     const boxes = this.registry.boxes.length;
@@ -1575,7 +1600,7 @@ export class BoxsvService {
       this.startMirror();
       await this.mirrorSettled();
     }
-    return this.withWallet((store) => store.status());
+    return this.walletStatus();
   }
 
   /** Wallet mode: where a Box sits on this wallet's key lines; null where it was not located on this device. */
@@ -1618,7 +1643,8 @@ export class BoxsvService {
     if (this.wallet === null) return;
     await this.mirror;
     this.requireUnlocked();
-    if (this.mirrorFailure !== null) {
+    // a mirror that failed is tried once more here, because this call can wait for it
+    if (this.mirrorFailure !== null || this.mirrorBehind !== null) {
       this.mirrorFailure = null;
       this.startMirror();
       await this.mirrorSettled();
@@ -1648,7 +1674,8 @@ export class BoxsvService {
    * Wallet mode: the mirror. ONE wallet.update carrying the device's registry, ledger records and
    * archive, started by every registry write. RECORD_BEHIND is not a failure (the wallet is saved;
    * only its note file is behind). Any other failure is kept and thrown by the next call that can
-   * throw it: the device is then ahead of the wallet, and the next unlock adopts its records.
+   * throw it: the device is then ahead of the wallet, and the next unlock adopts its records. From
+   * the moment of the failure walletStatus says so (`mirrorBehind`), until a later mirror succeeds.
    */
   private startMirror(): void {
     if (this.wallet === null) return;
@@ -1660,17 +1687,20 @@ export class BoxsvService {
       // what the device holds cannot be written into the wallet as it is: the operation that changed it is complete, the next call that can throw says this
       const failure = mirrorRefusal(error);
       this.mirrorFailure = failure;
+      this.mirrorBehind = failure.message;
       this.mirror = Promise.resolve();
       this.event("wallet.mirror-failed", { code: failure.code });
       return;
     }
     const run: Promise<void> = store.update(update).then(
-      () => { if (this.mirror === run) this.mirrorFailure = null; },
+      () => { if (this.mirror === run) { this.mirrorFailure = null; this.mirrorBehind = null; } },
       (error: unknown) => {
         if (this.mirror !== run) return;
-        if (error instanceof WalletStoreError && error.code === "RECORD_BEHIND") { this.mirrorFailure = null; return; }
+        // the wallet is saved, only its note file is behind: the device is not ahead of the wallet
+        if (error instanceof WalletStoreError && error.code === "RECORD_BEHIND") { this.mirrorFailure = null; this.mirrorBehind = null; return; }
         const failure = mirrorRefusal(error);
         this.mirrorFailure = failure;
+        this.mirrorBehind = failure.message;
         this.event("wallet.mirror-failed", { code: failure.code });
       },
     );
@@ -1778,7 +1808,7 @@ export class BoxsvService {
     const now = this.deviceLedger();
     const ledgerDiffers = !(now.length === mirrored.ledger.length && now.every((record, i) => sameLedgerRecord(record, mirrored.ledger[i]!)));
     const registryDiffers = !sameRegistry(this.registry.boxes, mirrored.registry);
-    if (ledgerDiffers || registryDiffers || this.mirrorFailure !== null) {
+    if (ledgerDiffers || registryDiffers || this.mirrorFailure !== null || this.mirrorBehind !== null) {
       this.mirrorFailure = null;
       this.startMirror();
       await this.mirrorSettled();

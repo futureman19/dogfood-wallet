@@ -281,14 +281,21 @@ describe("wallet mode: the journey (setup, lock, unlock, receive, locate, plan, 
     expect(readdirSync(dataDir).sort()).toEqual(["keys"]);
   });
 
-  test("setup makes the wallet on this device and its first backup, and leaves it unlocked", async () => {
+  test("setup makes the wallet on this device and its first backup, and leaves it LOCKED: the status says so, and unlock works (specification 7.1 step 5)", async () => {
     journey = world(J.name);
-    expect(journey.service.walletStatus()).toMatchObject({ exists: false, unlocked: false, address: null, backup: null, publicRecordExists: false });
+    expect(journey.service.walletStatus()).toMatchObject({ exists: false, unlocked: false, address: null, backup: null, publicRecordExists: false, mirrorBehind: false, mirrorMessage: null });
     const status = await journey.service.setupWallet(PASSWORD, join(journey.files, "first-backup.boxw"));
-    expect(status).toMatchObject({ exists: true, unlocked: true, backup: { path: join(journey.files, "first-backup.boxw"), changesBehind: 0 } });
-    expect(status.address).toMatch(/^1[a-km-zA-HJ-NP-Z1-9]{25,34}$/);
+    expect(status).toMatchObject({ exists: true, unlocked: false, address: null, backup: { path: join(journey.files, "first-backup.boxw"), changesBehind: 0 }, mirrorBehind: false, mirrorMessage: null });
     expect(journey.service.walletStatus()).toEqual(status);
     expect(readdirSync(journey.dataDir).sort()).toEqual(["events.jsonl", "keys", "wallet-store.json", "wallet.boxw"]);
+    // locked: nothing that needs the seed is done before the owner unlocks
+    expect((await refusal(() => journey.service.importBox({ parentTxHex: "00", vout: 0 })))?.code).toBe("WALLET_LOCKED");
+    expect(journey.reader.calls).toEqual([]);
+    const events = readFileSync(join(journey.dataDir, "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { event: string; cause?: string });
+    expect(events.at(-1)).toMatchObject({ event: "wallet.locked", cause: "setup" });
+    // and unlock works: the address is shown, and the wallet is empty
+    expect(await journey.service.unlockWallet(PASSWORD)).toMatchObject({ exists: true, unlocked: true, mirrorBehind: false });
+    expect(journey.service.walletStatus().address).toMatch(/^1[a-km-zA-HJ-NP-Z1-9]{25,34}$/);
     expect(journey.store.records()).toEqual({ nextLine: 0, lines: [], registry: [], ledger: [], archive: [] });
   });
 
@@ -516,6 +523,7 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
   test("the fixtures: a wallet, a receive ID from the store, a Box at that ID, bound and held", async () => {
     w = world(N.name);
     await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    await w.service.unlockWallet(PASSWORD);
     const issued = await w.store.receiveId("gate");
     outpoint = await mint(N.boxId, issued.keyId);
     onChain(w.reader, outpoint);
@@ -674,6 +682,7 @@ describe("wallet mode: a Box this wallet cannot sign for is locked, and is never
   test("a Box on no key of this seed (imported by transaction id, the second import path): holder external, on no line", async () => {
     w = world(B.name);
     await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    await w.service.unlockWallet(PASSWORD);
     issued = await w.store.receiveId("locked");
     const theirs = await mint(B.theirs, foreign.keyId);
     onChain(w.reader, theirs);
@@ -765,6 +774,7 @@ describe("wallet mode: a transfer whose next owner is another receive key this w
   test("the Box changes lines: it is held on the new line from key index 0, and the new line's start generation is the on-chain generation", async () => {
     const w = world(H.name);
     await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    await w.service.unlockWallet(PASSWORD);
     const first = await w.store.receiveId("first");
     const second = await w.store.receiveId("second");
     expect([first.line, second.line]).toEqual([0, 1]);
@@ -964,6 +974,7 @@ describe("wallet mode: unlock brings the device and the wallet to agree", () => 
   test("the store's idle lock is followed: after it no call that needs the seed is done (WALLET_LOCKED), and the audit trail says so", async () => {
     const w = world("idle", () => 40);
     await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    await w.service.unlockWallet(PASSWORD);
     expect(w.service.walletStatus().unlocked).toBe(true);
     await Bun.sleep(500);
     expect(w.service.walletStatus()).toMatchObject({ exists: true, unlocked: false, address: null });
@@ -987,6 +998,7 @@ describe("wallet mode: a mirror that fails for another reason than RECORD_BEHIND
   async function signedWorld(name: string): Promise<{ w: World; boxId: string; issued: { keyId: string; line: number } }> {
     const w = world(name);
     await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    await w.service.unlockWallet(PASSWORD);
     const issued = await w.store.receiveId(name);
     const boxId = fixtureHash(`boxsv-desktop-wallet-${name}-box`);
     const outpoint = await mint(boxId, issued.keyId);
@@ -996,6 +1008,7 @@ describe("wallet mode: a mirror that fails for another reason than RECORD_BEHIND
     await w.service.signAction({ planId: plan.planId, fee: fee() });
     await w.service.exportSigned(boxId, exporter(w.files, "seal"));
     await expectMirror(w);
+    expect(w.service.walletStatus()).toMatchObject({ mirrorBehind: false, mirrorMessage: null });
     return { w, boxId, issued };
   }
 
@@ -1013,6 +1026,9 @@ describe("wallet mode: a mirror that fails for another reason than RECORD_BEHIND
     // what only reads still answers
     expect(w.service.listBoxes()).toHaveLength(1);
     expect(w.service.walletStatus().unlocked).toBe(true);
+    // the status says the device is ahead, and why, in the sentence the calls above refused with
+    expect(w.service.walletStatus()).toMatchObject({ mirrorBehind: true, mirrorMessage: expect.stringMatching(/This device is ahead of the wallet\./) });
+    expect(w.service.walletStatus().mirrorMessage).toMatch(cause);
     // while the cause is there the wallet does not unlock: it would be a wallet known to be behind its device
     w.service.lockWallet();
     const noUnlock = await refusal(() => w.service.unlockWallet(PASSWORD));
@@ -1032,11 +1048,13 @@ describe("wallet mode: a mirror that fails for another reason than RECORD_BEHIND
     // a synchronous change completes on the device; its mirror cannot be made
     w.service.setBoxLabel(boxId, "renamed");
     expect(w.service.boxDetail(boxId).label).toBe("renamed");
+    // the status says so at once: nothing is waited for
+    expect(w.service.walletStatus()).toMatchObject({ mirrorBehind: true, mirrorMessage: expect.stringMatching(/do not match the ledger.*This device is ahead of the wallet\./) });
     await expectDeviceAhead(w, boxId, /do not match the ledger/);
     // the cause gone: the next unlock adopts what the device holds, and the wallet is as the device is
     writeFileSync(bytesPath, good);
     const status = await w.service.unlockWallet(PASSWORD);
-    expect(status.unlocked).toBe(true);
+    expect(status).toMatchObject({ unlocked: true, mirrorBehind: false, mirrorMessage: null });
     const payload = await expectMirror(w);
     expect(payload.registry[0]!.label).toBe("renamed");
     const saved = await w.service.backupWallet(join(w.files, "late-backup.boxw"));
@@ -1055,6 +1073,7 @@ describe("wallet mode: a mirror that fails for another reason than RECORD_BEHIND
     writeFileSync(recordPath, "{not json");
     w.service.setBoxLabel(boxId, "renamed");
     expect(w.service.boxDetail(boxId).label).toBe("renamed");
+    expect(w.service.walletStatus()).toMatchObject({ mirrorBehind: true, mirrorMessage: expect.stringMatching(/cannot be read.*This device is ahead of the wallet\./) });
     await expectDeviceAhead(w, boxId, /cannot be read/);
     // the record whole again: this process's ledger keeps refusing a key whose record it could not read (a key it cannot account for is never used again), so the wallet still does not unlock here
     writeFileSync(recordPath, good);
@@ -1073,5 +1092,34 @@ describe("wallet mode: a mirror that fails for another reason than RECORD_BEHIND
     const saved = await again.service.backupWallet(join(again.files, "late-backup.boxw"));
     expect(saved.changesBehind).toBe(0);
     expect(again.service.listBoxes()).toHaveLength(1);
+    // the mirror that succeeded cleared it
+    expect(again.service.walletStatus()).toMatchObject({ mirrorBehind: false, mirrorMessage: null });
+  });
+
+  test("the wallet status says the device is ahead from the moment a mirror fails, and stops saying it when a later mirror succeeds", async () => {
+    const { w, boxId } = await signedWorld("mirror-behind");
+    const record = deviceLedger(w)[0]!;
+    const bytesPath = join(keysDir(w), record.bytes!.file);
+    const good = new Uint8Array(readFileSync(bytesPath));
+    const damaged = new Uint8Array(good);
+    damaged[damaged.length - 1] ^= 0xff;
+    writeFileSync(bytesPath, damaged);
+    // level until the change that cannot be mirrored
+    expect(w.service.walletStatus()).toMatchObject({ mirrorBehind: false, mirrorMessage: null });
+    w.service.setBoxLabel(boxId, "first");
+    // seen at once, before anything waited for a mirror; it is the sentence the next call refuses with
+    const status = w.service.walletStatus();
+    const sentence = status.mirrorMessage ?? "";
+    expect(status).toMatchObject({ unlocked: true, mirrorBehind: true });
+    expect(sentence).toMatch(/do not match the ledger.*This device is ahead of the wallet\./);
+    const next = await refusal(() => w.service.backupWallet(join(w.files, "late-backup.boxw")));
+    expect(next?.code).toBe("WALLET");
+    expect(next?.message).toBe(sentence);
+    // the cause gone and the mirror made (the unlock tries again): cleared
+    writeFileSync(bytesPath, good);
+    w.service.lockWallet();
+    expect(await w.service.unlockWallet(PASSWORD)).toMatchObject({ unlocked: true, mirrorBehind: false, mirrorMessage: null });
+    const payload = await expectMirror(w);
+    expect(payload.registry[0]!.label).toBe("first");
   });
 });
