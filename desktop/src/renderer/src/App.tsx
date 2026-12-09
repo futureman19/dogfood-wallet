@@ -3,6 +3,7 @@ import type { AppInfoDto, BoxAction, SettingsDto } from "../../shared/types";
 import { api } from "./api";
 import { ErrorBox } from "./ui";
 import { DeskShell } from "./DeskShell";
+import { Safety } from './screens/Safety';
 import { FirstRun } from "./screens/FirstRun";
 import { Boxes, ImportBox } from "./screens/Boxes";
 import { BoxDetail } from "./screens/BoxDetail";
@@ -12,6 +13,7 @@ import { Ledger } from "./screens/Ledger";
 import { SettingsScreen } from "./screens/SettingsScreen";
 
 export type Screen =
+  | { name: 'safety' }
   | { name: "boxes" }
   | { name: "import"; chain?: boolean }
   | { name: "box"; boxId: string }
@@ -54,8 +56,8 @@ export function App() {
 
   return (
     <Nav.Provider value={{ go: setScreen, settings, reloadSettings: loadSettings, refreshBoxes: () => setBoxesTick((t) => t + 1), boxesTick }}>
-      <DeskShell ready={!!settings.firstRunAcknowledgedAt} section={screen.name==='settings'?'Settings':'BoxSV'} onSection={name=>setScreen(name==='boxes'?{name:'boxes'}:{name:'settings'})} collection={nav} broadcast={settings.allowBroadcast}>
-          <nav className="subnav" aria-label="BoxSV" hidden={!settings.firstRunAcknowledgedAt || screen.name==='settings'}>
+      <DeskShell ready={!!settings.firstRunAcknowledgedAt} section={screen.name==='settings'?'Settings':screen.name==='safety'?'Safety':'BoxSV'} onSection={name=>setScreen(name==='safety'?{name:'safety'}:name==='boxes'?{name:'boxes'}:{name:'settings'})} collection={nav} broadcast={settings.allowBroadcast}>
+          <nav className="subnav" aria-label="BoxSV" hidden={!settings.firstRunAcknowledgedAt || screen.name==='settings' || screen.name==='safety'}>
             {tabs.filter(([,s])=>s.name!=='settings').map(([label, s]) => (
               <button key={s.name} aria-current={active(s) ? 'page' : undefined} className={active(s) ? "active" : ""} onClick={() => setScreen(s)}>
                 {label}
@@ -65,7 +67,7 @@ export function App() {
 
           {!settings.firstRunAcknowledgedAt ? (
             <FirstRun />
-          ) : screen.name === "boxes" ? (
+          ) : screen.name === 'safety' ? <Safety/> : screen.name === "boxes" ? (
             <Boxes />
           ) : screen.name === "import" ? (
             <ImportBox chain={screen.chain} />

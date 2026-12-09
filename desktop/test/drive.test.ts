@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import {safetyJourney,restartSafety} from './drive-journey';
 import { assertDriveJourney, launchDrive, prepareDriveJourney, ownerMoveJourney, prepareStatusRecords, waitingScreens } from "./drive-journey";
 
 // End-to-end UI drive (opt-in: BOXSV_SMOKE=1 after `bun run build`): the real Electron binary runs
@@ -48,6 +49,7 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         const ownerDir=join(parent,'owner-wallet');
         const owners=await ownerMoveJourney(parent,ownerDir);
         const ownerResult=join(parent,'owner-result.json');
+        writeFileSync(owners.stepsPath,JSON.stringify([...JSON.parse(readFileSync(owners.stepsPath,'utf8')),...safetyJourney]));
         const code=await launchDrive(ELECTRON,[...OFFLINE,ENTRY],{dataDir:ownerDir,resultPath:ownerResult,journey:owners,shots});
         const details=JSON.parse(readFileSync(ownerResult,'utf8'));
         if(details.checks.drive!=='ok') console.error(JSON.stringify(details,null,2));
@@ -63,6 +65,8 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         const provenance = 'Applied on your word · not checked by this wallet';
         writeFileSync(owners.stepsPath, JSON.stringify([{wait:600},...extra,{click:watched.label},{click:'Where is my move?'},{text:'Check the chain'},{notext:apply},{shot:'status-watched'},...waitingScreens,{click:'Back to the Box'},{click:'Boxes'},{click:outside.label},{click:'Where is my move?'},{text:apply},{notext:'Check the chain'},{click:apply},{text:provenance},{text:'Download signed file'},{shot:'status-owner-applied'},{click:'Ledger'},{text:provenance}]));
         const statusResult = join(parent,'status-result.json');
+        const [startup,...remainder]=JSON.parse(readFileSync(owners.stepsPath,'utf8'));
+        writeFileSync(owners.stepsPath,JSON.stringify([startup,...restartSafety,...remainder]));
         const statusCode = await launchDrive(ELECTRON,[...OFFLINE,ENTRY],{dataDir:ownerDir,resultPath:statusResult,journey:owners,shots});
         const status = JSON.parse(readFileSync(statusResult,'utf8'));
         if (status.checks.drive !== 'ok') console.error(status);
