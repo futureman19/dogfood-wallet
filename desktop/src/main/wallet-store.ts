@@ -481,6 +481,8 @@ export interface WalletRecords {
   nextLine: number;
   /** The Box-to-line map, ascending by index, as the wallet holds it. */
   lines: LineRecord[];
+  /** The Box records the wallet mirrors, as the wallet holds them. */
+  registry: WalletBoxRecord[];
   /** The ledger records the wallet mirrors, ascending by keyId. */
   ledger: LedgerRecord[];
   /** The signed bytes the wallet mirrors, ascending by id. */
@@ -1403,8 +1405,8 @@ export class WalletStore {
   }
 
   /**
-   * Read-only copies of what the wallet holds for the service: the key counter, the line map, and the
-   * ledger records and archived bytes the service mirrors into the wallet. Only while unlocked
+   * Read-only copies of what the wallet holds for the service: the key counter, the line map, the
+   * Box records it mirrors, and the ledger records and archived bytes the service mirrors into the wallet. Only while unlocked
    * (LOCKED otherwise). Nothing here is secret, and nothing returned changes the wallet: the service
    * reads the lines and the counter to bind a Box to a key line, and the mirrored ledger to bring the
    * device and the wallet to agree at unlock.
@@ -1414,6 +1416,7 @@ export class WalletStore {
     return {
       nextLine: session.payload.nextLine,
       lines: structuredClone(session.payload.lines),
+      registry: structuredClone(session.payload.registry),
       ledger: structuredClone(session.payload.ledger),
       archive: structuredClone(session.payload.archive),
     };

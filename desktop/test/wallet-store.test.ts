@@ -1374,7 +1374,7 @@ describe("what the service reads from the store", () => {
     store.lock();
     refusalNow(() => store.records(), "LOCKED", /locked/, "records while locked");
     await store.unlock(PASSPHRASE);
-    expect(store.records()).toEqual({ nextLine: 0, lines: [], ledger: [], archive: [] });
+    expect(store.records()).toEqual({ nextLine: 0, lines: [], registry: [], ledger: [], archive: [] });
     const id = await store.receiveId("first");
     const move = signedMove(1);
     await store.update({ registry: [boxRecord(1)], ledger: [move.ledger], archive: [move.archive] });
@@ -1382,6 +1382,7 @@ describe("what the service reads from the store", () => {
     const expected: WalletRecords = {
       nextLine: 1,
       lines: [{ boxId: null, index: 0, keyIds: [], label: "first", receiveKeyId: id.keyId, startGen: null, state: "issued" }],
+      registry: [boxRecord(1)],
       ledger: [move.ledger],
       archive: [move.archive],
     };
@@ -1394,6 +1395,7 @@ describe("what the service reads from the store", () => {
     expect(shown.includes(toHex(fromHex(opened.boxSeed)))).toBe(false);
     // copies: what the caller does with them does not reach the wallet
     records.lines.push({ boxId: null, index: 9, keyIds: [], label: "changed", receiveKeyId: "00".repeat(32), startGen: null, state: "issued" });
+    records.registry.length = 0;
     records.ledger.length = 0;
     records.archive[0]!.tx = "00";
     records.nextLine = 99;
