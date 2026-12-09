@@ -1,0 +1,10 @@
+.safety-view .agent-ticket { max-width:780px;padding:26px 28px 26px 116px;background:linear-gradient(180deg,#43ee93,#30dc80);color:#0b100d }
+[data-safety=request] .actions button:first-child:not(:only-child){font-weight:700}
+[data-safety=request] .actions button:nth-last-child(2){border-color:#dd856f}
+.agent-ticket .agent-stub { position:absolute;left:0;top:0;bottom:0;width:96px;padding-top:86px;text-align:center;border-right:2px dashed #0b100d55;font-weight:700; }
+.agent-ticket .agent-quote {font-size:24px;font-weight:700;margin-right:80px;color:inherit}
+.agent-ticket dl {display:grid;grid-template-columns:max-content 1fr;gap:8px 16px}
+.agent-ticket dd {margin:0;font-weight:650}
+.agent-ticket .agent-stamp {position:absolute;right:16px;top:16px;border:2px solid currentColor;padding:4px 8px;transform:rotate(5deg);text-transform:uppercase;font-weight:750}
+.agent-ticket p {color:inherit}
+@media(max-width:980px){.agent-ticket .agent-stub{position:static;border:0;padding:0}.agent-ticket .agent-quote{margin-right:0}}

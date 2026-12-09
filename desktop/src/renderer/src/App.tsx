@@ -13,15 +13,13 @@ import { Ledger } from "./screens/Ledger";
 import { SettingsScreen } from "./screens/SettingsScreen";
 
 export type Screen =
-  | { name: 'safety' }
-  | { name: "boxes" }
+  | { name: 'safety'|'agents'|'boxes'|'settings' }
   | { name: "import"; chain?: boolean }
   | { name: "box"; boxId: string }
   | { name: "action"; boxId: string; action: BoxAction }
   | { name: "backup"; boxId: string }
   | { name: "receive" }
-  | { name: "ledger" }
-  | { name: "settings" };
+  | { name: "ledger" };
 
 interface Ctx {
   go: (screen: Screen) => void;
@@ -56,8 +54,8 @@ export function App() {
 
   return (
     <Nav.Provider value={{ go: setScreen, settings, reloadSettings: loadSettings, refreshBoxes: () => setBoxesTick((t) => t + 1), boxesTick }}>
-      <DeskShell ready={!!settings.firstRunAcknowledgedAt} section={screen.name==='settings'?'Settings':screen.name==='safety'?'Safety':'BoxSV'} onSection={name=>setScreen(name==='safety'?{name:'safety'}:name==='boxes'?{name:'boxes'}:{name:'settings'})} collection={nav} broadcast={settings.allowBroadcast}>
-          <nav className="subnav" aria-label="BoxSV" hidden={!settings.firstRunAcknowledgedAt || screen.name==='settings' || screen.name==='safety'}>
+      <DeskShell ready={!!settings.firstRunAcknowledgedAt} section={screen.name==='settings'?'Settings':screen.name==='agents'?'Agents':screen.name==='safety'?'Safety':'BoxSV'} onSection={name=>setScreen({name})} collection={nav} broadcast={settings.allowBroadcast}>
+          <nav className="subnav" aria-label="BoxSV" hidden={!settings.firstRunAcknowledgedAt || ['agents','settings','safety'].includes(screen.name)}>
             {tabs.filter(([,s])=>s.name!=='settings').map(([label, s]) => (
               <button key={s.name} aria-current={active(s) ? 'page' : undefined} className={active(s) ? "active" : ""} onClick={() => setScreen(s)}>
                 {label}
@@ -67,7 +65,7 @@ export function App() {
 
           {!settings.firstRunAcknowledgedAt ? (
             <FirstRun />
-          ) : screen.name === 'safety' ? <Safety/> : screen.name === "boxes" ? (
+          ) : screen.name === 'safety' || screen.name==='agents' ? <Safety key={screen.name} initial={screen.name}/> : screen.name === "boxes" ? (
             <Boxes />
           ) : screen.name === "import" ? (
             <ImportBox chain={screen.chain} />

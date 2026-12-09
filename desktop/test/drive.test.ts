@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import {safetyJourney,restartSafety} from './drive-journey';
+import {agentJourney,safetyJourney,restartSafety} from './drive-journey';
 import { assertDriveJourney, launchDrive, prepareDriveJourney, ownerMoveJourney, prepareStatusRecords, waitingScreens } from "./drive-journey";
 
 // End-to-end UI drive (opt-in: BOXSV_SMOKE=1 after `bun run build`): the real Electron binary runs
@@ -41,6 +41,7 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
       const journey = await prepareDriveJourney(parent);
       try {
         const resultPath = join(parent, "result.json");
+        writeFileSync(journey.stepsPath,JSON.stringify([...JSON.parse(readFileSync(journey.stepsPath,'utf8')),...agentJourney]));
         const exitCode = await launchDrive(ELECTRON, [...OFFLINE, ENTRY], { dataDir, resultPath, journey, shots });
         const result = JSON.parse(readFileSync(resultPath, "utf8")) as { code: number; checks: Record<string, unknown> };
         if (result.checks.drive !== "ok") console.error(JSON.stringify(result, null, 2));
