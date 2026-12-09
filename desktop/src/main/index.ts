@@ -121,7 +121,7 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
   switch (method) {
     case 'fixtureRules': case 'fixtureDecision': {
       const path=join(dataDirectory(),'offline-training-rules.json');
-      const p=existsSync(path)?JSON.parse(readFileSync(path,'utf8')):initialRules;
+      const p=existsSync(path)?{...initialRules,...JSON.parse(readFileSync(path,'utf8'))}:initialRules;
       if(method==='fixtureRules') return p;
       const req=payload as ApiMap['fixtureDecision']['req'];
       if(req?.revision!==p.revision) throw Error('Rules changed. Reopen Safety before deciding.');
