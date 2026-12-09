@@ -47,7 +47,7 @@ export function SettingsScreen({info}: {info: AppInfoDto}) {
         <p>Keep the whole folder together, including payment records.</p>
       </article></section>
       <article className="panel"><div className="ey">About Dogfood Wallet</div><p className="tagline">Your agent’s first Bitcoin wallet.</p>
-        <p>Edition: Windows desktop, version {info.version}.</p></article>
+        <p className="muted">Edition: Windows desktop, version {info.version}.</p></article>
     </div>
   );
 }

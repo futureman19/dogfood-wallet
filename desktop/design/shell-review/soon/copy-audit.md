@@ -1,5 +1,7 @@
 # Coming soon · copy audit
 
+The titles use the design’s display type at 44 px on Access & payments and Makers, and 56 px on Gryd. The leads, taglines and release notes retain their own spacing.
+
 The eyebrow and picture stamp both say “Coming soon”. Each page ends its copy with “In the wallet later · Not available in this release”. All main copy and each labeled SVG come from the corresponding `whole-app` design. No substitutions, dates, form or in-page navigation.
 
 | Title | Lead | Chips |

@@ -2,6 +2,8 @@
 
 Reference: `whole-app/settings.html`. Both frames use the real switch; toggling it does not submit a transaction.
 
+The title and panel text use the design’s typography and spacing. Both switch messages use brass on the panel background, and the Edition line is muted. Their wording is unchanged.
+
 | Design main | App |
 |---|---|
 | Settings · This computer / Your installation | Verbatim. |
