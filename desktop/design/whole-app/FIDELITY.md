@@ -2,6 +2,8 @@
 
 > **D20 (owner, 2026-12-08): one backup for everything.** Box keys are made from the wallet’s own seed and covered by one wallet backup; per-Box key backups no longer exist in this design. Lines below that describe a per-key backup, a backup lock or a backup proof are history. Now: `detail` says “Unlock your wallet to move this Box” when the wallet is locked; `ready` says “Keys come from your wallet backup”; the receive ID comes straight from the wallet ([whole-app/MAP.md](whole-app/MAP.md)).
 
+> **Design ruling 10 (glm, 2026-12-09; dogfood-wallet#4).** On every decision page the action buttons sit **below** the green ticket, on the desk: brass primary, ember filled for stop, ember outline for deny, ghost for the quiet second choice - as `request.html` draws them and the app builds them. The five static decision pages (`stop`, `limit`, `raise`, `recipient`, `review`) now match: the buttons moved under the ticket, and the ticket carries who is asking (the name under the paw) and the **Needs you** stamp. A comparison sheet made before this change still shows the old static pages (buttons inside the ticket, paw only): that difference is not a defect.
+
 Baseline `3ff7fbe` (merged #8), not held slice 2. Compare [approved offline screens](../mockups/index.html) against [the captured desktop states](../slice-1/) and [renderer](../../src/renderer/src/). This is a source and captured-state audit, not a new runtime drive. Paths below are the mockup basenames and the corresponding PNG basenames. “Keep” records the reason for a deliberate difference; other differences are open, not approved exceptions.
 
 | Surface / evidence | Difference to close; what to preserve |
