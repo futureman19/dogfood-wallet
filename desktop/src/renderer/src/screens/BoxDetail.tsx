@@ -214,7 +214,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
             <Warning>The current key is quarantined (burned). No action can be planned with it, and this app offers no retry. See the Ledger screen.</Warning>
           ) : null}
           <div className="grid">
-            {([...(box.holder === 'self' ? OWNER_ACTIONS : []), ...(box.state.price !== '0' ? ['claim'] : [])] as BoxAction[]).filter(action => {
+            {([...(box.holder === 'self' ? OWNER_ACTIONS : []), ...(box.holder !== 'self' && box.state.price !== '0' ? ['claim'] : [])] as BoxAction[]).filter(action => {
               if (action === 'seal') return box.state.phase === 'PACKED';
               if (action === 'open') return box.state.phase === 'SEALED';
               if (action === 'reseal' || action === 'withdraw') return box.state.phase === 'OPENED';
@@ -255,7 +255,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
                   <td>{h.action}</td>
                   <td className="mono">{short(h.txid)}</td>
                   <td className="mono">{short(h.toKeyId)}</td>
-                  <td className="small">{h.at}</td>
+                  <td className="small"><time dateTime={h.at}>{new Date(h.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time></td>
                 </tr>
               ))}
             </tbody>
