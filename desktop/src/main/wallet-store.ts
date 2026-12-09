@@ -782,7 +782,7 @@ export class WalletStore {
       await this.#proveSetup(target, file, payload, password);
       this.#undisturbed(generation);
       // The record is written last: where there is a record, the wallet behind it is proven.
-      this.#writeRecord({ ...NO_MARKER, backupPath: target, backupRevision: payload.revision, backupSavedAt: this.#now().toISOString(), lockAfterMinutes: DEFAULT_LOCK_MINUTES, lastRevision: payload.revision });
+      this.#writeRecord({ ...NO_MARKER, backupPath: target, backupRevision: payload.revision, backupSavedAt: this.#now().toISOString(), lockAfterMinutes: this.#lockMinutes(), lastRevision: payload.revision });
       written.push(this.#markerPath);
       this.#adopt(payload, fileId, password);
       return this.status();
@@ -1045,7 +1045,7 @@ export class WalletStore {
     };
   }
 
-  /** Shows nothing: no path, no state of the wallet, and none of the private fields. */
+  /** Shows nothing but whether the wallet is locked: no path, and none of the private fields. */
   [INSPECT](): string {
     return this.#session !== null ? "WalletStore { unlocked }" : "WalletStore { locked }";
   }

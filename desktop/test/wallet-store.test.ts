@@ -457,6 +457,12 @@ describe("unlock and lock", () => {
     expect(WalletStore.open({ dataDir }).status().lockAfterMinutes).toBe(60);
     await store.unlock(PASSPHRASE);
     expect(minutes).toEqual([15, 60, 60]);
+    // a wallet set up on this device again keeps the idle lock this device was set to
+    store.close();
+    unlinkSync(join(dataDir, DEVICE));
+    const again = await openStore(dataDir).create(PASSPHRASE, join(temp(), "again.boxw"));
+    expect(again.lockAfterMinutes).toBe(60);
+    expect(recordOf(dataDir).lockAfterMinutes).toBe(60);
     refusalNow(() => openStore(temp()).setLockAfterMinutes(60), "WALLET_NONE", /no wallet on this computer/i, "the idle lock without a wallet");
   });
 
