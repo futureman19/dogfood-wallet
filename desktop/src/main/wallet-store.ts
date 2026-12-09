@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, statSync, unlinkSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { PrivateKey } from "@bsv/sdk";
 import { equalBytes, fromHex, isHex32, randomBytes, toHex, zero } from "../../../src/boxsv/core/bytes";
 import { deriveKeyId } from "../../../src/boxsv/core/derive";
@@ -8,15 +8,20 @@ import {
   WalletContainerError,
   atomicWrite,
   openWalletContainer,
+  openWalletContainerSession,
+  openWalletPayloadUnderKey,
   readWalletContainerInfo,
   sealWalletContainer,
+  sealWalletPayloadUnderKey,
   validateWalletPayload,
+  walletContainerFileId,
   walletPayloadBytes,
   type ArchiveEntry,
   type LineRecord,
   type WalletBoxRecord,
   type WalletContainerErrorCode,
   type WalletContainerInfo,
+  type WalletContainerSession,
   type WalletPayload,
 } from "../../../src/boxsv/core/wallet-container";
 
@@ -36,13 +41,21 @@ import {
 // One wallet has ONE 16-byte file identifier for its whole life: the device copy and every backup
 // file carry it, so a file can be told from another wallet's without a password.
 //
+// The owner's password is not kept after an opening. What the store keeps is the file's data key, as
+// 32 bytes it zeroes at lock, and the file's wrap header, and it writes every later file of the
+// wallet under them: a fresh payload nonce, the same wrap. So a change costs no key derivation, and
+// every file still opens with the owner's password (specification §5.2 step 3).
+//
 // What the store promises:
 //   - a wallet is set up only when its backup has been PROVEN: the file is read back from disk and
 //     opened with the password. Any failure leaves no wallet behind;
 //   - nothing is returned before it is on disk: a receive ID, a ledger record or a Box record is
 //     written into the device copy first, and a write that fails leaves the old file complete;
-//   - the device copy is never swapped for an older one without a refusal (STALE_CONTAINER);
-//   - at lock the seed and the key are zeroed and the opened records are dropped;
+//   - a backup replaces an existing file only after the new file is proven, and only where the
+//     existing file is this wallet's own backup. Any other file there is left as it is;
+//   - the device copy is never swapped for an older one without a refusal (STALE_CONTAINER), and a
+//     restored wallet is adopted only after its device copy is proven;
+//   - at lock the seed, the key and the data key are zeroed and the opened records are dropped;
 //   - no secret is ever written in the clear, logged, or shown by JSON.stringify or inspect.
 //
 // NOT BUILT HERE, because no decision covers it: the check of specification section 5.3 (a receive ID
@@ -87,13 +100,17 @@ export type WalletStoreErrorCode =
   | "WRONG_PASSWORD"
   /** At setup: fewer than 12 characters and fewer than 6 words. */
   | "PASSWORD_TOO_SHORT"
-  /** At setup: the backup written to the owner's path did not open as this wallet. No wallet was kept. */
+  /** At setup, or at restore: the file this computer wrote did not open as the wallet just made or restored. No wallet was kept. */
   | "PROOF_FAILED"
   /** At unlock: the wallet file on this computer is older than what this computer last wrote. */
   | "STALE_CONTAINER"
   /** A file in the sealed two-of-three share form: that form is not built in this version. */
   | "SHARE_FORM_NOT_BUILT"
-  /** A file could not be read or written. */
+  /** At backupAgain: the new file did not prove out, so it never took the target's name. The previous backup was not touched. */
+  | "BACKUP_NOT_SAVED"
+  /** A wallet file or a backup was written, but the public record could not be written after it. The wallet is saved; its note file is behind. */
+  | "RECORD_BEHIND"
+  /** A file could not be read or written, and nothing was changed by it. */
   | "IO"
   /** A file, a record, or the public record file is not a valid wallet. */
   | "PAYLOAD";
@@ -137,7 +154,8 @@ const shown = (value: unknown): string => JSON.stringify(value) ?? "undefined";
 // At unlock the owner chose no file, so a wrong password and a damaged file are one refusal (decision
 // E). At restore the owner picked the file, so it is judged as a file and only the wrap names the
 // password. The share form is recognised from the public header and refused before any password is
-// used. At setup the proof failed, whatever the container said: that is PROOF_FAILED.
+// used. At setup and at restore the proof failed, whatever the container said: that is PROOF_FAILED.
+// At backupAgain the new file did not prove out, whatever the container said: that is BACKUP_NOT_SAVED.
 
 type CodeMap = Record<WalletContainerErrorCode, WalletStoreErrorCode>;
 type WordMap = Record<WalletContainerErrorCode, string>;
@@ -281,6 +299,43 @@ function emptyPayload(createdAt: string): WalletPayload {
   };
 }
 
+/**
+ * Whether two wallets are the same record, by their canonical bytes. Both byte buffers hold secrets
+ * and are zeroed before this returns or throws. Throws where either is not a valid wallet.
+ */
+function sameWallet(a: WalletPayload, b: WalletPayload): boolean {
+  const mine = walletPayloadBytes(a);
+  let theirs: Uint8Array | null = null;
+  try {
+    theirs = walletPayloadBytes(b);
+    return equalBytes(mine, theirs);
+  } finally {
+    zero(mine);
+    if (theirs !== null) zero(theirs);
+  }
+}
+
+/** The container's own sentence of a refusal, whatever it is; never a secret. */
+const saidBy = (error: unknown): string => (error instanceof WalletContainerError ? containerDetail(error) : detailOf(error));
+
+/**
+ * After a rename, the folder's entry is flushed too, where the system supports it (Windows does
+ * not). Best effort: the file is in place under its name by then, and that is not undone.
+ */
+function syncDirectoryOf(dir: string): void {
+  if (process.platform === "win32") return;
+  try {
+    const fd = openSync(dir, "r");
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    /* nothing more can be done for the folder's entry */
+  }
+}
+
 // ---- The public record ------------------------------------------------------------------------------------------
 
 /** What the data directory remembers in the clear. No secret: a path, three numbers and a time. */
@@ -356,14 +411,21 @@ interface Session {
   /** Public: the same in every copy of this wallet. */
   fileId: Uint8Array;
   /**
-   * The owner's password, kept while the wallet is unlocked because every re-seal of the device copy
-   * and every backup is a production seal under that password (decisions H and I). A JavaScript string
-   * cannot be zeroed: at lock the reference is dropped, and that is all that can be done for it.
+   * 32 bytes. The data key the device copy is sealed under. Owned by the store, and zeroed at lock.
+   * Every later file of this wallet is sealed under it, with the wrap header below: that is why the
+   * owner's password is kept nowhere after the opening.
    */
-  password: string;
+  dataKey: Uint8Array;
+  /** Public bytes: the device copy's bytes up to its payload nonce. Every later file of this wallet carries this wrap, so each still opens with the owner's password. */
+  wrapHeader: Uint8Array;
 }
 
-/** Seals a payload under a password with the file identifier of one wallet. The production seal; the tests run the container's floor scrypt cost through this type. */
+/**
+ * Seals the FIRST file of a wallet under its password with the wallet's file identifier: the seal of
+ * setup. The production seal; the tests run the container's floor scrypt cost through this type. No
+ * later file goes through it: those are written under the session's data key
+ * (`sealWalletPayloadUnderKey`), with no password and no derivation.
+ */
 export type WalletSealer = (payload: WalletPayload, password: string, fileId: Uint8Array) => Promise<Uint8Array>;
 
 const productionSeal: WalletSealer = (payload, password, fileId) => sealWalletContainer(payload, password, { fileId });
@@ -410,12 +472,14 @@ export interface WalletStatus {
  * the container's floor scrypt cost and a short idle interval; production code cannot reach either.
  */
 export interface WalletStoreTestOptions {
-  /** Replaces the production seal. */
+  /** Replaces the production seal of setup. */
   seal: WalletSealer;
   /** Replaces the idle interval that `lockAfterMinutes` stands for. */
   idleMs?: (minutes: LockMinutes) => number;
-  /** Runs right after the setup backup was written and before it is proven: the tests damage the file there. */
+  /** Runs right after a backup file was written and before it is proven: at setup for the backup itself, at backupAgain for its temporary file. The tests damage the file there. */
   afterBackupWritten?: (backupPath: string) => void;
+  /** Runs right after restoreFrom wrote the device copy and before it is proven. The tests damage the file there. */
+  afterDeviceWritten?: (devicePath: string) => void;
 }
 
 export interface WalletStoreOptions {
@@ -454,6 +518,7 @@ export class WalletStore {
   readonly #seal: WalletSealer;
   readonly #idleMs: (minutes: LockMinutes) => number;
   readonly #afterBackupWritten: ((backupPath: string) => void) | undefined;
+  readonly #afterDeviceWritten: ((devicePath: string) => void) | undefined;
   /** The public record as last read or written; null when there is none. */
   #marker: Marker | null = null;
   /** Set when the public record exists but could not be understood. It is thrown where the record is needed. */
@@ -481,10 +546,12 @@ export class WalletStore {
       if (!test || typeof test !== "object" || typeof test.seal !== "function") refuse("ARGUMENT", "the test seal must be a function");
       if (test.idleMs !== undefined && typeof test.idleMs !== "function") refuse("ARGUMENT", "the test idle interval must be a function");
       if (test.afterBackupWritten !== undefined && typeof test.afterBackupWritten !== "function") refuse("ARGUMENT", "the test hook must be a function");
+      if (test.afterDeviceWritten !== undefined && typeof test.afterDeviceWritten !== "function") refuse("ARGUMENT", "the test hook must be a function");
     }
     this.#seal = test?.seal ?? productionSeal;
     this.#idleMs = test?.idleMs ?? idleLockMs;
     this.#afterBackupWritten = test?.afterBackupWritten;
+    this.#afterDeviceWritten = test?.afterDeviceWritten;
     if (existsSync(this.#markerPath)) {
       try {
         this.#marker = parseMarker(readFileSync(this.#markerPath, "utf8"), this.#markerPath);
@@ -519,13 +586,87 @@ export class WalletStore {
   }
 
   /**
-   * This store never replaces a file that is already there with a backup. An older backup still opens
-   * the wallet it was made for, and a backup that is overwritten cannot be proven first.
+   * Setup never replaces a file that is already there with a backup: the first backup of a wallet
+   * is a new file. (A later backup may replace this wallet's own backup: `#mayReplace`.)
    */
   #refuseOccupied(target: string): void {
     if (existsSync(target)) {
-      refuse("ARGUMENT", `a file is already at ${target}. This app never replaces an existing file with a backup: choose another name or folder.`);
+      refuse("ARGUMENT", `a file is already at ${target}. Setup never replaces an existing file with a backup: choose another name or folder.`);
     }
+  }
+
+  /**
+   * What a later backup may replace. A file that is already at the target is left alone unless it is
+   * one of this wallet's own backups: a file that carries this wallet's file identifier (read in the
+   * clear, without a password), or the path this device recorded as the last backup. Anything else
+   * there is refused, and nothing is written.
+   *
+   * One thing more, so that a backup is never destroyed by an older one: where the existing file
+   * opens under this wallet's data key and holds a wallet that is AHEAD of the one on this computer,
+   * it is not replaced. That is the file to restore from, not to write over.
+   */
+  #mayReplace(target: string, session: Session, record: Marker | null): void {
+    if (!existsSync(target)) return;
+    const recorded = record?.backupPath != null && this.#samePath(record.backupPath, target);
+    // The identifier is read from the first bytes, so a file of any size is judged without being read whole.
+    const claimed = this.#claimedFileId(target, recorded);
+    if (claimed === null || !equalBytes(claimed, session.fileId)) {
+      if (recorded) return;
+      refuse("ARGUMENT", `another file is already at ${target}. This app replaces only a backup of this wallet: choose another name or folder.`);
+    }
+    // A file no longer than any wallet file is opened under this wallet's key, to compare revisions.
+    let size: number;
+    try {
+      size = statSync(target).size;
+    } catch (error) {
+      if (recorded) return;
+      refuse("ARGUMENT", `a file is already at ${target} and could not be read (${saidBy(error)}), so it is not replaced. Choose another name or folder.`);
+    }
+    if (size > MAX_WALLET_FILE_BYTES) return;
+    let theirs: WalletPayload | null = null;
+    try {
+      theirs = openWalletPayloadUnderKey(readFileSync(target), session.dataKey);
+    } catch {
+      /* sealed under another wrap, or damaged: the rule above already allows the replace */
+    }
+    if (theirs !== null && theirs.revision > session.payload.revision) {
+      refuse(
+        "ARGUMENT",
+        `the backup that is already at ${target} is ${theirs.revision - session.payload.revision} changes ahead of the wallet on this computer (revision ${theirs.revision} against ${session.payload.revision}). It is not replaced. Restore from it, or save under another name.`,
+      );
+    }
+  }
+
+  /**
+   * The file identifier a file at `path` claims to carry, read from its first bytes and without a
+   * password, or null where the file is too short to hold one, does not start with the magic, or
+   * cannot be opened. `recorded` turns a file that cannot be opened into no refusal: the path is
+   * this device's own then, whatever stands there.
+   */
+  #claimedFileId(path: string, recorded: boolean): Uint8Array | null {
+    // More than the magic, the format version and the identifier take: a file of any size is judged by its head.
+    const head = new Uint8Array(64);
+    let fd: number;
+    try {
+      fd = openSync(path, "r");
+    } catch (error) {
+      if (recorded) return null;
+      refuse("ARGUMENT", `a file is already at ${path} and could not be read (${saidBy(error)}), so it is not replaced. Choose another name or folder.`);
+    }
+    let read = 0;
+    try {
+      while (read < head.length) {
+        const got = readSync(fd, head, read, head.length - read, read);
+        if (got === 0) break;
+        read += got;
+      }
+    } catch (error) {
+      if (recorded) return null;
+      refuse("ARGUMENT", `a file is already at ${path} and could not be read (${saidBy(error)}), so it is not replaced. Choose another name or folder.`);
+    } finally {
+      closeSync(fd);
+    }
+    return walletContainerFileId(head.subarray(0, read));
   }
 
   /** The public record, or the refusal of one that could not be understood. */
@@ -542,6 +683,19 @@ export class WalletStore {
     }
     this.#marker = marker;
     this.#markerFailure = null;
+  }
+
+  /**
+   * Writes the public record after a wallet file or a backup was written. Where that record cannot be
+   * written, the file IS saved and the record is behind it. That is RECORD_BEHIND, never IO, so that
+   * the app can tell a saved wallet whose note file is behind apart from a change that wrote nothing.
+   */
+  #writeRecordBehind(marker: Marker, saved: string, advice: string): void {
+    try {
+      this.#writeRecord(marker);
+    } catch (error) {
+      throw new WalletStoreError("RECORD_BEHIND", `${saved}, but the wallet's note file is behind: ${detailOf(error)}. ${advice}`);
+    }
   }
 
   /** Reads a wallet file. A file too long to be one is refused with `longCode` before it is read into memory. */
@@ -591,11 +745,6 @@ export class WalletStore {
     return session;
   }
 
-  /** LOCKED when the wallet was locked since `session` was taken: what was in flight writes nothing. */
-  #stillOpen(session: Session): void {
-    if (this.#session !== session) refuse("LOCKED", "the wallet was locked while this was running. Nothing was written.");
-  }
-
   /** LOCKED when any lock arrived since the call was made. */
   #undisturbed(generation: number): void {
     if (this.#generation !== generation) refuse("LOCKED", "the wallet was locked while this was running. Nothing was written.");
@@ -608,7 +757,7 @@ export class WalletStore {
     }
   }
 
-  /** Zeroes the seed and the key and drops the opened records. Tells the listener nothing: `lock` does. */
+  /** Zeroes the seed, the key and the data key, and drops the opened records. Tells the listener nothing: `lock` does. */
   #dropSession(): void {
     this.#clearTimer();
     const session = this.#session;
@@ -616,6 +765,7 @@ export class WalletStore {
     if (session !== null) {
       zero(session.seed);
       zero(session.key);
+      zero(session.dataKey);
     }
   }
 
@@ -635,8 +785,14 @@ export class WalletStore {
     this.#timer = timer;
   }
 
-  /** Makes `payload` the open session: the seed and the key as zeroable buffers, the file identifier, the password for re-seals. */
-  #adopt(payload: WalletPayload, fileId: Uint8Array, password: string): void {
+  /**
+   * Makes `payload` the open session: the seed and the key as zeroable buffers, the file identifier,
+   * and the data key and wrap header every later file of this wallet is written under.
+   *
+   * Takes ownership of `dataKey` whatever happens. On a failure it is zeroed here; otherwise the
+   * store zeroes it at the next lock, together with the seed and the key.
+   */
+  #adopt(payload: WalletPayload, fileId: Uint8Array, dataKey: Uint8Array, wrapHeader: Uint8Array): void {
     const seed = new Uint8Array(SEED_BYTES);
     const key = new Uint8Array(BSV_KEY_BYTES);
     try {
@@ -646,10 +802,11 @@ export class WalletStore {
     } catch (error) {
       zero(seed);
       zero(key);
+      zero(dataKey);
       refuse("PAYLOAD", `the wallet file holds a key this version cannot read (${detailOf(error)})`);
     }
     this.#dropSession();
-    this.#session = { payload, seed, key, fileId: new Uint8Array(fileId), password };
+    this.#session = { payload, seed, key, fileId: new Uint8Array(fileId), dataKey, wrapHeader: new Uint8Array(wrapHeader) };
     this.#arm();
   }
 
@@ -674,24 +831,114 @@ export class WalletStore {
   }
 
   /**
-   * Writes `next` as the device copy. The device copy is the record: once it is written the wallet IS
-   * the new state, whatever happens after. The public record's `lastRevision` follows it. If that
-   * second write fails the call throws IO with the wallet file already written: the caller's next
-   * attempt starts from the file, never from an older memory of it.
+   * Writes `next` as the device copy: sealed under the session's data key, with the same wrap, so no
+   * password and no key derivation are involved. It is synchronous, so no lock can arrive halfway.
+   *
+   * The device copy is the record: once it is written the wallet IS the new state, whatever happens
+   * after. The public record's `lastRevision` follows it. If that second write fails the call throws
+   * RECORD_BEHIND with the wallet file already written: the caller's next attempt starts from the
+   * file, never from an older memory of it.
    */
-  async #persist(session: Session, next: WalletPayload): Promise<void> {
+  #persist(session: Session, next: WalletPayload): void {
     // Refused before the wallet file is touched: a public record that cannot be trusted must not be left behind by a new wallet file.
-    this.#record();
-    const file = await this.#sealWallet(next, session.password, session.fileId);
-    this.#stillOpen(session);
+    const record = this.#record() ?? NO_MARKER;
+    let file: Uint8Array;
+    try {
+      file = sealWalletPayloadUnderKey(next, session.dataKey, session.wrapHeader);
+    } catch (error) {
+      throw fromContainer(error, SEAL_CODE, SEAL_WORDS);
+    }
     try {
       atomicWrite(this.#devicePath, file);
     } catch (error) {
       throw io(error, `the wallet file (${this.#devicePath}) could not be written. Nothing was changed`);
     }
     session.payload = next;
-    // The record as it is now: the idle lock may have been changed while the file was being sealed.
-    this.#writeRecord({ ...(this.#record() ?? NO_MARKER), lastRevision: next.revision });
+    this.#writeRecordBehind({ ...record, lastRevision: next.revision }, `The wallet is saved: the wallet file on this computer holds revision ${next.revision}`, "Nothing of the wallet is lost; the next change writes the record again.");
+  }
+
+  /**
+   * Writes a backup under a temporary name beside its target (`target.<12 hex>.part`), created
+   * exclusively and flushed to disk. The name is returned: nothing at the target has changed.
+   */
+  #writeTemporary(target: string, file: Uint8Array): string {
+    const notSaved = (why: string): WalletStoreError => new WalletStoreError("BACKUP_NOT_SAVED", `The backup was not saved: ${why}. The previous backup was not touched.`);
+    const dir = dirname(target);
+    try {
+      mkdirSync(dir, { recursive: true });
+    } catch (error) {
+      throw notSaved(`the folder ${dir} could not be reached (${saidBy(error)})`);
+    }
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const temp = `${target}.${toHex(randomBytes(6))}.part`;
+      let fd: number;
+      try {
+        fd = openSync(temp, "wx", 0o600);
+      } catch (error) {
+        if ((error as { code?: unknown } | null)?.code === "EEXIST") continue;
+        throw notSaved(`no file could be written beside ${target} (${saidBy(error)})`);
+      }
+      try {
+        try {
+          writeFileSync(fd, file);
+          fsyncSync(fd);
+        } finally {
+          closeSync(fd);
+        }
+        return temp;
+      } catch (error) {
+        throw this.#afterCleanup(notSaved(`the file written beside ${target} could not be completed (${saidBy(error)})`), this.#removeAll([temp]));
+      }
+    }
+    throw notSaved(`no free temporary name was found beside ${target}`);
+  }
+
+  /**
+   * Saves a sealed backup so that the target only ever names a file that has been proven:
+   *   1. the new file is written under a temporary name in the same folder;
+   *   2. it is read back and must equal the sealed bytes;
+   *   3. it is opened under the session's data key and must carry the session's wallet;
+   *   4. only then is it renamed over the target, in one replace.
+   * Any failure removes the temporary file, leaves the target exactly as it was, and throws
+   * BACKUP_NOT_SAVED, whose message says so.
+   */
+  #saveBackupProven(target: string, file: Uint8Array, session: Session): void {
+    const notSaved = (why: string): WalletStoreError => new WalletStoreError("BACKUP_NOT_SAVED", `The backup was not saved: ${why}. The previous backup was not touched.`);
+    let temp: string | null = null;
+    try {
+      temp = this.#writeTemporary(target, file);
+      this.#afterBackupWritten?.(temp);
+      let readBack: Uint8Array;
+      try {
+        readBack = readFileSync(temp);
+      } catch (error) {
+        throw notSaved(`the file written for ${target} could not be read back (${saidBy(error)})`);
+      }
+      if (!equalBytes(readBack, file)) throw notSaved(`the file written for ${target} did not read back as it was written`);
+      let theirs: WalletPayload;
+      try {
+        theirs = openWalletPayloadUnderKey(readBack, session.dataKey);
+      } catch (error) {
+        throw notSaved(`the file written for ${target} does not open as this wallet (${saidBy(error)})`);
+      }
+      let same: boolean;
+      try {
+        same = sameWallet(session.payload, theirs);
+      } catch (error) {
+        throw notSaved(`the file written for ${target} could not be compared with the wallet (${saidBy(error)})`);
+      }
+      if (!same) throw notSaved(`the file written for ${target} holds another wallet than the one on this computer`);
+      try {
+        renameSync(temp, target);
+      } catch (error) {
+        throw notSaved(`the proven file could not be moved onto ${target} (${saidBy(error)})`);
+      }
+      temp = null;
+      // Best effort: by now the file is in place under its name, as `atomicWrite` leaves it too.
+      syncDirectoryOf(dirname(target));
+    } catch (error) {
+      throw this.#afterCleanup(error, this.#removeAll(temp !== null ? [temp] : []));
+    }
   }
 
   /** Removes what a failed setup or restore wrote. Returns what could not be removed. */
@@ -717,8 +964,15 @@ export class WalletStore {
 
   // ---- setup ----------------------------------------------------------------------------------------------------
 
-  /** The proof: the backup is read back from disk, must equal the device copy, must open with the password, and must carry the wallet just made. */
-  async #proveSetup(target: string, file: Uint8Array, payload: WalletPayload, password: string): Promise<void> {
+  /**
+   * The proof: the backup is read back from disk, must equal the device copy, must open with the
+   * password, and must carry the wallet just made.
+   *
+   * Returns the data key and the wrap header the proven file is sealed under, for the session. The
+   * CALLER OWNS THAT KEY from here on. When this throws, nothing is left alive: the container has
+   * wiped every key of a failed opening, and the key of an opening that succeeded is zeroed here.
+   */
+  async #proveSetup(target: string, file: Uint8Array, payload: WalletPayload, password: string): Promise<{ dataKey: Uint8Array; wrapHeader: Uint8Array }> {
     const failed = (why: string): WalletStoreError => new WalletStoreError("PROOF_FAILED", `The backup did not restore: ${why}. No wallet was kept, so there is nothing to lose.`);
     let device: Uint8Array;
     let backup: Uint8Array;
@@ -730,26 +984,24 @@ export class WalletStore {
     }
     if (!equalBytes(device, file)) throw failed("the wallet file on this computer did not read back as it was written");
     if (!equalBytes(backup, file)) throw failed(`the file saved at ${target} did not read back as it was written`);
-    let opened: WalletPayload;
+    let opened: WalletContainerSession;
     try {
-      opened = await openWalletContainer(backup, password);
+      opened = await openWalletContainerSession(backup, password);
     } catch (error) {
-      throw failed(`the file saved at ${target} could not open this wallet (${error instanceof WalletContainerError ? containerDetail(error) : detailOf(error)})`);
+      throw failed(`the file saved at ${target} could not open this wallet (${saidBy(error)})`);
     }
     let same: boolean;
     try {
-      const mine = walletPayloadBytes(payload);
-      const theirs = walletPayloadBytes(opened);
-      try {
-        same = equalBytes(mine, theirs);
-      } finally {
-        zero(mine);
-        zero(theirs);
-      }
+      same = sameWallet(payload, opened.payload);
     } catch (error) {
-      throw failed(`the wallet just made could not be compared with its backup (${error instanceof WalletContainerError ? containerDetail(error) : detailOf(error)})`);
+      zero(opened.dataKey);
+      throw failed(`the wallet just made could not be compared with its backup (${saidBy(error)})`);
     }
-    if (!same) throw failed(`the file saved at ${target} holds another wallet than the one just made`);
+    if (!same) {
+      zero(opened.dataKey);
+      throw failed(`the file saved at ${target} holds another wallet than the one just made`);
+    }
+    return { dataKey: opened.dataKey, wrapHeader: opened.wrapHeader };
   }
 
   async #setup(password: string, backupPath: string, generation: number): Promise<WalletStatus> {
@@ -779,12 +1031,18 @@ export class WalletStore {
       }
       written.push(target);
       this.#afterBackupWritten?.(target);
-      await this.#proveSetup(target, file, payload, password);
-      this.#undisturbed(generation);
-      // The record is written last: where there is a record, the wallet behind it is proven.
-      this.#writeRecord({ ...NO_MARKER, backupPath: target, backupRevision: payload.revision, backupSavedAt: this.#now().toISOString(), lockAfterMinutes: this.#lockMinutes(), lastRevision: payload.revision });
-      written.push(this.#markerPath);
-      this.#adopt(payload, fileId, password);
+      const proven = await this.#proveSetup(target, file, payload, password);
+      // From here the data key of the proven file is this call's: kept by the session, or zeroed.
+      try {
+        this.#undisturbed(generation);
+        // The record is written last: where there is a record, the wallet behind it is proven.
+        this.#writeRecord({ ...NO_MARKER, backupPath: target, backupRevision: payload.revision, backupSavedAt: this.#now().toISOString(), lockAfterMinutes: this.#lockMinutes(), lastRevision: payload.revision });
+        written.push(this.#markerPath);
+      } catch (error) {
+        zero(proven.dataKey);
+        throw error;
+      }
+      this.#adopt(payload, fileId, proven.dataKey, proven.wrapHeader);
       return this.status();
     } catch (error) {
       throw this.#afterCleanup(error, this.#removeAll(written));
@@ -801,21 +1059,55 @@ export class WalletStore {
     // The owner chose no file here, so a wrong password and a damaged file are one refusal.
     const file = this.#readWalletFile(this.#devicePath, "the wallet file on this computer", "WRONG_PASSWORD");
     const info = this.#headerOf(file, UNLOCK_CODE, UNLOCK_WORDS);
-    let payload: WalletPayload;
+    let opened: WalletContainerSession;
     try {
-      payload = await openWalletContainer(file, password);
+      opened = await openWalletContainerSession(file, password);
     } catch (error) {
       throw fromContainer(error, UNLOCK_CODE, UNLOCK_WORDS);
     }
-    this.#undisturbed(generation);
-    if (record !== null && record.lastRevision !== null && record.lastRevision > payload.revision) {
-      refuse("STALE_CONTAINER", `The wallet file on this computer is older than the changes this computer made: it holds revision ${payload.revision} and this computer last wrote revision ${record.lastRevision}. Put back the current wallet file, or restore from your newest backup. Nothing was changed.`);
+    // From here the data key is this call's: kept by the session, or zeroed before a refusal.
+    try {
+      this.#undisturbed(generation);
+      if (record !== null && record.lastRevision !== null && record.lastRevision > opened.payload.revision) {
+        refuse("STALE_CONTAINER", `The wallet file on this computer is older than the changes this computer made: it holds revision ${opened.payload.revision} and this computer last wrote revision ${record.lastRevision}. Put back the current wallet file, or restore from your newest backup. Nothing was changed.`);
+      }
+      this.#adopt(opened.payload, fromHex(info.fileId), opened.dataKey, opened.wrapHeader);
+    } catch (error) {
+      zero(opened.dataKey);
+      throw error;
     }
-    this.#adopt(payload, fromHex(info.fileId), password);
     return this.status();
   }
 
   // ---- restore --------------------------------------------------------------------------------------------------
+
+  /**
+   * The proof of the device copy a restore wrote: it is read back, must equal the sealed bytes, must
+   * open with the password, and must carry the wallet that was restored.
+   */
+  async #proveDevice(deviceFile: Uint8Array, payload: WalletPayload, password: string): Promise<void> {
+    const failed = (why: string): WalletStoreError => new WalletStoreError("PROOF_FAILED", `The backup did not restore: ${why}. No wallet was kept on this computer.`);
+    let readBack: Uint8Array;
+    try {
+      readBack = readFileSync(this.#devicePath);
+    } catch (error) {
+      throw failed(`the wallet file on this computer could not be read back (${detailOf(error)})`);
+    }
+    if (!equalBytes(readBack, deviceFile)) throw failed("the wallet file on this computer did not read back as it was written");
+    let theirs: WalletPayload;
+    try {
+      theirs = await openWalletContainer(readBack, password);
+    } catch (error) {
+      throw failed(`the wallet file on this computer could not be opened with the password (${saidBy(error)})`);
+    }
+    let same: boolean;
+    try {
+      same = sameWallet(payload, theirs);
+    } catch (error) {
+      throw failed(`the wallet file on this computer could not be compared with the backup (${saidBy(error)})`);
+    }
+    if (!same) throw failed("the wallet file on this computer holds another wallet than the backup");
+  }
 
   async #restore(path: string, password: string, generation: number): Promise<WalletPayload> {
     const source = this.#backupTarget(path, "the backup path");
@@ -827,48 +1119,70 @@ export class WalletStore {
     // The owner picked this file, so it is judged as a file and only the wrap names the password.
     const file = this.#readWalletFile(source, "that backup file", "PAYLOAD");
     const info = this.#headerOf(file, RESTORE_CODE, RESTORE_WORDS);
-    let payload: WalletPayload;
+    let opened: WalletContainerSession;
     try {
-      payload = await openWalletContainer(file, password);
+      opened = await openWalletContainerSession(file, password);
     } catch (error) {
       throw fromContainer(error, RESTORE_CODE, RESTORE_WORDS);
     }
-    this.#undisturbed(generation);
+    const payload = opened.payload;
     const fileId = fromHex(info.fileId);
-    // The device copy is a fresh seal of the opened wallet under the file identifier the backup carries.
-    const deviceFile = await this.#sealWallet(payload, password, fileId);
-    this.#undisturbed(generation);
-    let handedOver: WalletPayload;
+    // A record that is already there is not this call's to remove.
+    const hadRecord = existsSync(this.#markerPath);
+    // From here the data key of the opened backup is this call's: kept by the session, or zeroed.
     try {
-      handedOver = structuredClone(payload);
+      this.#undisturbed(generation);
+      // The device copy is written under the data key and the wrap the backup carries: the same file
+      // identifier, a new payload nonce, and no password kept for what comes later.
+      let deviceFile: Uint8Array;
+      try {
+        deviceFile = sealWalletPayloadUnderKey(payload, opened.dataKey, opened.wrapHeader);
+      } catch (error) {
+        throw fromContainer(error, SEAL_CODE, SEAL_WORDS);
+      }
+      this.#undisturbed(generation);
+      let handedOver: WalletPayload;
+      try {
+        handedOver = structuredClone(payload);
+      } catch (error) {
+        refuse("PAYLOAD", `the restored wallet could not be handed over (${detailOf(error)})`);
+      }
+      try {
+        atomicWrite(this.#devicePath, deviceFile);
+      } catch (error) {
+        throw io(error, `the wallet file (${this.#devicePath}) could not be written. No wallet was kept on this computer`);
+      }
+      this.#afterDeviceWritten?.(this.#devicePath);
+      try {
+        // The device copy is proven before the wallet is adopted; the record is written last.
+        await this.#proveDevice(deviceFile, payload, password);
+        this.#undisturbed(generation);
+        this.#writeRecord({ ...NO_MARKER, backupPath: source, backupRevision: payload.revision, backupSavedAt: this.#now().toISOString(), lockAfterMinutes: this.#lockMinutes(), lastRevision: payload.revision });
+        this.#adopt(payload, fileId, opened.dataKey, opened.wrapHeader);
+      } catch (error) {
+        // Never a half-made wallet: the device copy this call wrote goes, and so does the record, unless a record was there before this call.
+        throw this.#afterCleanup(error, this.#removeAll(hadRecord ? [this.#devicePath] : [this.#devicePath, this.#markerPath]));
+      }
+      return handedOver;
     } catch (error) {
-      refuse("PAYLOAD", `the restored wallet could not be handed over (${detailOf(error)})`);
+      zero(opened.dataKey);
+      throw error;
     }
-    try {
-      atomicWrite(this.#devicePath, deviceFile);
-    } catch (error) {
-      throw io(error, `the wallet file (${this.#devicePath}) could not be written. No wallet was kept on this computer`);
-    }
-    try {
-      this.#writeRecord({ ...NO_MARKER, backupPath: source, backupRevision: payload.revision, backupSavedAt: this.#now().toISOString(), lockAfterMinutes: this.#lockMinutes(), lastRevision: payload.revision });
-    } catch (error) {
-      // Never a half-made wallet: without its record the device copy is removed again.
-      throw this.#afterCleanup(error, this.#removeAll([this.#devicePath]));
-    }
-    this.#adopt(payload, fileId, password);
-    return handedOver;
   }
 
   // ---- the public interface -------------------------------------------------------------------------------------
 
   /**
    * Sets the wallet up and leaves it unlocked. Makes the ordinary BSV key and an independent box seed,
-   * seals an empty wallet ONCE, writes those bytes to the device copy and to the owner's backup path,
-   * then PROVES the backup. Any failure removes the device copy, the public record and the backup file
-   * this call wrote, and throws PROOF_FAILED (a path that cannot be written throws IO).
+   * seals an empty wallet ONCE under the password, writes those bytes to the device copy and to the
+   * owner's backup path, then PROVES the backup. Any failure removes the device copy, the public record
+   * and the backup file this call wrote, and throws PROOF_FAILED (a path that cannot be written throws IO).
    *
-   * `backupPath` is absolute and names no existing file: this store never replaces a file with a
-   * backup. The password has at least 12 characters or at least 6 words (PASSWORD_TOO_SHORT).
+   * After the proof the password is not kept: the session holds the file's data key, as bytes it
+   * zeroes at lock, and writes every later file of the wallet under it and the same wrap.
+   *
+   * `backupPath` is absolute and names no existing file: setup never replaces a file with a backup.
+   * The password has at least 12 characters or at least 6 words (PASSWORD_TOO_SHORT).
    */
   create(password: string, backupPath: string): Promise<WalletStatus> {
     const generation = this.#generation;
@@ -887,7 +1201,7 @@ export class WalletStore {
     return this.#serial(() => this.#unlock(password, generation));
   }
 
-  /** Locks now: zeroes the seed and the key, drops the opened records, stops the idle timer. Tells the listener once, if the wallet was unlocked. */
+  /** Locks now: zeroes the seed, the key and the data key, drops the opened records, stops the idle timer. Tells the listener once, if the wallet was unlocked. */
   lock(): void {
     this.#generation++;
     const wasOpen = this.#session !== null;
@@ -899,6 +1213,32 @@ export class WalletStore {
   close(): void {
     this.lock();
     this.#listener = null;
+  }
+
+  /**
+   * Removes the wallet from this computer, only while unlocked (LOCKED otherwise).
+   *
+   * It locks first, so the seed, the key and the data key are zeroed and the listener is told. Then
+   * it removes the wallet file and the public record from the data directory, and nothing else: no
+   * backup file anywhere is touched, and none can be, because the store never lets a backup be one
+   * of those two names.
+   *
+   * Returns the files that could not be removed. Where there are any, they are thrown as IO naming
+   * them instead, so the app never says the wallet is gone while a file of it is still there. A
+   * second call, or a call after a restart, is refused with LOCKED: erase works on an open wallet.
+   */
+  erase(): string[] {
+    this.#openSession();
+    this.lock();
+    const left = this.#removeAll([this.#devicePath, this.#markerPath]);
+    if (!left.includes(this.#markerPath)) {
+      this.#marker = null;
+      this.#markerFailure = null;
+    }
+    if (left.length > 0) {
+      refuse("IO", `The wallet could not be fully removed from this computer. These files are still there: ${left.join(", ")}. Close whatever holds them and try again.`);
+    }
+    return left;
   }
 
   /** Starts the idle timer again from now. Does nothing while locked. */
@@ -935,7 +1275,9 @@ export class WalletStore {
       const keyId = deriveKeyId(session.seed, line, 0);
       const record: LineRecord = { boxId: null, index: line, keyIds: [], label, receiveKeyId: keyId, startGen: null, state: "issued" };
       const next: WalletPayload = { ...payload, lines: [...payload.lines, record], nextLine: line + 1, revision: payload.revision + 1 };
-      await this.#persist(session, next);
+      // Where this throws RECORD_BEHIND the line IS in the wallet file and the ID is not handed out:
+      // one line index is spent and nothing was signed with it.
+      this.#persist(session, next);
       return { keyId, line };
     });
   }
@@ -943,8 +1285,9 @@ export class WalletStore {
   /**
    * Replaces the registry, the ledger or the archive, only while unlocked. The lists are copied, the
    * whole wallet is validated as the container validates it, the revision rises by one, and the device
-   * copy is re-sealed under the wallet's file identifier and written before the call returns. The
-   * seed, the BSV key, the key counter and the line map are not this call's to change.
+   * copy is written under the session's data key, with the same wrap, before the call returns. No
+   * password and no key derivation are involved. The seed, the BSV key, the key counter and the line
+   * map are not this call's to change.
    */
   update(changes: WalletUpdate): Promise<void> {
     return this.#serial(async () => {
@@ -967,41 +1310,55 @@ export class WalletStore {
         if (!(error instanceof WalletContainerError)) throw error;
         refuse("PAYLOAD", `the update is not a valid wallet record (${containerDetail(error)})`);
       }
-      await this.#persist(session, next);
+      this.#persist(session, next);
     });
   }
 
   /**
-   * Writes a fresh copy of the wallet to `path`, only while unlocked: a new seal of the current wallet
-   * under the same file identifier. The public record then names that path, the current revision and
-   * the time. `path` is absolute and names no existing file.
+   * Writes the current wallet to `path` as a backup, only while unlocked: sealed under the session's
+   * data key with the same wrap, so it opens with the owner's password.
+   *
+   * The new file is PROVEN before anything at `path` changes: it is written under a temporary name
+   * in the same folder, read back, and opened as this wallet. Only then does it replace the target,
+   * in one step, and only where a file that was already there is one of this wallet's own backups:
+   * a file carrying this wallet's file identifier, or the path recorded as the last backup. Any
+   * other file there is refused (ARGUMENT) and nothing is written. A backup of this wallet that is
+   * AHEAD of the wallet on this computer is not replaced either: it is the file to restore from.
+   *
+   * When the new file does not prove out, the temporary file is removed, the target is left exactly
+   * as it was, and the call throws BACKUP_NOT_SAVED, saying so. After a saved backup the public
+   * record names that path, the current revision and the time (RECORD_BEHIND where it cannot).
    */
   async backupAgain(path: string): Promise<WalletBackupStatus> {
     return this.#serial(async () => {
       const session = this.#openSession();
       const target = this.#backupTarget(path, "the backup path");
-      this.#record();
-      this.#refuseOccupied(target);
-      const file = await this.#sealWallet(session.payload, session.password, session.fileId);
-      this.#stillOpen(session);
-      const savedAt = this.#now().toISOString();
+      const record = this.#record();
+      this.#mayReplace(target, session, record);
+      let file: Uint8Array;
       try {
-        atomicWrite(target, file);
+        file = sealWalletPayloadUnderKey(session.payload, session.dataKey, session.wrapHeader);
       } catch (error) {
-        throw io(error, `the backup file (${target}) could not be written`);
+        throw fromContainer(error, SEAL_CODE, SEAL_WORDS);
       }
-      // The record as it is now: the idle lock may have been changed while the file was being sealed.
-      this.#writeRecord({ ...(this.#record() ?? NO_MARKER), backupPath: target, backupRevision: session.payload.revision, backupSavedAt: savedAt });
+      const savedAt = this.#now().toISOString();
+      this.#saveBackupProven(target, file, session);
+      this.#writeRecordBehind({ ...(record ?? NO_MARKER), backupPath: target, backupRevision: session.payload.revision, backupSavedAt: savedAt }, `The backup is saved at ${target}`, "The record does not name it until a backup is saved again; the backup itself is complete.");
       return { savedAt, path: target, changesBehind: 0 };
     });
   }
 
   /**
    * Restores the wallet from the owner's backup file, only onto a data directory that holds no wallet,
-   * and leaves it unlocked. The device copy becomes a fresh seal under the file identifier the backup
-   * carries; the public record is reset to that backup. The wallet is returned to the caller, who
-   * rebuilds the service's own files from it: the returned object holds the seed and the WIF as text
-   * and is the caller's to drop. A file in the share form is SHARE_FORM_NOT_BUILT.
+   * and leaves it unlocked. The device copy is written under the data key and the wrap the backup
+   * carries, with the file identifier the backup carries, and is PROVEN before the wallet is
+   * adopted: read back, and opened with the password to the wallet that was restored. Where it is
+   * not, the device copy is removed again and the call throws PROOF_FAILED: no wallet was kept on
+   * this computer. The public record is reset to that backup.
+   *
+   * The wallet is returned to the caller, who rebuilds the service's own files from it: the returned
+   * object holds the seed and the WIF as text and is the caller's to drop. A file in the share form
+   * is SHARE_FORM_NOT_BUILT.
    */
   restoreFrom(path: string, password: string): Promise<WalletPayload> {
     const generation = this.#generation;
