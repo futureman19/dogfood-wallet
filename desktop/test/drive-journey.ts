@@ -163,7 +163,7 @@ function steps(): DriveStep[] {
     { text: "A place for your first Box." },
     { shot: "02-boxes-empty" },
     { click: "Import a Box" },
-    { shot: "02b-import" },
+    { text: 'Box output number' }, { shot: "02b-import" },
     { fill: ["02000000", "{{genesisHex}}"] },
     { fill: ["Name on this device", "fixture 1"] },
     { click: "Check and import" },
@@ -251,12 +251,14 @@ function steps(): DriveStep[] {
 
     ...(["sealed","opened"] as const).flatMap((phase): DriveStep[] => [
       {click:"Import a Box"},{fill:["02000000",`{{${phase}}}`]},{fill:["Name on this device",`${phase} fixture`]},{click:"Check and import"},
-      {text:phase.toUpperCase()},{shot:`detail-${phase}`},{click:"← Back"},{text:`${phase} fixture`},
+      {text:phase.toUpperCase()},{shot:`detail-${phase}`},
+      ...(phase === 'sealed' ? [{click:"Why can't I withdraw?"},{text:'Open the Box before withdrawing'},{notext:'Review opening'},{shot:'unavailable'},{click:'Keep seal intact'},{click:'Understand the protection'},{text:'What the seal protects'},{shot:'protection'},{click:'Back to sealed fixture'}] : []),
+      {click:"← Back"},{text:`${phase} fixture`},
     ]),
 
     // the chain layer's screens: the broadcast switch (off by default) and the status line of a signed
     {click:'Import a Box'},{fill:['02000000','{{listed}}']},{fill:['Name on this device','Marsh Edition']},{click:'Check and import'},
-    {click:'Buy this Box'},{text:'Buy Marsh Edition'},{shot:'buy'},
+    {text:'listed for 500 sats'},{shot:'listed'},{click:'Buy this Box'},{text:'Buy Marsh Edition'},{text:'Cancel'},{shot:'buy'},
     {fill:['One of your keys','{{keyId}}']},{fill:['02000000','{{feeHex}}']},{fill:['WIF private key','{{wif}}']},{click:'Review fee and outcome'},
     {text:'Buy Marsh Edition?'},{text:'500 sats to the listed seller.'},{notext:'Signing uses the current key'},{notext:'password is needed to sign'},
     {eval:`(()=>{const lines=document.body.innerText.split(String.fromCharCode(10)).filter(x=>x.startsWith('Network fee:'));if(lines.length!==1 || !/^Network fee: [0-9]+ sats[.]$/.test(lines[0])) throw Error('Expected one purchase fee')})()`},

@@ -23,7 +23,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
   const allowBroadcast = settings?.allowBroadcast === true;
   const [step, setStep] = useState(0);
   const [targetKeyId, setTargetKeyId] = useState("");
-  const [external, setExternal] = useState(false);
+  const [external, setExternal] = useState(action === 'transfer');
   const [externalKeyId, setExternalKeyId] = useState("");
   const [acknowledge, setAcknowledge] = useState(false);
   const [manifestHash, setManifestHash] = useState("");
@@ -171,12 +171,29 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
     }
   };
 
+  const name = box.label || 'Box';
+  const quantity = /^\d{1,20}$/.test(amount.trim()) ? BigInt(amount.trim()) : null;
+  const value = BigInt(box.outpoint.satoshis);
+  const shortFlow = ['withdraw','addValue','list','delist','claim'].includes(action);
+  const moveTitle = action === 'withdraw' || action === 'addValue' ? `${action === 'withdraw' ? 'Withdraw' : 'Add'} ${quantity ?? ''} sats`.replace('  ', ' ')
+    : action === 'list' ? `List ${name}` : action === 'delist' ? `Remove ${name} listing`
+    : action === 'transfer' && !external ? 'Transfer to my own key' : `${ACTION_TITLE[action]} ${name}`;
+  const outcome = {
+    seal: '', claim: `${box.state.price} sats to the listed seller. The Box keeps its value and moves to your verified key. No seller signature.`,
+    transfer: external ? 'Next holder: external recipient. Compare the recipient’s public ID separately. Your wallet cannot prove their backup.' : `Next holder: unused local receiving key with a verified backup. The Box stays under your control.${box.state.phase === 'SEALED' ? ` Seal #${box.state.sealNo} stays intact.` : ''}`,
+    open: `Seal #${box.state.sealNo} will be broken permanently if confirmed. Opening does not withdraw the value.`,
+    reseal: `New seal #${BigInt(box.state.sealNo) + 1n} records the remaining contents. Seal #${box.state.sealNo} stays broken in the history.`,
+    withdraw: quantity !== null && quantity > 0n && quantity < value ? `${quantity} sats to ${payHash160.trim() || 'your exit address'}; ${value - quantity} stay in the Box. Exit value is no longer protected.` : 'Choose how many sats to withdraw. Exit value is no longer protected.',
+    addValue: quantity !== null && quantity > 0n ? `Your separate payment input supplies ${quantity} sats plus the fee. The Box goes from ${value} to ${value + quantity} sats.` : 'Your separate payment input supplies the added sats plus the fee.',
+    list: `${quantity !== null ? `Asking price: ${quantity} sats. ` : ''}${payHash160.trim() ? `Seller payout: ${payHash160.trim()}. ` : ''}Listing does not itself sell the Box.`,
+    delist: 'If confirmed first, the Box will no longer be available to claim at its listed price.',
+  }[action];
   return (
     <div>
-      <Back to={{ name: "box", boxId }} label="Back to the Box" />
+      {shortFlow && step === 0 ? <button onClick={() => go({name:'box', boxId})}>Cancel</button> : <Back to={{ name: "box", boxId }} label="Back to the Box" />}
       <p className="eyebrow">Move / {exported ? '4 · Exported' : ['1 · Prepare','2 · Review','3 · Archived'][step]}</p>
-      <Title>{step < 2 ? `${ACTION_TITLE[action]} ${box.label || 'Box'}${step === 1 ? '?' : ''}` : exported ? box.pending?.watch || chainNote ? 'File saved.' : 'File saved. Not broadcast.' : 'Signed, not broadcast.'}</Title>
-      {action === 'claim' && step < 2 && <p>{box.state.price} sats to the listed seller. The Box keeps its value and moves to your verified key. No seller signature.</p>}
+      <Title>{step < 2 ? `${moveTitle}${step === 1 ? '?' : ''}` : exported ? box.pending?.watch || chainNote ? 'File saved.' : 'File saved. Not broadcast.' : 'Signed, not broadcast.'}</Title>
+      {step < 2 && outcome && <p>{outcome}</p>}
 
       {step === 0 ? (
         <div className="panel">
@@ -184,8 +201,8 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
           <p>Reviewing this move does not sign it or use your key.</p>
           {action === "transfer" ? (
             <label className="check">
-              <input type="checkbox" checked={external} onChange={(e) => setExternal(e.target.checked)} />
-              <span>Transfer to a key this wallet did not back up (a buyer's key)</span>
+              <input type="checkbox" checked={!external} onChange={(e) => {setExternal(!e.target.checked); setAcknowledge(false);}} />
+              <span>Transfer to my own verified key</span>
             </label>
           ) : null}
           {external ? (
@@ -265,7 +282,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
           {refusal ? <ErrorBox error={refusal} /> : null}
           <div className="actions">
             <button className="primary" disabled={busy || !(external ? acknowledge && isHex(externalKeyId.trim().toLowerCase(), 32) : targetKeyId) || !fundingTxHex.trim() || !wif.trim()} onClick={doPlan}>
-              {action === 'claim' ? 'Review fee and outcome' : 'Review fee and plan'}
+              {shortFlow ? 'Review fee and outcome' : 'Review fee and plan'}
             </button>
           </div>
         </div>
@@ -296,7 +313,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
           </label>
           <div className="actions">
             <button disabled={busy} onClick={() => setStep(0)}>
-              {action === 'claim' ? 'Back to preparation' : 'Edit plan'}
+              {shortFlow ? 'Back to preparation' : 'Edit plan'}
             </button>
             <button className="primary" disabled={busy || !approved || !plan.canSign || (needsPassword && !password)} onClick={doSign}>
               {action === 'claim' ? 'Approve this plan and sign' : 'Approve this plan and sign once'}
@@ -308,7 +325,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
       {step === 2 && signed && !exported ? (
         <div className="panel">
           <OkBox>
-            {ACTION_TITLE[action]} {box.label || 'Box'} · {action === 'claim' ? 'The exact signed file is ready. The Box has not changed on chain.' : 'Exact signed bytes are archived. Save a copy to a file you choose. Nothing has been sent and the Box has not changed on chain.'}
+            {moveTitle} · {shortFlow ? 'The exact signed file is ready. The Box has not changed on chain.' : 'Exact signed bytes are archived. Save a copy to a file you choose. Nothing has been sent and the Box has not changed on chain.'}
           </OkBox>
           <dl className="kv">
             <dt>Transaction</dt>
@@ -334,7 +351,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
 
       {step === 2 && exported ? (
         <div className="panel">
-          <h2>{ACTION_TITLE[action]} {box.label || 'Box'}</h2>
+          <h2>{moveTitle}</h2>
           <OkBox>
             The exported bytes matched the archive. Written to <span className="mono">{exported.path}</span>.
           </OkBox>
