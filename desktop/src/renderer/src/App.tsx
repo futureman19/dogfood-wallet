@@ -39,6 +39,7 @@ export function App() {
   const [fatal, setFatal] = useState<unknown>(null);
   const [screen, setScreen] = useState<Screen>({ name: "boxes" });
   const [boxesTick, setBoxesTick] = useState(0);
+  const [sectionVisit, visit] = useState(0);
 
   const loadSettings = () => api.invoke("settings", undefined).then(setSettings, setFatal);
   useEffect(() => {
@@ -55,7 +56,7 @@ export function App() {
 
   return (
     <Nav.Provider value={{ go: setScreen, settings, reloadSettings: loadSettings, refreshBoxes: () => setBoxesTick((t) => t + 1), boxesTick }}>
-      <DeskShell ready={!!settings.firstRunAcknowledgedAt} section={isSoon(screen.name)?soonTitles[screen.name]:screen.name==='settings'?'Settings':screen.name==='agents'?'Agents':screen.name==='safety'?'Safety':'BoxSV'} onSection={name=>setScreen({name})} collection={nav} broadcast={settings.allowBroadcast}>
+      <DeskShell ready={!!settings.firstRunAcknowledgedAt} section={isSoon(screen.name)?soonTitles[screen.name]:screen.name==='settings'?'Settings':screen.name==='agents'?'Agents':screen.name==='safety'?'Safety':'BoxSV'} onSection={name=>{visit(i=>i+1);setScreen({name})}} collection={nav} broadcast={settings.allowBroadcast}>
           {!isSoon(screen.name) && <nav className="subnav" aria-label="BoxSV" hidden={!settings.firstRunAcknowledgedAt || ['agents','settings','safety'].includes(screen.name)}>
             {tabs.filter(([,s])=>s.name!=='settings').map(([label, s]) => (
               <button key={s.name} aria-current={active(s) ? 'page' : undefined} className={active(s) ? "active" : ""} onClick={() => setScreen(s)}>
@@ -66,8 +67,8 @@ export function App() {
 
           {!settings.firstRunAcknowledgedAt ? (
             <FirstRun />
-          ) : screen.name === 'safety' || screen.name==='agents' ? <Safety key={screen.name} initial={screen.name}/> : screen.name === "boxes" ? (
-            <Boxes />
+          ) : screen.name === 'safety' || screen.name==='agents' ? <Safety key={screen.name+sectionVisit} initial={screen.name}/> : screen.name === "boxes" ? (
+            <Boxes key={sectionVisit} />
           ) : screen.name === "import" ? (
             <ImportBox chain={screen.chain} />
           ) : screen.name === "box" ? (

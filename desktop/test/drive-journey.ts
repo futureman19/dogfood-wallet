@@ -26,8 +26,8 @@ import type { DriveStep } from "../src/main/smoke-drive";
 
 const fwd = (path: string): string => path.split("\\").join("/");
 
-function safetyPage(page:string, text:string):DriveStep[]{return [{text},{eval:`document.querySelector('[data-safety="${page}"] .panel')?.scrollIntoView({block:'nearest'})`},{shot:`safety-${page}`}];}
-const rulesBack:DriveStep={click:'Back to spending rules'};
+function safetyPage(page:string, text:string):DriveStep[]{return [{text},{eval:`(()=>{const root=document.querySelector('[data-safety="${page}"]'),panel=root.querySelector('.panel');panel.scrollIntoView({block:'nearest'});if(root.innerText.includes('Back to spending rules')||root.innerText.includes('Back to your agents'))throw Error('Unexpected back link');if(root.matches('.decision')&&(!panel.querySelector('.agent-stamp')||!getComputedStyle(panel).backgroundImage.includes('gradient')||getComputedStyle(panel,'::before').backgroundImage==='none'||getComputedStyle(panel).fontSize!=='15px'))throw Error('Incorrect decision ticket');for(const el of root.querySelectorAll('.btn')){const s=getComputedStyle(el);if(el.matches('.primary')&&s.backgroundColor!=='rgb(221, 181, 100)'||el.matches('.danger')&&s.backgroundColor!=='rgb(240, 116, 79)'||el.matches('.danger-ghost')&&s.color!=='rgb(240, 116, 79)'||el.offsetHeight<40)throw Error('Incorrect action: '+el.textContent)}})()`},{shot:`safety-${page}`}];}
+const rulesBack:DriveStep={click:'Safety'};
 export const safetyJourney:DriveStep[]=[{click:'Safety'},...safetyPage('safety','Agent spending is on'),
   {click:'Review a limit change'},...safetyPage('raise','1,800 to 2,800 sats'),{click:'Set daily limit to 2,800'},...safetyPage('raised','daily limit is now 2,800 sats'),rulesBack,
   {click:'Lower the daily limit'},...safetyPage('limit','2,800 → 900 sats'),{click:'Set daily limit to 900'},...safetyPage('limited','up to 900 sats per day'),rulesBack,
@@ -36,7 +36,7 @@ export const safetyJourney:DriveStep[]=[{click:'Safety'},...safetyPage('safety',
   {click:'Stop spending'},...safetyPage('stop','Stop new spending?'),{click:'Stop new spending now'},...safetyPage('stopped','Already signed payments may still reach the network.'),{click:'Check outstanding payment'},...safetyPage('hold','Courier · 75 sats.'),
   {eval:`(()=>{if([...document.querySelectorAll('[data-safety] button')].some(b=>/retry|clear|release/i.test(b.textContent)))throw Error('Unsafe hold action')})()`}];
 const agentPage=(page:string,text:string):DriveStep[]=>[{text},{eval:`document.querySelector('[data-safety="${page}"] .panel').scrollIntoView({block:'nearest'})`},{shot:`agents-${page}`}];
-const agentBack:DriveStep={click:'Back to your agents'};
+const agentBack:DriveStep={click:'Agents'};
 export const agentJourney:DriveStep[]=[{click:'Agents'},...agentPage('agents','One request needs your decision.'),{click:'Read Courier'},...agentPage('request','250 sats, once, from Training'),{text:'Juniper Press is not on your list.'},{click:'Decide later'},{click:'Read Courier'},{click:'Allow this payment once'},...agentPage('permit','Nothing has been paid.'),{click:'Withdraw unused permission'},...agentPage('revoked','Courier cannot use this permission.'),agentBack,{notext:'Read Courier'},{click:'See a used permission'},...agentPage('receipt','Network fee: 5 sats'),{text:'This permission cannot be used again.'},agentBack,{click:'See an example limit request'},...agentPage('raise','The single-payment limit stays at 400 sats.'),{click:'Deny request'},{text:'No money moved.'},agentBack,{notext:'See an example limit request'},{click:'See an example recipient request'},...agentPage('recipient','This is not a one-time permission.'),{click:'Deny request'},...agentPage('denied','Courier was not given permission.'),agentBack,{notext:'See an example recipient request'}];
 export const restartSafety:DriveStep[]=[{click:'Safety'},{text:'Spending stopped'},{text:'of 900 sats'},{text:'Juniper Press only'},{notext:'Agent spending is on'},{click:'Agents'},{click:'Read Courier'},{text:'Spending stopped.'},{text:'Permission is not a payment. Stopped spending stays stopped.'},{notext:'Allow this payment once'},{click:'Deny request'},{text:'Request denied'},{text:'No money moved.'},agentBack,{notext:'Read Courier'},{click:'BoxSV'}];
 
@@ -331,11 +331,11 @@ function steps(): DriveStep[] {
     { shot: "gallery-narrow" },
     { viewport: 'restore' },
     { text: "Needs attention · 1" },
-    {text:'One Box needs a backup'},{shot:'attention'},
+    {click:'Inspect backup warning'},{text:'One Box is waiting'},{notext:'Your BoxSV collection'},{shot:'attention'},
     // Establish the disposable owner's existing backup through the real restore-proof service.
     // The unverified detail intentionally has no such control. Then exercise replacement via UI.
     { eval: 'window.boxsv.invoke("listBoxes").then(([b]) => window.boxsv.invoke("backupBox",{boxId:b.boxId,source:{backupPath:"{{sourceBackup}}",password:"{{sourcePassword}}"},variant:"password",password:"{{sourcePassword}}",backupPath:"{{proofPath}}"})).then(b=>b.backupVerified)' },
-    { click: "fixture 1" },
+    { click: "Inspect fixture 1" },
     { click: "Manage backups" },
     { text: "Choose how to recover" },
     {text:'Manage recovery copies'},{shot:'manage'},
@@ -386,6 +386,7 @@ function steps(): DriveStep[] {
     { text: 'I sent the signed file with another tool and it confirmed — apply it here' }, { text: 'This records what you say happened. This wallet did not see it on the chain.' },
     { notext: "Check the chain" }, { shot: "status-exported" }, { click: "Back to the Box" },
     { click: "Ledger" },
+    {text:'What the states mean'},{ shot: "15-ledger" }, ...narrowShot('15-ledger'),{click:'Inspect local key records'},
     { text: "released" },
     {eval:`(() => {
       const rows=document.querySelectorAll('.ledger tbody tr:not(.why)');
@@ -396,7 +397,7 @@ function steps(): DriveStep[] {
         if(!why?.matches('tr.why') || why.cells.length!==1 || why.cells[0].colSpan!==5 || !why.querySelector('td > .small.muted')?.textContent.trim()) throw Error('Ledger row '+i+': missing full-width explanation');
       }
     })()`},
-    { shot: "15-ledger" }, ...narrowShot('15-ledger'),
+
     ...(['keyId','txid','file','sha256'] as const).flatMap(field => [
       {eval:`window.boxsv.invoke('ledgerStatus').then(({entries:[e]})=>e.${field === 'file' || field === 'sha256' ? 'bytes.' : ''}${field})`,as:'publicValue'},
       {click:`css:summary[data-field="${field}"]`},{click:`Copy ${field === 'keyId' ? 'key ID' : field}`},{text:'Copied.'},{clipboardEquals:'{{publicValue}}'},{click:`css:summary[data-field="${field}"]`}

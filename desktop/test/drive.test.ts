@@ -64,7 +64,7 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         const extra = await prepareStatusRecords(ownerDir);
         const apply = 'I sent the signed file with another tool and it confirmed — apply it here';
         const provenance = 'Applied on your word · not checked by this wallet';
-        writeFileSync(owners.stepsPath, JSON.stringify([{wait:600},...extra,{click:watched.label},{click:'Where is my move?'},{text:'Check the chain'},{notext:apply},{shot:'status-watched'},...waitingScreens,{click:'Back to the Box'},{click:'Boxes'},{click:outside.label},{click:'Where is my move?'},{text:apply},{notext:'Check the chain'},{click:apply},{text:provenance},{text:'Download signed file'},{shot:'status-owner-applied'},{click:'Ledger'},{text:provenance}]));
+        writeFileSync(owners.stepsPath, JSON.stringify([{wait:600},...extra,{click:watched.label},{click:'Where is my move?'},{text:'Check the chain'},{notext:apply},{shot:'status-watched'},...waitingScreens,{click:'Back to the Box'},{click:'Boxes'},{click:outside.label},{click:'Where is my move?'},{text:apply},{notext:'Check the chain'},{click:apply},{text:provenance},{text:'Download signed file'},{shot:'status-owner-applied'},{click:'Ledger'},{click:'Inspect local key records'},{text:provenance}]));
         const statusResult = join(parent,'status-result.json');
         const [startup,...remainder]=JSON.parse(readFileSync(owners.stepsPath,'utf8'));
         writeFileSync(owners.stepsPath,JSON.stringify([startup,...restartSafety,...remainder]));
