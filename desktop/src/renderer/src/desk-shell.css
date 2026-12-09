@@ -5,7 +5,7 @@
 @font-face{font-family:"IBM Plex Mono";src:url("../../../design/fonts/plex-mono-500-latin.woff2") format("woff2");font-weight:500;font-display:swap}
 .desk{
   --night:#0B100D;--ink:#0B100D;--panel:#131A16;--raised:#1A2420;--line:#26342C;--line-soft:#1D2822;
-  --ivory:#ECE9DF;--fog:#9CAB9F;--dim:#78887F;
+  --ivory:#ECE9DF;--fog:#9CAB9F;--muted:var(--fog);--dim:#78887F;
   --mint:#3FE389;--brass:#DDB564;--brass-2:#B08A3C;--brass-ink:#1A1305;
   --ember:#F0744F;--ember-2:#D9542F;--ember-ink:#1F0C06;
   --paper:#F4EFE3;--paper-2:#E9E2D2;--paper-ink:#1C211E;--paper-muted:#5F665F;--paper-line:#CFC6B2;--paper-brass:#7A5C20;
