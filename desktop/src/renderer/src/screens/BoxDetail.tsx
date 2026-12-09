@@ -23,6 +23,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
   const [label, setLabel] = useState("");
   const [explainer, setExplainer] = useState<'protection' | 'unavailable' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showStatus, setShowStatus] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
   const [chainNote, setChainNote] = useState<string | null>(null);
 
@@ -63,6 +64,13 @@ export function BoxDetail({ boxId }: { boxId: string }) {
     });
 
   const forget = () => run(() => api.invoke("forgetBox", { boxId }).then(() => go({ name: "boxes" })));
+
+  if (showStatus && pending) return <section className="panel">
+    <p className="eyebrow">History / Move status</p><Title>Where is my move?</Title>
+    <MoveStatus pending={pending} />
+    {pending.watch && !pending.watch.terminal && <p>Submission is not confirmation. {pending.keyId ? 'Leave the key marked used. Do not sign again.' : 'This purchase does not use an owner signing key.'}</p>}
+    <button onClick={() => setShowStatus(false)}>Back to the Box</button>
+  </section>;
 
   if (explainer && box.state.phase === 'SEALED') return <section className="panel">
     <p className="eyebrow">{explainer === 'protection' ? 'Box / Protection' : 'Action unavailable'}</p>
@@ -172,6 +180,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
       {box.lost ? null : pending ? (
         <div className="panel">
           <h2>Signed move</h2>
+          <button onClick={() => setShowStatus(true)}>Where is my move?</button>
           {pending.exportedTo && !pending.watch && <><p className="eyebrow">Handover / Exported</p><h3>Not broadcast</h3><p>Your signed file is saved. Nothing has been submitted by this wallet.</p></>}
           <MoveStatus pending={pending} />
           <Info>

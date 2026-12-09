@@ -298,6 +298,8 @@ function steps(): DriveStep[] {
     { click: "View move status" },
     { text: "Signed move" },
     { shot: "detail-pending" },
+    { click: "Where is my move?" }, { text: "Signed and exported, not broadcast by this app." },
+    { notext: "Check the chain" }, { shot: "status-exported" }, { click: "Back to the Box" },
     { click: "Ledger" },
     { text: "released" },
     { shot: "15-ledger" },
