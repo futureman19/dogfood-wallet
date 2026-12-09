@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { startWatch } from '../../src/boxsv/core/chain';
+
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { assertDriveJourney, launchDrive, prepareDriveJourney, ownerMoveJourney } from "./drive-journey";
+import { assertDriveJourney, launchDrive, prepareDriveJourney, ownerMoveJourney, prepareStatusRecords, waitingScreens } from "./drive-journey";
 
 // End-to-end UI drive (opt-in: BOXSV_SMOKE=1 after `bun run build`): the real Electron binary runs
 // the built app against a TEMPORARY data directory and walks the real screens through the whole
@@ -58,13 +58,10 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         const registryPath = join(ownerDir, 'registry.json');
         const registry = JSON.parse(readFileSync(registryPath, 'utf8'));
         const [watched, outside] = registry.boxes;
-        const p = watched.pending;
-        p.broadcastAt = p.signedAt;
-        p.watch = startWatch({boxId:watched.boxId,spent:watched.outpoint,txid:p.txid,successor:{gen:p.successor.gen,owner:p.targetKeyId},broadcastAt:Date.parse(p.broadcastAt)});
-        writeFileSync(registryPath, JSON.stringify(registry));
+        const extra = await prepareStatusRecords(ownerDir);
         const apply = 'I sent the signed file with another tool and it confirmed — apply it here';
         const provenance = 'Applied on your word · not checked by this wallet';
-        writeFileSync(owners.stepsPath, JSON.stringify([{wait:600},{click:watched.label},{click:'Where is my move?'},{text:'Check the chain'},{notext:apply},{shot:'status-watched'},{click:'Back to the Box'},{click:'Boxes'},{click:outside.label},{click:'Where is my move?'},{text:apply},{notext:'Check the chain'},{click:apply},{text:provenance},{text:'Download signed file'},{shot:'status-owner-applied'},{click:'Ledger'},{text:provenance}]));
+        writeFileSync(owners.stepsPath, JSON.stringify([{wait:600},...extra,{click:watched.label},{click:'Where is my move?'},{text:'Check the chain'},{notext:apply},{shot:'status-watched'},...waitingScreens,{click:'Back to the Box'},{click:'Boxes'},{click:outside.label},{click:'Where is my move?'},{text:apply},{notext:'Check the chain'},{click:apply},{text:provenance},{text:'Download signed file'},{shot:'status-owner-applied'},{click:'Ledger'},{text:provenance}]));
         const statusResult = join(parent,'status-result.json');
         const statusCode = await launchDrive(ELECTRON,[...OFFLINE,ENTRY],{dataDir:ownerDir,resultPath:statusResult,journey:owners,shots});
         const status = JSON.parse(readFileSync(statusResult,'utf8'));

@@ -7,6 +7,8 @@ import { executeGenesis } from "../../src/boxsv/core/build";
 import { feeUtxo } from "../../src/boxsv/core/test-support/chain";
 import { FIXTURE_BOX_ID, artifactText, fixtureHash, loadPinnedTemplate, testKey } from "../../src/boxsv/core/test-support/fixtures";
 import { BoxsvService } from '../src/main/service';
+import { LockingScript, Transaction, UnlockingScript } from '@bsv/sdk';
+import { ScriptedReader, inBlock, spentBy } from '../../src/boxsv/core/test-support/scripted-reader';
 import { workerThreadsFreshContext } from '../src/main/fresh-context';
 import type { DriveStep } from "../src/main/smoke-drive";
 
@@ -93,7 +95,7 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
   writeFileSync(queuePath, JSON.stringify([
     join(files, "cancelled.json"), "",
     join(files, "receive-backup.json"), join(files, "share-1.json"), join(files, "share-2.json"), join(files, "share-3.json"),
-    ...["sealed.json", "sealed-1.json", "sealed-2.json", "sealed-3.json", "mismatch.json", "box-backup.json", "seal.tx.hex"].map(n => join(files,n)),
+    ...["sealed.json", "sealed-1.json", "sealed-2.json", "sealed-3.json", "wrong-password.json", "mismatch.json", "box-backup.json", "seal.tx.hex"].map(n => join(files,n)),
   ].map(fwd)));
   return { stepsPath, queuePath, files, destroy: () => owner.destroy() };
 }
@@ -208,6 +210,42 @@ export async function ownerMoveJourney(base: string, dataDir: string): Promise<D
   return {stepsPath,queuePath,files:base,destroy:()=>{}};
 }
 
+// Prepare durable status records before starting Electron. The reader has no network methods.
+export async function prepareStatusRecords(dataDir: string): Promise<DriveStep[]> {
+  const reader = new ScriptedReader();
+  const options = {dataDir, artifactText:artifactText(), chainReader:reader, freshContext:workerThreadsFreshContext(new URL('../src/main/fresh-context-worker.ts',import.meta.url))};
+  const s=BoxsvService.open(options);
+  const [waiting,,applied,race,burn]=s.listBoxes();
+  try {
+    s.setAllowBroadcast(true);
+    for(const box of [waiting,applied,race]) {
+      const file=s.archivedBytes(box.boxId)!;
+      reader.broadcastAnswer={txid:file.txid};
+      await s.broadcastSigned(box.boxId);
+      if(box===waiting) continue;
+      const outpoint=`${box.outpoint.txid}:${box.outpoint.vout}`;
+      if(box===applied){reader.spent.set(outpoint,spentBy(file.txid));reader.status.set(file.txid,inBlock(6,800000));reader.hex.set(file.txid,file.txHex);}
+      else {const other=new Transaction(0x02000000);other.addInput({sourceTXID:box.outpoint.txid,sourceOutputIndex:box.outpoint.vout,unlockingScript:new UnlockingScript([])});other.addOutput({satoshis:1,lockingScript:LockingScript.fromBinary([0x6a])});reader.spent.set(outpoint,spentBy(other.id('hex')));reader.hex.set(other.id('hex'),other.toHex());}
+      await s.applyAfterConfirmation(box.boxId);
+    }
+    s.setAllowBroadcast(false);
+    s.applyConfirmedMove(burn.boxId);
+  } finally {s.close();}
+  const password='offline-fixture-password';
+  const crashing=BoxsvService.open({...options,ledgerOptions:{crash:{afterReserve:true}}});
+  try {
+    const target=await crashing.prepareReceive({variant:'password',password,backupPath:join(dataDir,'next-fixture.json')});
+    const u=feeUtxo(20000,1500),fee={fundingTxHex:u.source.toHex(),outputIndex:0,wif:u.key.toWif(),rateSats:'1',rateBytes:'200',maxFeeSats:'2000'};
+    const plan=await crashing.planAction({boxId:burn.boxId,action:'transfer',targetKeyId:target.keyId,fee});
+    await expect(crashing.signAction({planId:plan.planId,password,fee})).rejects.toThrow();
+  } finally {crashing.close();}
+  const recovered=BoxsvService.open({...options,ledgerOptions:{takeOverAbandonedLock:true}});
+  try {expect(recovered.boxDetail(burn.boxId).currentKeyLedgerState).toBe('quarantined');} finally {recovered.close();}
+  return [[applied,'Move applied','applied'],[race,'Another move spent this Box first','race'],[burn,'This key cannot sign again.','quarantine']].flatMap(([b,t,n])=>[{click:typeof b==='string'?b:b.label},{text:n==='applied'||n==='quarantine'?String(t).toUpperCase():String(t)},{eval:`[...document.querySelectorAll('h2,h3')].find(e=>e.textContent===${JSON.stringify(t)}).scrollIntoView({block:'center'})`},{shot:String(n)},{click:'Boxes'}]);
+}
+
+export const waitingScreens: DriveStep[]=[{text:'Waiting for confirmation'},{shot:'waiting'},{click:'What if I cannot reach the chain?'},{text:'Your local records do not change.'},{shot:'offline'}];
+
 function steps(): DriveStep[] {
   return [
     { wait: 600 },
@@ -217,8 +255,10 @@ function steps(): DriveStep[] {
     { click: "Open my wallet" },
     { text: "A place for your first Box." },
     { shot: "02-boxes-empty" },
+    {click:'Find by chain ID'},{text:'Find a Box by its chain ID'},{shot:'chainid'},{fill:['0000…','ab']},{click:'Look up and import'},{text:'This ID is incomplete'},{shot:'shortid'},{click:'← Back'},
     { click: "Import a Box" },
     { text: 'Box output number' }, { shot: "02b-import" },
+    {fill:['02000000','{{feeHex}}']},{click:'Check and import'},{text:'No Box was added.'},{shot:'foreign'},
     { fill: ["02000000", "{{genesisHex}}"] },
     { fill: ["Name on this device", "fixture 1"] },
     { click: "Check and import" },
@@ -229,10 +269,13 @@ function steps(): DriveStep[] {
     { shot: "03-box-detail" },
     { click: "Receive" },
     { text: "Prepare a receiving key" }, { shot: "receive-home" },
+    {text:'I understand. Make a key here'},{shot:'new'},
     { click: "Create key and back it up" },
     { text: "Two of your three people together can recover this Box" },
     { shot: "04-backup-choose" },
+    {text:'Choose how to recover'},{shot:'backup'},
     { click: "I understand: lost device" },
+    {click:'Use password backup'},{click:'Continue'},{text:'Neither works alone.'},{notext:'Public receiving ID'},{shot:'receive-password'},{click:'Check the saved files'},{text:'This check does not sign anything.'},{shot:'receive-proof'},{click:'Change recovery method'},{click:'Use plain recovery shares'},
     { click: "Continue" },
     { fill: ["Label for this key", "rotation 1"] },
     { shot: "05-backup-form" },
@@ -242,6 +285,8 @@ function steps(): DriveStep[] {
     { text: "Your receiving ID is ready" },
     { shot: "06-backup-verified" },
     { eval: 'window.boxsv.invoke("listKeys", undefined).then((keys) => keys.find((k) => k.label === "rotation 1").keyId)', as: "keyId" },
+    {click:'Copy receiving ID'},{text:'Copied.'},{clipboardEquals:'{{keyId}}'},{shot:'copied'},
+    {eval:`(async()=>{for(const [payload,message] of [[{keyId:'unknown'},'No verified receiving key'],[{keyId:'{{keyId}}',text:'not copyable'},'Expected one key reference']]) {try {await window.boxsv.invoke('copyReceivingId',payload)} catch(e){if(e.message.includes(message)) continue;throw e}throw Error('Unexpected copy approval')}})()`},
     { click: "Return to BoxSV" },
     {click:"Receive"}, {click:"Create key and back it up"}, {click:"Use password-protected shares"}, {shot:"receive-sealed-choice"}, {click:"Continue"},
     {fill:["New backup password","{{newPassword}}"]}, {fill:["Confirm password","{{newPassword}}"]}, {notext:"Public receiving ID"}, {shot:"receive-sealed-form"},
@@ -254,13 +299,16 @@ function steps(): DriveStep[] {
     { shot: "gallery-narrow" },
     { viewport: 'restore' },
     { text: "Needs attention · 1" },
+    {text:'One Box needs a backup'},{shot:'attention'},
     // Establish the disposable owner's existing backup through the real restore-proof service.
     // The unverified detail intentionally has no such control. Then exercise replacement via UI.
     { eval: 'window.boxsv.invoke("listBoxes").then(([b]) => window.boxsv.invoke("backupBox",{boxId:b.boxId,source:{backupPath:"{{sourceBackup}}",password:"{{sourcePassword}}"},variant:"password",password:"{{sourcePassword}}",backupPath:"{{proofPath}}"})).then(b=>b.backupVerified)' },
     { click: "fixture 1" },
     { click: "Manage backups" },
     { text: "Choose how to recover" },
+    {text:'Manage recovery copies'},{shot:'manage'},
     {click:'Continue'}, {shot:'current-shares'}, {click:'Change recovery method'},
+    {click:'Use password-protected shares'},{click:'Continue'},{text:'Lose the password and the shares alone cannot recover the Box.'},{shot:'current-strict'},{click:'Check the saved files'},{text:'This check does not sign anything.'},{shot:'current-proof'},{click:'Change recovery method'},
     { click: "Use password backup" },
     { click: "Continue" },
     { fill: ["Existing backup file", "{{sourceBackup}}"] },
@@ -268,8 +316,9 @@ function steps(): DriveStep[] {
     { fill: ["New backup password", "{{newPassword}}"] },
     { fill: ["Confirm password", "{{newPassword}}"] },
     { shot: "08-box-backup-form" },
+    {fill:['Password of the existing backup','intentionally-wrong']},{click:'Save files and check restore'},{text:'Password did not unlock the file'},{shot:'wrong'},{click:'Review recovery files'},{fill:['Password of the existing backup','{{sourcePassword}}']},
     {fill:["Existing backup file","{{wrongPath}}"]}, {click:"Save files and check restore"},
-    {text:"another key"}, {shot:"replacement-mismatch"}, {click:'Review recovery files'}, {fill:["Existing backup file","{{sourceBackup}}"]},
+    {text:"another key"}, {shot:"replacement-mismatch"},{text:'These files do not match'},{shot:'missing'}, {click:'Review recovery files'}, {fill:["Existing backup file","{{sourceBackup}}"]},
     { click: "Save files and check restore" },
     { text: "Current key backup verified" },
     { shot: "09-box-backup-verified" },
@@ -299,6 +348,7 @@ function steps(): DriveStep[] {
     { click: "View move status" },
     { text: "Signed move" },
     { shot: "detail-pending" },
+    {text:'Your signed file is saved.'},{eval:"[...document.querySelectorAll('h3')].find(h=>h.textContent==='Not broadcast').scrollIntoView({block:'center'})"},{shot:'saved'},
     { click: "Where is my move?" }, { text: "Signed and exported, not broadcast by this app." },
     { text: 'I sent the signed file with another tool and it confirmed — apply it here' }, { text: 'This records what you say happened. This wallet did not see it on the chain.' },
     { notext: "Check the chain" }, { shot: "status-exported" }, { click: "Back to the Box" },

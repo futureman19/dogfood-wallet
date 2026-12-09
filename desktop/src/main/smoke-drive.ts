@@ -1,4 +1,4 @@
-import type { BrowserWindow } from "electron";
+import { clipboard, type BrowserWindow } from "electron";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -11,6 +11,7 @@ export type DriveStep =
   | { click: string }
   | { fill: [string, string] }
   | { text: string }
+  | { clipboardEquals: string }
   | { notext: string }
   | { shot: string }
   | { viewport: 'narrow' | 'restore' }
@@ -22,7 +23,7 @@ window.__drive = {
     let el;
     if (text.startsWith("css:")) el = document.querySelector(text.slice(4));
     else {
-      const els = [...document.querySelectorAll("button, label.check, .card, a")];
+      const els = [...document.querySelectorAll("button, label.check, .card, a, summary")];
       el = els.find((e) => (e.textContent || "").includes(text) && !e.disabled);
     }
     if (!el) return "no enabled element with text: " + text;
@@ -61,6 +62,11 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
     const where = `step ${index + 1} (${Object.keys(raw)[0]})`;
     try {
       if ("wait" in step) { await sleep(step.wait); continue; }
+      if ('clipboardEquals' in step) {
+        try { if (await clipboard.readText() !== step.clipboardEquals) return `${where}: wrong receiving ID on clipboard`; }
+        finally { await clipboard.clear(); }
+        continue;
+      }
       if ("viewport" in step) {
         win.setContentSize(step.viewport === 'narrow' ? 420 : width, height);
         const expected = step.viewport === 'narrow' ? 420 : width;
@@ -78,8 +84,10 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
       }
       if ("shot" in step) {
         if (shotDir) {
-          if (step.shot.endsWith('-actions')) await win.webContents.executeJavaScript("document.querySelector('button[data-action]')?.closest('.panel')?.scrollIntoView()");
-          else if (step.shot !== 'handover' && !step.shot.startsWith('19-') && !step.shot.startsWith('20-')) await win.webContents.executeJavaScript("document.querySelector('#desk-main')?.scrollTo(0,0)");
+          const focus:Record<string,string> = {'receive-proof':'details[open]', 'current-proof':'details[open]', 'current-strict':'.infobox:last-of-type', 'attention':'.box-tiles:last-child', 'copied':'[data-receiving-id]', 'wrong':'[role=alert]', 'missing':'[role=alert]', 'foreign':'[role=alert]'};
+          if (focus[step.shot]) await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(focus[step.shot])})?.scrollIntoView({block:'center'})`);
+          else if (step.shot.endsWith('-actions')) await win.webContents.executeJavaScript("document.querySelector('button[data-action]')?.closest('.panel')?.scrollIntoView()");
+          else if (!['handover','saved','applied','race','quarantine'].includes(step.shot) && !step.shot.startsWith('19-') && !step.shot.startsWith('20-')) await win.webContents.executeJavaScript("document.querySelector('#desk-main')?.scrollTo(0,0)");
           await sleep(350);
           mkdirSync(shotDir, { recursive: true });
           const image = await win.capturePage();

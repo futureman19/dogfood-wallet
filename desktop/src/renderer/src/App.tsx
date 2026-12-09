@@ -57,7 +57,7 @@ export function App() {
       <DeskShell ready={!!settings.firstRunAcknowledgedAt} section={screen.name==='settings'?'Settings':'BoxSV'} onSection={name=>setScreen(name==='boxes'?{name:'boxes'}:{name:'settings'})} collection={nav} broadcast={settings.allowBroadcast}>
           <nav className="subnav" aria-label="BoxSV" hidden={!settings.firstRunAcknowledgedAt || screen.name==='settings'}>
             {tabs.filter(([,s])=>s.name!=='settings').map(([label, s]) => (
-              <button key={s.name} className={active(s) ? "active" : ""} onClick={() => setScreen(s)}>
+              <button key={s.name} aria-current={active(s) ? 'page' : undefined} className={active(s) ? "active" : ""} onClick={() => setScreen(s)}>
                 {label}
               </button>
             ))}

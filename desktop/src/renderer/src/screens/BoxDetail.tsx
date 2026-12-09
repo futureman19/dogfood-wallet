@@ -67,11 +67,13 @@ export function BoxDetail({ boxId }: { boxId: string }) {
 
   if (showStatus && pending) return <section className="panel">
     <p className="eyebrow">History / Move status</p><Title>Where is my move?</Title>
+    {pending.watch && !pending.watch.terminal && <h2>Waiting for confirmation</h2>}
     <MoveStatus pending={pending} />
     {actionError ? <ErrorBox error={actionError} /> : null}
     {pending.watch && <button disabled={busy || !canCheckChain(pending)} onClick={checkChain}>Check the chain</button>}
     {canApply && <><button disabled={busy} onClick={() => run(() => api.invoke('applyConfirmedMove', { boxId }))}>I sent the signed file with another tool and it confirmed — apply it here</button><p>This records what you say happened. This wallet did not see it on the chain.</p></>}
     {pending.watch && !pending.watch.terminal && <p>Submission is not confirmation. {pending.keyId ? 'Leave the key marked used. Do not sign again.' : 'This purchase does not use an owner signing key.'}</p>}
+    {pending.watch && <details><summary>What if I cannot reach the chain?</summary><p>Without a lookup, no ownership or confirmation is checked. Your local records do not change.</p></details>}
     <button onClick={() => setShowStatus(false)}>Back to the Box</button>
   </section>;
 
@@ -103,6 +105,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
 
       {box.lost ? (
         <Danger>
+          <p className="eyebrow">Problem / Ownership changed</p><h2>Another move spent this Box first</h2>
           <strong>The chain shows this Box was spent by another transaction. It is lost to this wallet.</strong>
           <p className="small" style={{ margin: "8px 0" }}>
             {box.lost.reason}
@@ -187,7 +190,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
           {pending.exportedTo && !pending.watch && <><p className="eyebrow">Handover / Exported</p><h3>Not broadcast</h3><p>Your signed file is saved. Nothing has been submitted by this wallet.</p></>}
           <MoveStatus pending={pending} />
           <Info>
-            Transaction <span className="mono">{pending.txid}</span>, {pending.bytes} bytes, fee {pending.feeSats} sats. Ledger state:{" "}
+            <p>Network fee: {pending.feeSats} sats.</p>Transaction <span className="mono">{pending.txid}</span>, {pending.bytes} bytes. Ledger state:{" "}
             <StateBadge state={pending.ledgerState} />. The Box will be <strong>{pending.successor.phase}</strong>, seal #{pending.successor.sealNo}, generation {pending.successor.gen},
             owner <span className="mono">{short(pending.targetKeyId)}</span> once the transaction confirms.
             {pending.keyId ? " The key that signed is used and will never sign again." : ""}
@@ -221,7 +224,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
         <div className="panel">
           <h2>Actions</h2>
           {box.currentKeyLedgerState === "quarantined" ? (
-            <Warning>The current key is quarantined (burned). No action can be planned with it, and this app offers no retry. See the Ledger screen.</Warning>
+            <Warning><h3>This key cannot sign again.</h3>The key was reserved, but its exact signed file is missing. It may already have signed. Treat it as burned.<p>Nothing here proves a broadcast. A backup cannot make this key safe to use again.</p><button onClick={() => go({name:'ledger'})}>Back to key history</button></Warning>
           ) : null}
           <div className="grid">
             {([...(box.holder === 'self' ? OWNER_ACTIONS : []), ...(box.holder !== 'self' && box.state.price !== '0' ? ['claim'] : [])] as BoxAction[]).filter(action => {
@@ -250,6 +253,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
       {box.history.length ? (
         <div className="panel">
           <h2>History on this device</h2>
+          {box.history.at(-1)?.via === 'chain' && <><p className="eyebrow">Testnet / Confirmed</p><h3>Move applied</h3><p>Confirmed transaction matches the signed plan. The Box record now uses the new key and outpoint.</p></>}
           <table>
             <thead>
               <tr>
