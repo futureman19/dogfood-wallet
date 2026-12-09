@@ -258,9 +258,11 @@ export class WocReader implements ChainReader {
   }
 
   /**
-   * Sends a signed transaction ONCE. This build sends to the BSV test network only. A refusal is
-   * ChainError("BROADCAST_REJECTED"); a request with no clear answer is ChainError("BROADCAST_UNCLEAR"):
-   * the transaction may or may not have been accepted, and both messages say not to send it again.
+   * Sends a signed transaction ONCE. This build sends to the BSV test network only. A PROVEN refusal
+   * (nothing was sent, or the server refused the request: PROVEN_REFUSAL_STATUSES) is
+   * ChainError("BROADCAST_REJECTED"); every other outcome is ChainError("BROADCAST_UNCLEAR"): the
+   * transaction may or may not have been accepted. Neither is ever retried, and the unclear message
+   * says not to send it again.
    */
   async broadcast(txHex: string): Promise<{ txid: string }> {
     if (this.network !== "test") {
@@ -270,6 +272,9 @@ export class WocReader implements ChainReader {
     const request = broadcastRequest(this.network, txHex);
     const answer = await this.send(request, "broadcast");
     if (answer.status < 200 || answer.status >= 300) {
+      if (!PROVEN_REFUSAL_STATUSES.has(answer.status)) {
+        throw new ChainError("BROADCAST_UNCLEAR", `WhatsOnChain (test) gave no clear answer: HTTP ${answer.status}${quote(answer.text)} The transaction may or may not have been accepted; it is not sent again, check the chain for it first.`);
+      }
       throw new ChainError("BROADCAST_REJECTED", `WhatsOnChain (test) did not accept the transaction: HTTP ${answer.status}${quote(answer.text)} Nothing was sent again.`);
     }
     let json: unknown;
@@ -316,6 +321,14 @@ export class WocReader implements ChainReader {
     return { status: response.status, text: body.truncated ? `${body.text} …` : body.text };
   }
 }
+
+/**
+ * The only server answers that PROVE a broadcast was refused, so that nothing was accepted: the server's
+ * own client refusals - a rejected transaction (400), a refused key or permission (401, 403), a missing
+ * route (404), a too large request (413), a throttle (429). Every other answer - a timeout (408), any
+ * server or gateway failure, a redirect - leaves the outcome unknown: the bytes may have been accepted.
+ */
+const PROVEN_REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 401, 403, 404, 413, 429]);
 
 /** The id of exactly these bytes, so a broadcast acknowledgement can be held against them. */
 function expectedTxid(txHex: string): string {
