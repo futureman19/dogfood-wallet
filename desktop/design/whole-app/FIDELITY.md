@@ -1,5 +1,7 @@
 # Slice 1 · design versus main
 
+> **D20 (owner, 2026-12-08): one backup for everything.** Box keys are made from the wallet’s own seed and covered by one wallet backup; per-Box key backups no longer exist in this design. Lines below that describe a per-key backup, a backup lock or a backup proof are history. Now: `detail` says “Unlock your wallet to move this Box” when the wallet is locked; `ready` says “Keys come from your wallet backup”; the receive ID comes straight from the wallet ([whole-app/MAP.md](whole-app/MAP.md)).
+
 Baseline `3ff7fbe` (merged #8), not held slice 2. Compare [approved offline screens](../mockups/index.html) against [the captured desktop states](../slice-1/) and [renderer](../../src/renderer/src/). This is a source and captured-state audit, not a new runtime drive. Paths below are the mockup basenames and the corresponding PNG basenames. “Keep” records the reason for a deliberate difference; other differences are open, not approved exceptions.
 
 | Surface / evidence | Difference to close; what to preserve |

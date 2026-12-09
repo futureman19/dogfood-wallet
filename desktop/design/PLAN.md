@@ -1,5 +1,7 @@
 # Phase 2 proposal — not approved for implementation
 
+> **D20 (owner, 2026-12-08): one backup for everything.** Box keys are made from the wallet’s own seed and covered by one wallet backup; per-Box key backups no longer exist in this design. Lines below that describe a per-key backup, a backup lock or a backup proof are history. Now: `detail` says “Unlock your wallet to move this Box” when the wallet is locked; `ready` says “Keys come from your wallet backup”; the receive ID comes straight from the wallet ([whole-app/MAP.md](whole-app/MAP.md)).
+
 Review [the owner picture sheet](ONE-PAGER.md) and [the current screens](REVIEW.md) first. To click the proposal, open `mockups/index.html` from a local checkout; no installation or server. Use Boxes, Receive, Ledger and the settings/boundaries tab to switch journeys. Links labelled “preview” select illustrative outcomes; they are not production controls. No real inputs, file picker, clipboard, ledger, chain, signatures or funds.
 
 ## Screen map and deltas
