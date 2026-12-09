@@ -66,8 +66,8 @@ export function BoxDetail({ boxId }: { boxId: string }) {
   return (
     <div>
       <Back to={{ name: "boxes" }} />
-      <p className="eyebrow">Box details</p>
-      <Title sub="Not checked on the chain">{box.label || `Box ${short(box.boxId)}`}</Title>
+      <p className="eyebrow">Box record</p>
+      <Title sub="Not checked on the chain">{box.label || 'Box'}</Title>
       <div className="row" style={{ marginBottom: 12 }}>
         <span className={`badge ${box.official ? "ok" : "bad"}`}>{box.official ? "official Box" : "NOT official"}</span>
         <span className="badge info">{box.state.phase}</span>
@@ -100,12 +100,12 @@ export function BoxDetail({ boxId }: { boxId: string }) {
           {actionError ? <ErrorBox error={actionError} /> : null}
         </Danger>
       ) : null}
-      <section className="panel"><h2>{({PACKED:"Packed · not yet sealed",SEALED:"Sealed · contents recorded",OPENED:"Opened · seal broken"})[box.state.phase]}</h2>
-        <p>{box.state.phase === "PACKED" ? "No contents have been recorded yet." : "The file records a fingerprint of the contents, not a list of what is inside."}</p>
-        <p className="muted small">Collection script recognised. Certificate and chain history not verified.</p>
+      <section className="panel"><span className="box-seal" aria-hidden="true">◇</span><h2>{({PACKED:"Packed · Not sealed yet",SEALED:`Sealed · Seal #${box.state.sealNo} intact`,OPENED:`Opened · Seal #${box.state.sealNo} permanently broken`})[box.state.phase]}</h2>
+        <h3>Inside this Box</h3><p>{box.outpoint.satoshis} sats. No item list supplied; a contents fingerprint is not proof that a particular card is inside.</p>
+        <p>Matches the official fixture collection · Not a real collectible</p><p>Value inside: {box.outpoint.satoshis} sats · {box.state.price === '0' ? 'Not listed' : `Listed for ${box.state.price} sats`}</p><p className="muted small">Certificate and chain history not verified.</p>
       </section>
       <details className="panel">
-        <summary>Technical details from the file</summary>
+        <summary>Technical details</summary>
         <dl className="kv">
           <dt>Box ID</dt><dd className="mono">{box.boxId}</dd>
           <dt>Outpoint</dt>
@@ -127,11 +127,10 @@ export function BoxDetail({ boxId }: { boxId: string }) {
         <div className="panel">
           <h2>Current key</h2>
           {box.backupVerified ? (
-            <OkBox>Backup verified: this key's backup was restored and matched the key in the Box file.</OkBox>
+            <OkBox>✓ Current key backup verified on this device.</OkBox>
           ) : (
             <Warning>
-              No verified backup of the current key. <strong>The Box cannot be moved until you back this key up</strong> (one flow: the files are written and the restore is
-              proven before anything counts as verified).
+              Movement locked. Verify a backup of the current key first.
             </Warning>
           )}
           {box.currentKeyLedgerState ? (
@@ -141,7 +140,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
           ) : null}
           <div className="actions">
             <button disabled={busy} onClick={() => go({ name: "backup", boxId })}>
-              Back up the current key (with restore check)
+              {box.backupVerified ? 'Manage backups' : 'Verify current key backup'}
             </button>
             <label className="field" style={{ flex: 1, maxWidth: 360, minWidth: 200, margin: 0 }}>
               <span>Label</span>
@@ -161,7 +160,8 @@ export function BoxDetail({ boxId }: { boxId: string }) {
 
       {box.lost ? null : pending ? (
         <div className="panel">
-          <h2>Signed move: {pending.action}</h2>
+          <h2>Signed move</h2>
+          {pending.exportedTo && !pending.watch && <><p className="eyebrow">Handover / Exported</p><h3>Not broadcast</h3><p>Your signed file is saved. Nothing has been submitted by this wallet.</p></>}
           <MoveStatus pending={pending} />
           <Info>
             Transaction <span className="mono">{pending.txid}</span>, {pending.bytes} bytes, fee {pending.feeSats} sats. Ledger state:{" "}
@@ -196,16 +196,23 @@ export function BoxDetail({ boxId }: { boxId: string }) {
               : "Broadcast happens outside this app unless you allow it in Settings (BSV testnet only). Applying only records what the chain already decided; it never signs."}
           </p>
         </div>
-      ) : box.holder === "self" ? (
+      ) : box.holder === "self" || (box.official && box.state.price !== '0') ? (
         <div className="panel">
           <h2>Actions</h2>
           {box.currentKeyLedgerState === "quarantined" ? (
             <Warning>The current key is quarantined (burned). No action can be planned with it, and this app offers no retry. See the Ledger screen.</Warning>
           ) : null}
           <div className="grid">
-            {([...OWNER_ACTIONS, "claim"] as BoxAction[]).map((action) => (
+            {([...(box.holder === 'self' ? OWNER_ACTIONS : []), ...(box.state.price !== '0' ? ['claim'] : [])] as BoxAction[]).filter(action => {
+              if (action === 'seal') return box.state.phase === 'PACKED';
+              if (action === 'open') return box.state.phase === 'SEALED';
+              if (action === 'reseal' || action === 'withdraw') return box.state.phase === 'OPENED';
+              if (action === 'list') return box.state.phase !== 'PACKED' && box.state.price === '0';
+              if (action === 'delist') return box.state.price !== '0';
+              return true;
+            }).map((action) => (
               <button key={action} data-action={action} disabled={busy || !box.official || box.currentKeyLedgerState !== null} onClick={() => go({ name: "action", boxId, action })}>
-                <strong>{action}</strong>
+                <strong>{({seal:'Plan first seal',transfer:'Plan transfer',open:`Plan opening seal #${box.state.sealNo}`,withdraw:'Review withdrawal',reseal:'Plan next seal',addValue:'Add value',list:'List for sale',delist:'Remove listing',claim:'Buy this Box'})[action]}</strong>
                 <div className="muted small" style={{ marginTop: 4 }}>
                   {ACTION_HELP[action]}
                 </div>
@@ -213,11 +220,12 @@ export function BoxDetail({ boxId }: { boxId: string }) {
             ))}
           </div>
           <p className="muted small" style={{ marginTop: 8 }}>
-            Every action rotates the key. Planning shows the fee quote and signs nothing; signing needs the current key's backup password (or shares) and a fee input you supply.
+            Reviewing this move does not sign it or use your key.
           </p>
         </div>
       ) : null}
 
+      {!box.history.length && <section className="panel"><h2>History on this device</h2><p>No applied moves on this device.</p></section>}
       {box.history.length ? (
         <div className="panel">
           <h2>History on this device</h2>

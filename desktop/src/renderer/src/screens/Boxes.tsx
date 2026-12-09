@@ -10,22 +10,22 @@ export function Boxes() {
 
   return (
     <div>
-      <p className="eyebrow">Collection</p>
-      <Title sub="See which Boxes have a verified key on this device.">Your Boxes</Title>
+      <p className="eyebrow">{boxes?.length ? 'Your collection / Local records' : 'Your collection'}</p>
+      <Title>{boxes?.length === 0 ? 'A place for your first Box.' : 'Your BoxSV collection'}</Title>
       {error ? <ErrorBox error={error} /> : null}
       {!boxes ? (
         <p className="muted">Loading…</p>
       ) : boxes.length === 0 ? (
         <div className="panel">
-          <p>No Boxes yet.</p>
           <p className="muted small">
-            Import a Box from the transaction that holds it (an explorer export or your other wallet), or create a receive key first so a seller can send a Box to you.
+            Expecting a Box? Prepare a receiving key first. Already have the transaction that holds one? Import its file to inspect it here.
           </p>
           <div className="actions">
             <button className="primary" onClick={() => go({ name: "import" })}>
               Import a Box
             </button>
-            <button onClick={() => go({ name: "receive" })}>Create a receive key</button>
+            <button onClick={() => go({ name: "receive" })}>Prepare to receive</button>
+            <button onClick={() => go({ name: 'import', chain: true })}>Find by chain ID</button>
           </div>
         </div>
       ) : (
@@ -34,12 +34,14 @@ export function Boxes() {
             <button className="primary" onClick={() => go({ name: "import" })}>
               Import a Box
             </button>
-            <button onClick={() => go({ name: "receive" })}>Create a receive key</button>
+            <button onClick={() => go({ name: "receive" })}>Prepare to receive</button>
+            <button onClick={() => go({ name: 'import', chain: true })}>Find by chain ID</button>
           </div>
           {(["self", "external"] as const).map(holder => <section key={holder}>
             <h2>{holder === "self" ? "Key held on this device" : "Needs attention"} · {boxes.filter(box => box.holder === holder).length}</h2>
-          {boxes.filter(box => box.holder === holder).map((box) => (
+          <div className="box-tiles">{boxes.filter(box => box.holder === holder).map((box) => (
             <button key={box.boxId} className="card" onClick={() => go({ name: "box", boxId: box.boxId })}>
+              <span className="box-seal" aria-hidden="true">◇ {box.state.sealNo}</span>
               <div className="row">
                 <strong>{box.label || `Box ${short(box.boxId)}`}</strong>
                 <span className={`badge ${box.official ? "ok" : "bad"}`}>{box.official ? "official" : "NOT official"}</span>
@@ -70,14 +72,14 @@ export function Boxes() {
                 ) : null}
               </div>
             </button>
-          ))}</section>)}
+          ))}</div></section>)}
         </>
       )}
     </div>
   );
 }
 
-export function ImportBox() {
+export function ImportBox({chain}: {chain?: boolean}) {
   const { go, refreshBoxes } = useNav();
   const [ref, setRef] = useState("");
   const [parentTxHex, setParentTxHex] = useState("");
@@ -137,9 +139,10 @@ export function ImportBox() {
   return (
     <div>
       <Back to={{ name: "boxes" }} />
-      <Title sub="The script is parsed and must be an official Box of the pinned collection. A tampered or foreign script is refused.">Import a Box</Title>
+      <p className="eyebrow">Your collection / Import</p>
+      <Title sub="Use the transaction file that holds the Box. This wallet checks its script against the fixture collection; it does not look up ownership online.">Check a Box file</Title>
       <label className="field">
-        <span>Label (optional, stays on this device)</span>
+        <span>Name on this device</span>
         <input type="text" value={label} onChange={(e) => setLabel(e.target.value)} />
       </label>
       <div className="panel">
@@ -169,7 +172,7 @@ export function ImportBox() {
           nothing is asked again unless you ask.
         </Info>
         <Field label="Transaction id : output index (txid:vout)">
-          <input type="text" className="mono" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="0000…0000:0" style={{ minWidth: 420 }} />
+          <input autoFocus={chain} type="text" className="mono" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="0000…0000:0" />
         </Field>
         {chainError ? <ErrorBox error={chainError} /> : null}
         <div className="actions">

@@ -43,3 +43,4 @@
 .desk .rail-link{border:0;background:transparent;font-family:inherit;text-align:left;cursor:pointer}.desk .rail-link[aria-current]{background:var(--raised)}.desk .rail-link:disabled{cursor:default}.desk .rail-link:focus-visible{outline:2px solid var(--mint)}
 .desk .subnav[hidden]{display:none}.desk .subnav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
 @media(max-width:760px){.desk{grid-template-columns:1fr;grid-template-rows:auto auto 1fr auto}.desk .rail{grid-column:1;grid-row:2;position:static;flex-direction:row;overflow-x:auto;padding:6px;max-width:100vw}.desk .rail-group{margin:0;align-self:center}.desk #desk-main,.desk .foot{grid-column:1;padding:16px}.desk .mast{padding:0 12px}.desk .brand img{height:18px}}
+.desk #desk-main{color-scheme:dark;scrollbar-color:#52615d #17201e}

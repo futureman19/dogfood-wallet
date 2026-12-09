@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { backupText, createBackup } from "../../src/boxsv/core/backup";
 import { executeGenesis } from "../../src/boxsv/core/build";
 import { feeUtxo } from "../../src/boxsv/core/test-support/chain";
-import { FIXTURE_BOX_ID, fixtureHash, loadPinnedTemplate, testKey } from "../../src/boxsv/core/test-support/fixtures";
+import { FIXTURE_BOX_ID, artifactText, fixtureHash, loadPinnedTemplate, testKey } from "../../src/boxsv/core/test-support/fixtures";
+import { BoxsvService } from '../src/main/service';
+import { workerThreadsFreshContext } from '../src/main/fresh-context';
 import type { DriveStep } from "../src/main/smoke-drive";
 
 // The owner journey the UI drive walks, in one place for both drives: test/drive.test.ts (the
@@ -48,6 +50,9 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
   const NEW_PASSWORD = "the-new-password-2";
   const sourceBackup = join(files, "source-backup.json");
   writeFileSync(sourceBackup, backupText(createBackup(owner, SOURCE_PASSWORD)));
+  const wrong = testKey("drive-unrelated-key");
+  const wrongPath = join(files, "unrelated.json");
+  try { writeFileSync(wrongPath, backupText(createBackup(wrong, SOURCE_PASSWORD))); } finally { wrong.destroy(); }
   const fee = feeUtxo(20_000, 951);
   const phaseFiles: Record<string,string> = {};
   for (const [name, phase] of [["sealed",1n],["opened",2n]] as const) {
@@ -59,6 +64,19 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
       template:loadPinnedTemplate(),policy:{network:0},parent:null,
       funding:{quote:{rate:{sats:1n,bytes:200n},maxFeeSats:2000n},input:input.input,key:input.key}
     });
+    if (name === 'sealed') {
+      const seller = BoxsvService.open({dataDir:join(base,'seller'),artifactText:artifactText(),freshContext:workerThreadsFreshContext(new URL('../src/main/fresh-context-worker.ts',import.meta.url))});
+      const source = join(base,'seller-source.json');
+      writeFileSync(source,backupText(createBackup(phaseKey,SOURCE_PASSWORD)));
+      seller.importBox({parentTxHex:receipt.txHex,vout:0});
+      await seller.backupBox({boxId,source:{backupPath:source,password:SOURCE_PASSWORD},variant:'password',password:SOURCE_PASSWORD,backupPath:join(base,'seller-backup.json')});
+      const target = await seller.prepareReceive({variant:'password',password:NEW_PASSWORD,backupPath:join(base,'listing-backup.json')});
+      const utxo=feeUtxo(20_000,980);
+      const fee={fundingTxHex:utxo.source.toHex(),outputIndex:0,wif:utxo.key.toWif(),rateSats:'1',rateBytes:'200',maxFeeSats:'2000'};
+      const plan=await seller.planAction({boxId,action:'list',targetKeyId:target.keyId,amount:'500',payHash160:fixtureHash('seller').slice(0,40),fee});
+      phaseFiles.listed=(await seller.signAction({planId:plan.planId,password:SOURCE_PASSWORD,fee})).txHex;
+      seller.close();
+    }
     phaseKey.destroy();
     phaseFiles[name] = receipt.txHex;
   }
@@ -69,12 +87,13 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
   const stepsPath = join(base, "steps.json");
   const queuePath = join(base, "paths.json");
   // the fixture values go into the steps; {{keyId}} stays for the drive to fill in at run time
-  const values: Record<string,string> = {...v,...phaseFiles,proofPath:fwd(join(files,"fixture-proof.json"))};
+  const values: Record<string,string> = {...v,...phaseFiles,wrongPath:fwd(wrongPath),proofPath:fwd(join(files,"fixture-proof.json"))};
   writeFileSync(stepsPath, JSON.stringify(steps()).replace(/\{\{(\w+)\}\}/g, (m, name: string) => values[name] ?? m));
   // every dialog in order: receive key (backup + 3 plain shares), the Box key's new password backup, the export
   writeFileSync(queuePath, JSON.stringify([
+    join(files, "cancelled.json"), "",
     join(files, "receive-backup.json"), join(files, "share-1.json"), join(files, "share-2.json"), join(files, "share-3.json"),
-    join(files, "box-backup.json"), join(files, "seal.tx.hex"),
+    ...["sealed.json", "sealed-1.json", "sealed-2.json", "sealed-3.json", "mismatch.json", "box-backup.json", "seal.tx.hex"].map(n => join(files,n)),
   ].map(fwd)));
   return { stepsPath, queuePath, files, destroy: () => owner.destroy() };
 }
@@ -118,7 +137,7 @@ export function assertDriveJourney(result: { code: number; checks: Record<string
   expect(result.code).toBe(0);
   expect(result.checks.drive).toBe("ok");
   // what the journey left on disk, in the temporary file area only
-  expect(readdirSync(files).map(fwd).sort()).toEqual(["box-backup.json", "fixture-proof.json", "receive-backup.json", "seal.tx.hex", "share-1.json", "share-2.json", "share-3.json", "source-backup.json"]);
+  expect(readdirSync(files).map(fwd).sort()).toEqual(["box-backup.json", "fixture-proof.json", "receive-backup.json", "seal.tx.hex", "share-1.json", "share-2.json", "share-3.json", "source-backup.json", "sealed.json", "sealed-1.json", "sealed-2.json", "sealed-3.json", "unrelated.json"].sort());
   expect(readFileSync(join(files, "seal.tx.hex"), "utf8")).toMatch(/^[0-9a-f]+$/);
   // one ledger record (the key that signed) and the archived signed bytes, in the temporary data dir
   const ledgerFiles = readdirSync(join(dataDir, "keys"));
@@ -140,32 +159,38 @@ function steps(): DriveStep[] {
     { text: "Lost device + lost backup = locked forever" },
     { shot: "01-first-run" },
     { click: "I understand that lost device" },
-    { click: "open the wallet" },
-    { text: "No Boxes yet" },
+    { click: "Open my wallet" },
+    { text: "A place for your first Box." },
     { shot: "02-boxes-empty" },
     { click: "Import a Box" },
     { shot: "02b-import" },
     { fill: ["02000000", "{{genesisHex}}"] },
-    { fill: ["Label", "fixture 1"] },
+    { fill: ["Name on this device", "fixture 1"] },
     { click: "Check and import" },
     { text: "Imported · ownership not verified" },
-    { notext: "Back up the current key" },
+    { notext: "Manage backups" },
     { notext: "Actions" },
     { text: "official Box" },
     { shot: "03-box-detail" },
     { click: "Receive" },
-    { click: "Create a receive key" },
+    { text: "Prepare a receiving key" }, { shot: "receive-home" },
+    { click: "Create key and back it up" },
     { text: "Two of your three people together can recover this Box" },
     { shot: "04-backup-choose" },
     { click: "I understand: lost device" },
     { click: "Continue" },
     { fill: ["Label for this key", "rotation 1"] },
     { shot: "05-backup-form" },
-    { click: "Create the key, write the backup" },
-    { text: "Verified." },
+    { click: "Save files and check restore" }, {text:"no backup was written"},
+    {notext:"Public receiving ID"}, {eval:'window.boxsv.invoke("listKeys").then(ks=>{if(ks.length || /\\b[0-9a-f]{64}\\b/i.test(document.body.innerText)) throw Error("ID exposed before proof")})'}, {shot:"receive-cancelled"},
+    {click:'Review recovery files'}, { click: "Save files and check restore" },
+    { text: "Your receiving ID is ready" },
     { shot: "06-backup-verified" },
     { eval: 'window.boxsv.invoke("listKeys", undefined).then((keys) => keys.find((k) => k.label === "rotation 1").keyId)', as: "keyId" },
-    { click: "Done" },
+    { click: "Return to BoxSV" },
+    {click:"Receive"}, {click:"Create key and back it up"}, {click:"Use password-protected shares"}, {shot:"receive-sealed-choice"}, {click:"Continue"},
+    {fill:["New backup password","{{newPassword}}"]}, {fill:["Confirm password","{{newPassword}}"]}, {notext:"Public receiving ID"}, {shot:"receive-sealed-form"},
+    {click:"Save files and check restore"}, {text:"Public receiving ID"}, {text:"sealed-shares"}, {shot:"receive-sealed-verified"}, {click:"Return to BoxSV"},
     { text: "fixture 1" },
     { shot: "07-boxes-list" },
     { viewport: 'narrow' },
@@ -178,40 +203,44 @@ function steps(): DriveStep[] {
     // The unverified detail intentionally has no such control. Then exercise replacement via UI.
     { eval: 'window.boxsv.invoke("listBoxes").then(([b]) => window.boxsv.invoke("backupBox",{boxId:b.boxId,source:{backupPath:"{{sourceBackup}}",password:"{{sourcePassword}}"},variant:"password",password:"{{sourcePassword}}",backupPath:"{{proofPath}}"})).then(b=>b.backupVerified)' },
     { click: "fixture 1" },
-    { click: "Back up the current key" },
-    { text: "Back up the Box's current key" },
-    { click: "Password" },
+    { click: "Manage backups" },
+    { text: "Choose how to recover" },
+    {click:'Continue'}, {shot:'current-shares'}, {click:'Change recovery method'},
+    { click: "Use password backup" },
     { click: "Continue" },
     { fill: ["Existing backup file", "{{sourceBackup}}"] },
     { fill: ["Password of the existing backup", "{{sourcePassword}}"] },
-    { fill: ["Password (one prompt", "{{newPassword}}"] },
-    { fill: ["Repeat the password", "{{newPassword}}"] },
+    { fill: ["New backup password", "{{newPassword}}"] },
+    { fill: ["Confirm password", "{{newPassword}}"] },
     { shot: "08-box-backup-form" },
-    { click: "Write the backup and run the restore check" },
-    { text: "backup verified = true" },
+    {fill:["Existing backup file","{{wrongPath}}"]}, {click:"Save files and check restore"},
+    {text:"another key"}, {shot:"replacement-mismatch"}, {click:'Review recovery files'}, {fill:["Existing backup file","{{sourceBackup}}"]},
+    { click: "Save files and check restore" },
+    { text: "Current key backup verified" },
     { shot: "09-box-backup-verified" },
-    { click: "Back to the Box" },
-    { text: "Backup verified: this key's backup was restored" },
+    { click: "Find the Box" },
+    { text: "Current key backup verified on this device." },
     { shot: "10-box-detail-ready" },
     { click: "css:button[data-action=seal]" },
-    { text: "Signed, not broadcast" },
+    { text: "Seal fixture 1" },
     { fill: ["One of your keys", "{{keyId}}"] },
     { fill: ["Manifest hash", "{{manifest}}"] },
     { fill: ["02000000", "{{feeHex}}"] },
     { fill: ["WIF private key", "{{wif}}"] },
     { shot: "11-action-parameters" },
-    { click: "Plan it" },
+    { click: "Review fee and plan" },
     { text: "I approve this move" },
+    {text:'Network fee: 501 sats.'}, {text:'Signing uses the current key once.'}, {notext:'Miner fee'},
     { shot: "12-action-plan" },
     { click: "I approve this move" },
     { fill: ["Password of the current key", "{{newPassword}}"] },
-    { click: "Sign (one-time key" },
+    { click: "Approve this plan and sign once" },
     { text: "Signed, not broadcast." },
     { shot: "13-action-signed" },
-    { click: "Export the signed transaction" },
+    { click: "Export signed file" },
     { text: "Written to" },
     { shot: "14-action-exported" },
-    { click: "Later" },
+    { click: "View move status" },
     { text: "Signed move" },
     { shot: "detail-pending" },
     { click: "Ledger" },
@@ -221,11 +250,17 @@ function steps(): DriveStep[] {
     { shot: "16-boxes-after" },
 
     ...(["sealed","opened"] as const).flatMap((phase): DriveStep[] => [
-      {click:"Import a Box"},{fill:["02000000",`{{${phase}}}`]},{fill:["Label",`${phase} fixture`]},{click:"Check and import"},
+      {click:"Import a Box"},{fill:["02000000",`{{${phase}}}`]},{fill:["Name on this device",`${phase} fixture`]},{click:"Check and import"},
       {text:phase.toUpperCase()},{shot:`detail-${phase}`},{click:"← Back"},{text:`${phase} fixture`},
     ]),
 
     // the chain layer's screens: the broadcast switch (off by default) and the status line of a signed
+    {click:'Import a Box'},{fill:['02000000','{{listed}}']},{fill:['Name on this device','Marsh Edition']},{click:'Check and import'},
+    {click:'Buy this Box'},{text:'Buy Marsh Edition'},{shot:'buy'},
+    {fill:['One of your keys','{{keyId}}']},{fill:['02000000','{{feeHex}}']},{fill:['WIF private key','{{wif}}']},{click:'Review fee and outcome'},
+    {text:'Buy Marsh Edition?'},{text:'500 sats to the listed seller.'},{notext:'Signing uses the current key'},{notext:'password is needed to sign'},
+    {eval:`(()=>{const lines=document.body.innerText.split(String.fromCharCode(10)).filter(x=>x.startsWith('Network fee:'));if(lines.length!==1 || !/^Network fee: [0-9]+ sats[.]$/.test(lines[0])) throw Error('Expected one purchase fee')})()`},
+    {shot:'buyquote'},{click:'I approve this move'},{click:'Approve this plan and sign'},{text:'The exact signed file is ready.'},{shot:'buydone'},
     // move. The drive never presses Broadcast or Check: nothing is sent and nothing is asked of any chain.
     { click: "Settings" },
     { text: "Allow broadcasting signed transactions (testnet only)" },
