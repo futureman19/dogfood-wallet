@@ -110,19 +110,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
   };
 
   // The archived, exported bytes go to the chain ONCE (only with the switch on); the answer is one sentence.
-  const doBroadcast = async () => {
-    setBusy(true);
-    setRefusal(null);
-    try {
-      setChainNote((await api.invoke("broadcastSigned", { boxId })).note);
-      refreshBoxes();
-      reload();
-    } catch (e) {
-      setRefusal(e);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const doBroadcast = () => go({name:'box',boxId,ticket:true});
 
   // One watch step. When it applied the move, the Box screen shows the new outpoint and key.
   const doCheckChain = async () => {
@@ -330,12 +318,13 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
           {refusal ? <ErrorBox error={refusal} /> : null}
           <section aria-labelledby="handover-title">
             <p className="eyebrow">Handover / File export</p>
-            <h2 id="handover-title">Save the signed transaction</h2>
+            <h2 id="handover-title">{allowBroadcast ? 'Signed. Send it now?' : 'Save the signed transaction'}</h2>
             <p>Save the exact archived file. No new signature is needed. Hand the file to your chosen broadcaster. QR handover is not offered for these large transactions.</p>
           </section>
           <div className="actions">
-            <button className="primary" disabled={busy} onClick={doExport}>
-              Export signed file
+            {allowBroadcast && <button className="primary" disabled={busy} onClick={doBroadcast}>Send this move...</button>}
+            <button className={allowBroadcast ? '' : 'primary'} disabled={busy} onClick={doExport}>
+              {allowBroadcast ? 'Save the file instead' : 'Export signed file'}
             </button>
           </div>
           <p className="muted small">Nothing has been sent.</p>

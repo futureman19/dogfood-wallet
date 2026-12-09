@@ -9,7 +9,7 @@ export const SIGNED_NOT_BROADCAST = "Signed, not broadcast. This app builds and 
 /** The ONE switch for broadcasting, named plainly. Off until the owner turns it on. */
 export const BROADCAST_SETTING_LABEL = "Allow broadcasting signed transactions (testnet only)";
 export const BROADCAST_SETTING_OFF = "Off (the default): this app signs and exports, and never sends a transaction anywhere.";
-export const BROADCAST_SETTING_ON = "On: this app may send an EXPORTED signed transaction to the BSV test network - only when you press Broadcast, each time. It never sends to mainnet, and nothing is signed again for it.";
+export const BROADCAST_SETTING_ON = "On: this app may send the archived signed bytes to the BSV test network when you press Send now. It never sends to mainnet, and nothing is signed again.";
 export const BROADCAST_LABEL = "Broadcast to BSV testnet";
 export const CHECK_CHAIN_LABEL = "Check the chain (one lookup)";
 
@@ -38,7 +38,7 @@ export function moveStatus(pending: PendingMoveDto): { label: string; tone: stri
 
 /** True when the owner may press Broadcast for this move: the switch is on, the file was exported, nothing was sent yet. */
 export function canBroadcast(pending: PendingMoveDto | null, allowBroadcast: boolean | undefined): boolean {
-  return allowBroadcast === true && pending !== null && pending.watch === null && pending.exportedTo !== null;
+  return allowBroadcast === true && pending !== null && !pending.watch && !pending.broadcastAt && (pending.keyId === null || pending.ledgerState === 'signed' || pending.ledgerState === 'released');
 }
 
 /** True when one watch step can be run for this move. A watch that ended is never run again. */

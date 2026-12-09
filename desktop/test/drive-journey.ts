@@ -181,8 +181,9 @@ export function assertDriveJourney(result: { code: number; checks: Record<string
   const events = readFileSync(join(dataDir, "events.jsonl"), "utf8");
   expect(events).toContain('"event":"broadcast.enabled"');
   expect(events).toContain('"event":"broadcast.disabled"');
-  expect(events).not.toContain('"event":"move.broadcast"');
-  expect(JSON.parse(readFileSync(join(dataDir, "registry.json"), "utf8")).boxes[0].pending).toMatchObject({ watch: null, broadcastAt: null });
+  expect(events.split('"event":"move.broadcast"').length-1).toBe(1);
+  expect(JSON.parse(readFileSync(join(dataDir,'smoke-send-counts.json'),'utf8'))).toEqual({reads:2,sends:1});
+  expect(JSON.parse(readFileSync(join(dataDir, "registry.json"), "utf8")).boxes[0].pending).toMatchObject({ watch: {status:'pending'}, handoffOutcome:'accepted' });
 }
 
 // Independent owner records: every signed plan consumes a different disposable key.
@@ -218,6 +219,7 @@ export async function ownerMoveJourney(base: string, dataDir: string): Promise<D
         }
         const page=action==='addValue'?'add':action;
         const long=action==='transfer'||action==='open'||action==='reseal';
+        if(action==='delist') drive.push({click:'Settings'},{click:'Allow broadcasting signed transactions (testnet only)'},{text:'Broadcasting to testnet is ON'},{click:'Boxes'});
         drive.push({click:label},{text:'Current key backup verified on this device.'});
         if(action==='open'||action==='reseal'||action==='delist') drive.push({text:action==='open'?'Plan opening seal #2':action==='reseal'?'Plan seal #3':'Remove listing'},{shot:action==='open'?'sealed':action==='reseal'?'opened':'listed-owner'});
         if(action==='open'||action==='reseal'||action==='delist') drive.push({shot:(action==='open'?'sealed':action==='reseal'?'opened':'listed')+'-actions'});
@@ -230,8 +232,9 @@ export async function ownerMoveJourney(base: string, dataDir: string): Promise<D
         if(action==='transfer') drive.push({shot:'params-transfer-own'},{click:'Review fee and plan'},{text:'Transfer to my own key?'},{text:'Seal #2 stays intact.'},{shot:'ownquote'},{click:'Edit plan'},{click:'Transfer to my own verified key'},{fill:["The recipient's key ID",fixtureHash('external offline recipient')]},{click:'The holder of that key'});
         drive.push({shot:page},{click:long?'Review fee and plan':'Review fee and outcome'},{text:'I approve this move.'},{text:'Signing uses the current key once. It cannot sign again, even if you never broadcast.'},
           {eval:`(()=>{const lines=document.body.innerText.split(String.fromCharCode(10)).filter(x=>x.startsWith('Network fee:'));if(lines.length!==1||!/^Network fee: [0-9]+ sats[.]$/.test(lines[0]))throw Error('Expected one owner fee');})()`},
-          {shot:page+'quote'},{fill:['Password of the current key',password]},{click:'I approve this move.'},{click:'Approve this plan and sign once'},{text:'Signed, not broadcast.'},{shot:page+(long?'signed':'done')},{click:'Export signed file'},{text:'Written to'},{shot:page+'export'},{click:'Back to BoxSV'});
-        exports.push(join(base,page+'.hex'));
+          {shot:page+'quote'},{fill:['Password of the current key',password]},{click:'I approve this move.'},{click:'Approve this plan and sign once'},{text:'Signed, not broadcast.'},{shot:page+(long?'signed':'done')});
+        if(action==='delist') drive.push({text:'Save the file instead'},{click:'Send this move...'},{text:'Send this move?'},{click:'Send now'},{text:'Sent. Waiting for confirmation'},{click:'Back to BoxSV'},{click:'Settings'},{click:'Allow broadcasting signed transactions (testnet only)'},{text:'Signs only'},{click:'Boxes'});
+        else { drive.push({click:'Export signed file'},{text:'Written to'},{shot:page+'export'},{click:'Back to BoxSV'}); exports.push(join(base,page+'.hex')); }
       } finally {owner.destroy();}
     }
   } finally {service.close();}
@@ -242,16 +245,16 @@ export async function ownerMoveJourney(base: string, dataDir: string): Promise<D
 
 // Prepare durable status records before starting Electron. The reader has no network methods.
 export async function prepareStatusRecords(dataDir: string): Promise<DriveStep[]> {
-  const reader = new ScriptedReader();
+  const reader = Object.assign(new ScriptedReader(), { outpointSpendStatus: async () => 'unspent' as const });
   const options = {dataDir, artifactText:artifactText(), chainReader:reader, freshContext:workerThreadsFreshContext(new URL('../src/main/fresh-context-worker.ts',import.meta.url))};
-  const s=BoxsvService.open(options);
+  const s=BoxsvService.open({...options, scriptedExampleSend:true});
   const [waiting,,applied,race,burn]=s.listBoxes();
   try {
     s.setAllowBroadcast(true);
     for(const box of [waiting,applied,race]) {
       const file=s.archivedBytes(box.boxId)!;
       reader.broadcastAnswer={txid:file.txid};
-      await s.broadcastSigned(box.boxId);
+      await s.sendNow(box.boxId);
       if(box===waiting) continue;
       const outpoint=`${box.outpoint.txid}:${box.outpoint.vout}`;
       if(box===applied){reader.spent.set(outpoint,spentBy(file.txid));reader.status.set(file.txid,inBlock(6,800000));reader.hex.set(file.txid,file.txHex);}
@@ -447,6 +450,11 @@ function steps(): DriveStep[] {
     { text: "Not broadcast" },
     { eval: '(([...document.querySelectorAll("h2")].find((h) => (h.textContent || "").includes("Signed move")) || {}).scrollIntoView(), "scrolled")' },
     { shot: "20-box-move-switch-off" },
+    {click:'Settings'},{click:'Allow broadcasting signed transactions (testnet only)'},{text:'Broadcasting to testnet is ON'},
+    {click:'Boxes'},{click:'fixture 1'},{click:'Broadcast to BSV testnet'},{text:'Send this move?'},{text:'The key cannot sign again.'},{shot:'sendconfirm'},{click:'Not yet'},
+    {click:'Broadcast to BSV testnet'},{click:'Send now'},{text:'Nothing was sent. This wallet could not read the chain, so it did not send.'},{text:'Send now'},{text:'Not yet'},{notext:'Check the chain'},{shot:'sendconfirm-refused'},
+    {click:'Send now'},{text:'Sent. Waiting for confirmation'},{text:'The key stays marked used: do not sign again.'},{shot:'sent'},{click:'View move status'},{text:'Check the chain'},
+    {click:'Settings'},{click:'Allow broadcasting signed transactions (testnet only)'},{text:'Signs only'},
     ...Object.entries({gryd:'Gryd',access:'Access & payments',makers:'Makers'}).flatMap(([page,title])=>[
       {eval:`(()=>{const button=[...document.querySelectorAll('.rail button.soon')].find(b=>b.textContent.startsWith(${JSON.stringify(title)})); button?.focus(); if(!button || button.disabled || button.tabIndex!==0 || document.activeElement!==button)throw Error('Rail focus failed: ${page}'); button.click()})()`},
       {text:'In the wallet later · Not available in this release'},

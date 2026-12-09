@@ -1,0 +1,25 @@
+import {expect,test} from 'bun:test';
+import {readFileSync} from 'node:fs';
+import {API_METHODS} from '../src/shared/api';
+const source=(path:string)=>readFileSync(new URL(path,import.meta.url),'utf8');
+test('only Send now dispatches the guarded handoff; the local checks precede the single read and durable watch precedes the single send',()=>{
+  expect([...API_METHODS]).toContain('sendNow');
+  expect([...API_METHODS]).not.toContain('broadcastSigned');
+  const main=source('../src/main/index.ts'), service=source('../src/main/service.ts');
+  expect(main.match(/service\.sendNow\(/g)).toHaveLength(1);
+  expect(main.split('case "sendNow":')[1].split('case ')[0]).not.toMatch(/SMOKE|BOXSV_SMOKE_DRIVE/);
+  expect(main.match(/scriptedExampleSend/g)).toHaveLength(1);
+  expect(main).toMatch(/if \(SMOKE && process\.env\.BOXSV_SMOKE_DRIVE && existsSync\(join\(dataDir,'smoke-chain-answer\.json'\)\)\) \{\s*rehearsal\.scriptedExampleSend = true;/);
+  expect(main).not.toContain('case "broadcastSigned"');
+  const start=service.indexOf('private async submitArchived('), read=service.indexOf('await reader.outpointSpendStatus',start), saved=service.indexOf('this.save()',read), handoff=service.indexOf('await reader.broadcast(',saved);
+  expect(start).toBeGreaterThan(-1);
+  const identity=service.indexOf('if (box.collectionId !== COLLECTION.collectionId)',start), example=service.indexOf('if (!this.scriptedExampleSend)',start);
+  expect(identity).toBeGreaterThan(start);
+  expect(example).toBeGreaterThan(identity);
+  expect(read).toBeGreaterThan(example);
+  for(const check of ['this.settingsFile.allowBroadcast','if (box.lost)','this.signedBytesOf(box, false)','if (pending.watch']) expect(service.slice(start,identity)).toContain(check);
+  expect(service.match(/await reader\.outpointSpendStatus/g)).toHaveLength(1);
+  expect(service.match(/await reader\.broadcast\(/g)).toHaveLength(1);
+  expect(service.slice(read,saved)).toContain('pending.watch = startWatch');
+  expect(handoff).toBeGreaterThan(saved);
+});

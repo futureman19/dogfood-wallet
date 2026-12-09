@@ -34,7 +34,7 @@ describe("launch smoke (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
       try {
         const code = await new Promise<number | null>((resolveExit) => {
           const child = spawn(ELECTRON, [...OFFLINE, ENTRY, "--smoke"], {
-            env: { ...process.env, BOXSV_DATA_DIR: dataDir, BOXSV_SMOKE_RESULT: resultPath, ELECTRON_ENABLE_LOGGING: "" },
+            env: { ...process.env, BOXSV_DATA_DIR: dataDir, BOXSV_SMOKE_RESULT: resultPath, ELECTRON_ENABLE_LOGGING: "", ELECTRON_RENDERER_URL: "http://127.0.0.1:1" },
             stdio: ["ignore", "pipe", "pipe"],
             windowsHide: true,
           });

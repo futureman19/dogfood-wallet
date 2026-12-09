@@ -49,6 +49,7 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         assertDriveJourney(result, journey.files, dataDir);
         const ownerDir=join(parent,'owner-wallet');
         const owners=await ownerMoveJourney(parent,ownerDir);
+        owners.chainAnswer=journey.chainAnswer;
         const ownerResult=join(parent,'owner-result.json');
         writeFileSync(owners.stepsPath,JSON.stringify([...JSON.parse(readFileSync(owners.stepsPath,'utf8')),...safetyJourney]));
         const code=await launchDrive(ELECTRON,[...OFFLINE,ENTRY],{dataDir:ownerDir,resultPath:ownerResult,journey:owners,shots});
@@ -56,7 +57,10 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         if(details.checks.drive!=='ok') console.error(JSON.stringify(details,null,2));
         expect(code).toBe(0);
         expect(details.checks.drive).toBe('ok');
-        for(const box of JSON.parse(readFileSync(join(ownerDir,'registry.json'),'utf8')).boxes) expect(box.pending).toMatchObject({watch:null,broadcastAt:null});
+        const counts=JSON.parse(readFileSync(join(ownerDir,'smoke-send-counts.json'),'utf8'));
+        expect(counts).toEqual({reads:1,sends:1});
+        for(const box of JSON.parse(readFileSync(join(ownerDir,'registry.json'),'utf8')).boxes) expect(box.pending).toMatchObject(box.pending.action==='delist'?{exportedTo:null,watch:{status:'pending'},handoffOutcome:'accepted'}:{watch:null,broadcastAt:null});
+        console.log(`Before export: reads=${counts.reads}, sends=${counts.sends}`);
         // Restart with a disposable persisted watch. No network or broadcast operation.
         const registryPath = join(ownerDir, 'registry.json');
         const registry = JSON.parse(readFileSync(registryPath, 'utf8'));

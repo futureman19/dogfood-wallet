@@ -41,8 +41,7 @@ import type { FreshContext } from "./fresh-context";
 //     the exact bytes before release, retrieve never re-sign, a reservation without bytes is burned
 //     and quarantined. This service surfaces those states and offers no retry;
 //   - nothing is broadcast unless the owner turns that on (Settings, off by default, BSV test network
-//     only): signed bytes are exported to a file the owner chose (release follows the write), and only
-//     exported bytes can then be sent, once, by an explicit owner action (broadcastSigned);
+//     only): sendNow hands over archived bytes. Only a verified file export releases the key;
 //   - the chain is asked only by an explicit owner action (import a Box by transaction id, broadcast,
 //     check a broadcast move): nothing polls in the background. A reader is injected; without one every
 //     chain action is refused. What the chain says is decided by the core's pure watch (core/chain.ts):
@@ -81,6 +80,7 @@ export interface ServiceOptions {
    * action is refused and the wallet signs and exports only.
    */
   chainReader?: ChainReader;
+  scriptedExampleSend?: boolean;
   /** The chain the reader speaks to, named in messages and in the UI. This build: the BSV test network. */
   chainNetwork?: "test";
   now?: () => Date;
@@ -95,8 +95,8 @@ const PHASE_NAMES: PhaseName[] = ["PACKED", "SEALED", "OPENED"];
 
 const EXPLANATIONS: Record<LedgerState | "unresolved", string> = {
   reserved: "Reserved for one signing intent; no signed bytes are archived yet. If the app stopped here, the key is treated as burned on the next start.",
-  signed: "Signed. The exact signed bytes are archived; export them to a file. A one-time key signs once: this key is never used again.",
-  released: "The archived signed bytes were written to a file. Broadcast happens outside this app. This key is used and will never sign again.",
+  signed: "Signed. The exact bytes are archived. Send the move or save the file. This key cannot sign again.",
+  released: "The archived signed bytes were written to a file. Export is not confirmation. This key cannot sign again.",
   quarantined: "Quarantined: this one-time key is burned and will never be used again. A key that was opened without a clean, archived result cannot be reused. There is no retry and no reset.",
   unresolved: "The ledger record of this key cannot be read. Every operation on the key is refused until a human reviews it. Nothing is retried.",
 };
@@ -134,6 +134,7 @@ interface StoredPending {
   exportedAt: string | null;
   /** Set once the bytes were handed to the chain by this app: the core's watch record (public). */
   watch?: WatchState | null;
+  handoffOutcome?: "accepted" | "unclear";
   broadcastAt: string | null;
 }
 
@@ -270,6 +271,7 @@ export class BoxsvService {
   private readonly ledger: KeyLedger;
   private readonly now: () => Date;
   private readonly chainReader: ChainReader | undefined;
+  private readonly scriptedExampleSend: boolean;
   private readonly chainNetwork: "test";
   private registry: RegistryFile;
   private settingsFile: SettingsFile;
@@ -284,6 +286,7 @@ export class BoxsvService {
     this.now = options.now ?? (() => new Date());
     this.ledger = ledger;
     this.chainReader = options.chainReader;
+    this.scriptedExampleSend = options.scriptedExampleSend === true;
     this.chainNetwork = options.chainNetwork ?? "test";
     mkdirSync(this.dataDir, { recursive: true });
     const registry = readJson<Partial<RegistryFile>>(join(this.dataDir, "registry.json"), { version: 1, boxes: [], keys: [] });
@@ -969,8 +972,7 @@ export class BoxsvService {
 
   /**
    * The signed bytes of a pending move, read from the ledger archive (never re-signed). With
-   * `requireExport` they must also have been written to the owner's file: nothing leaves this wallet
-   * for the chain before the owner holds a copy.
+   * `requireExport` they must also have been written to the owner's file for outside confirmation.
    */
   private signedBytesOf(box: StoredBox, requireExport: boolean): { pending: StoredPending; txHex: string } {
     const pending = box.pending;
@@ -979,14 +981,16 @@ export class BoxsvService {
     if (pending.keyId) {
       const retrieval = this.ledger.retrieve(pending.keyId);
       if (!retrieval) refuse("STATE", "the ledger holds no record of the signing key");
-      if (retrieval.record.state !== "released") refuse("STATE", "export the signed bytes to a file first: the ledger releases the key only after the file was written");
+      if (retrieval.record.state !== "released" && retrieval.record.state !== "signed") refuse("STATE", "the signing key has no usable archive");
+      if (requireExport && retrieval.record.state !== "released") refuse("STATE", "export the signed bytes to a file first");
       if (!retrieval.bytes) refuse("STATE", "the ledger record holds no archived bytes; nothing can leave this wallet");
       txHex = toHex(retrieval.bytes);
     } else {
       txHex = pending.claimTxHex ?? "";
       if (!txHex) refuse("STATE", "the signed claim's bytes are missing; nothing can leave this wallet");
     }
-    if (requireExport && pending.exportedTo === null) refuse("STATE", "export the signed bytes to a file first: this app sends nothing the owner does not hold a copy of");
+    if (requireExport && pending.exportedTo === null) refuse("STATE", "export the signed bytes to a file first");
+    if (Transaction.fromHex(txHex).id("hex") !== pending.txid) refuse("STATE", "the archive does not match the recorded transaction");
     return { pending, txHex };
   }
 
@@ -1053,13 +1057,13 @@ export class BoxsvService {
   }
 
   /**
-   * Sends the archived, EXPORTED signed bytes to the chain ONCE. Refused while the broadcast switch
-   * is off (the default), refused for bytes the owner does not hold a copy of, refused for a move that
+   * Sends the archived signed bytes. Refused while the broadcast switch
+   * is off (the default), refused for an unusable archive, refused for a move that
    * was already handed to the chain. An accepted send starts the watch; an unclear outcome starts it
    * too, because only the chain can say from there - and nothing is ever sent twice by this app.
    */
   private readonly sending = new Set<string>();
-  async broadcastSigned(boxId: string): Promise<BroadcastDto> {
+  async sendNow(boxId: string): Promise<BroadcastDto> {
     if (this.sending.has(boxId)) refuse('BROADCAST', 'A submission is in progress.');
     this.sending.add(boxId);
     try { return await this.submitArchived(boxId); } finally { this.sending.delete(boxId); }
@@ -1072,15 +1076,28 @@ export class BoxsvService {
     }
     const box = this.box(boxId);
     if (box.lost) refuse("LOST", `this Box was raced away and is no longer where this wallet recorded it: ${box.lost.reason}`);
-    const { pending, txHex } = this.signedBytesOf(box, true);
-    if (pending.watch) {
+    const { pending, txHex } = this.signedBytesOf(box, false);
+    if (pending.watch || pending.broadcastAt) {
+      if (!pending.watch) refuse("BROADCAST", "this move already has a send time; nothing is sent again");
       refuse("BROADCAST", isWatchTerminal(pending.watch.status)
         ? `this move was already handed to the chain and its watch ended (${pending.watch.status}); nothing is sent again. ${pending.watch.note}`
         : "this signed move was already handed to the chain by this app; the same bytes are never sent twice. Check the chain instead.");
     }
-    const reader = this.reader();
-    const started = (outcome: "accepted" | "unclear", note: string): BroadcastDto => {
-      const at = this.now();
+    if (box.collectionId !== COLLECTION.collectionId) {
+      refuse('BROADCAST', 'Nothing was sent. This wallet cannot tell which collection this Box belongs to, so it did not send.');
+    }
+    if (!this.scriptedExampleSend) {
+      refuse('BROADCAST', 'Nothing was sent. This is an example Box: it is not on a chain, so there is nothing to send.');
+    }
+    const reader = this.reader() as ReturnType<typeof this.reader> & Partial<import("../../../src/boxsv/woc").PreSendReader>;
+    let spent;
+    try { spent = await reader.outpointSpendStatus?.(box.outpoint.txid, box.outpoint.vout); }
+    catch { return refuse("CHAIN", "Nothing was sent. This wallet could not read the chain, so it did not send."); }
+    if (spent === "spent") return refuse("CHAIN", "Nothing was sent. This Box has already moved.");
+    if (spent !== "unspent") {
+      return refuse("CHAIN", "Nothing was sent. The chain's answer was not clear, so this wallet did not send.");
+    }
+    const at = this.now();
       pending.watch = startWatch({
         boxId: box.boxId, spent: { txid: box.outpoint.txid, vout: box.outpoint.vout }, txid: pending.txid,
         successor: { gen: pending.successor.gen, owner: pending.targetKeyId }, broadcastAt: at.getTime(),
@@ -1088,7 +1105,10 @@ export class BoxsvService {
       pending.broadcastAt = at.toISOString();
       box.updatedAt = pending.broadcastAt;
       this.save();
-      return { boxId: box.boxId, txid: pending.txid, outcome, note, broadcastAt: pending.broadcastAt, watch: watchDto(pending.watch) };
+    const started = (outcome: "accepted" | "unclear", note: string): BroadcastDto => {
+      pending.handoffOutcome = outcome;
+      this.save();
+      return { boxId: box.boxId, txid: pending.txid, outcome, note, broadcastAt: at.toISOString(), watch: watchDto(pending.watch!) };
     };
     let answer: { txid: string } | undefined;
     try {
@@ -1096,8 +1116,12 @@ export class BoxsvService {
     } catch (error) {
       const detail = chainMessage(error);
       if (error instanceof ChainError && error.code === "BROADCAST_REJECTED") {
+        pending.watch = null;
+        pending.broadcastAt = null;
+        delete pending.handoffOutcome;
+        this.save();
         this.event("move.broadcast-refused", { boxId, txid: pending.txid, network: this.chainNetwork });
-        refuse("BROADCAST", `${detail} Nothing was accepted: the signed bytes are still only exported, and this app sends them only when you ask again.`);
+        refuse("BROADCAST", `${detail} Nothing was accepted. The signed bytes stay archived.`);
       }
       const result = started("unclear", `The outcome is unclear (${detail}). The transaction may or may not have been accepted. This wallet will not send it again: use "Check the chain" to see whether it arrives.`);
       this.event("move.broadcast-unclear", { boxId, txid: pending.txid, network: this.chainNetwork });
@@ -1280,7 +1304,7 @@ function describePlan(box: StoredBox, plan: BoxPlan, targetIsOurs: boolean, quot
   lines.push(
     `Size: up to ${quote.budgetBytes} bytes. Miner fee ${quote.feeSats} sats at ${quote.rateSats} sat per ${quote.rateBytes} byte(s), cap ${quote.maxFeeSats} sats${BigInt(quote.changeSats) > 0n ? `, change ${quote.changeSats} sats` : ""}.`,
     who,
-    "This app signs and exports the bytes to a file. It does NOT broadcast unless you switch that on in Settings (off by default) - and then only to the BSV test network, only these exported bytes, only when you press Broadcast.",
+    "This app sends only the archived signed bytes, only to the BSV test network, and only when you allow it in Settings and press Send now.",
   );
   return lines;
 }

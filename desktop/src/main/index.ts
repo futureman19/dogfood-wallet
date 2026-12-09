@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { API_METHODS, type ApiMap, type ApiMethod } from "../shared/api";
 import { WocReader } from "../../../src/boxsv/woc";
+import { ChainError } from '../../../src/boxsv/core/chain';
+import { Transaction } from '@bsv/sdk';
 import { ARTIFACT_FILE } from "./collection";
 import { workerThreadsFreshContext } from "./fresh-context";
 import { BoxsvRefused, BoxsvService, type ExportWriter } from "./service";
@@ -46,7 +48,7 @@ const CSP = [
 const DEV_CSP = CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'").replace("connect-src 'self'", "connect-src 'self' ws://localhost:* http://localhost:*");
 
 function isDev(): boolean {
-  return !app.isPackaged && Boolean(process.env.ELECTRON_RENDERER_URL);
+  return !SMOKE && !app.isPackaged && Boolean(process.env.ELECTRON_RENDERER_URL);
 }
 
 /** desktop/ itself: the build output is desktop/out/main, so two levels up from this file. */
@@ -171,7 +173,10 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
     }
     case "archivedBytes": return service.archivedBytes((payload as ApiMap["archivedBytes"]["req"]).boxId);
     case "applyConfirmedMove": return service.applyConfirmedMove((payload as ApiMap["applyConfirmedMove"]["req"]).boxId);
-    case "broadcastSigned": return service.broadcastSigned((payload as ApiMap["broadcastSigned"]["req"]).boxId);
+    case "sendNow": {
+
+      return service.sendNow((payload as ApiMap["sendNow"]["req"]).boxId);
+    }
     case "applyAfterConfirmation": return service.applyAfterConfirmation((payload as ApiMap["applyAfterConfirmation"]["req"]).boxId);
     case "ledgerStatus": return service.ledgerStatus();
     case "pickOpenPath": {
@@ -293,9 +298,40 @@ function openWallet(dataDir: string): BoxsvService {
     }
     throw new Error("the smoke run has no network: nothing is asked of any chain");
   }) as unknown as typeof fetch;
+  const chainReader = new WocReader(SMOKE ? { network: 'test', fetchFn: offlineFetch } : { network: 'test' });
+  const rehearsal: Partial<import('./service').ServiceOptions> = {};
+  if (SMOKE && process.env.BOXSV_SMOKE_DRIVE && existsSync(join(dataDir,'smoke-chain-answer.json'))) {
+    rehearsal.scriptedExampleSend = true;
+    const facts = {reads:0,sends:0};
+    const unsavedFixture = 'b54805e44037389f51075851233af54f24ca4f9f114a14cd8afbaaf8f5766534'; // owner-drive-delist
+    const record = () => writeFileSync(join(dataDir,'smoke-send-counts.json'),JSON.stringify(facts));
+    chainReader.outpointSpendStatus = async (txid, vout) => {
+      facts.reads++; record();
+      const target = service?.listBoxes().find(b => b.outpoint.txid === txid && b.outpoint.vout === vout);
+      if (facts.reads===1 && target?.boxId !== unsavedFixture) throw new Error('scripted unavailable read');
+      // WhatsOnChain main, 2026-12-09, #4 comment 7563482575. Exercise the production response parser offline.
+      const offline = new WocReader({network:'test', fetchFn:(async () => new Response('Not Found', {status:404})) as unknown as typeof fetch});
+      return offline.outpointSpendStatus(txid, vout);
+    };
+    chainReader.broadcast = async hex => {
+      facts.sends++; record();
+      try {
+        const txid = Transaction.fromHex(hex).id('hex');
+        type DiskBox = {boxId:string; pending:null|{watch:null|{txid:string;boxId:string};broadcastAt:string|null;txid:string;exportedTo:string|null;keyId:string|null;claimTxHex:string|null}};
+        const boxes: DiskBox[] = JSON.parse(readFileSync(join(dataDir,'registry.json'),'utf8')).boxes;
+        const hits = boxes.filter(b => b.pending?.txid === txid);
+        const box = hits[0], p = box?.pending;
+        if (hits.length !== 1 || !p?.broadcastAt || p.watch?.txid !== txid || p.watch.boxId !== box.boxId) throw Error();
+        const archive = service?.archivedBytes(box.boxId);
+        if (archive?.txHex !== hex || (p.keyId ? !['signed','released'].includes(archive.ledgerState ?? '') : p.claimTxHex !== hex)) throw Error();
+        if (p.exportedTo === null ? box.boxId !== unsavedFixture : readFileSync(p.exportedTo,'utf8') !== hex) throw Error();
+        return {txid};
+      } catch { throw new ChainError('BROADCAST_REJECTED','Unexpected smoke handoff'); }
+    };
+  }
   const base = {
     dataDir, artifactText: artifactText(), freshContext: workerThreadsFreshContext(join(__dirname, "fresh-context-worker.js")),
-    chainReader: new WocReader(SMOKE ? { network: "test", fetchFn: offlineFetch } : { network: "test" }),
+    chainReader, ...rehearsal,
   };
   try {
     return BoxsvService.open(base);
