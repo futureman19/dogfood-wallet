@@ -11,9 +11,10 @@ import { ActionFlow } from "./screens/ActionFlow";
 import { BackupFlow, Receive } from "./screens/BackupFlow";
 import { Ledger } from "./screens/Ledger";
 import { SettingsScreen } from "./screens/SettingsScreen";
+import { ComingSoon, soonTitles, isSoon, type SoonPage } from './screens/ComingSoon';
 
 export type Screen =
-  | { name: 'safety'|'agents'|'boxes'|'settings' }
+  | { name: 'safety'|'agents'|'boxes'|'settings'|SoonPage }
   | { name: "import"; chain?: boolean }
   | { name: "box"; boxId: string }
   | { name: "action"; boxId: string; action: BoxAction }
@@ -54,14 +55,14 @@ export function App() {
 
   return (
     <Nav.Provider value={{ go: setScreen, settings, reloadSettings: loadSettings, refreshBoxes: () => setBoxesTick((t) => t + 1), boxesTick }}>
-      <DeskShell ready={!!settings.firstRunAcknowledgedAt} section={screen.name==='settings'?'Settings':screen.name==='agents'?'Agents':screen.name==='safety'?'Safety':'BoxSV'} onSection={name=>setScreen({name})} collection={nav} broadcast={settings.allowBroadcast}>
-          <nav className="subnav" aria-label="BoxSV" hidden={!settings.firstRunAcknowledgedAt || ['agents','settings','safety'].includes(screen.name)}>
+      <DeskShell ready={!!settings.firstRunAcknowledgedAt} section={isSoon(screen.name)?soonTitles[screen.name]:screen.name==='settings'?'Settings':screen.name==='agents'?'Agents':screen.name==='safety'?'Safety':'BoxSV'} onSection={name=>setScreen({name})} collection={nav} broadcast={settings.allowBroadcast}>
+          {!isSoon(screen.name) && <nav className="subnav" aria-label="BoxSV" hidden={!settings.firstRunAcknowledgedAt || ['agents','settings','safety'].includes(screen.name)}>
             {tabs.filter(([,s])=>s.name!=='settings').map(([label, s]) => (
               <button key={s.name} aria-current={active(s) ? 'page' : undefined} className={active(s) ? "active" : ""} onClick={() => setScreen(s)}>
                 {label}
               </button>
             ))}
-          </nav>
+          </nav>}
 
           {!settings.firstRunAcknowledgedAt ? (
             <FirstRun />
@@ -78,8 +79,8 @@ export function App() {
           ) : screen.name === "receive" ? (
             <Receive />
           ) : screen.name === "settings" ? (
-            <SettingsScreen />
-          ) : (
+            <SettingsScreen info={info}/>
+          ) : isSoon(screen.name) ? <ComingSoon page={screen.name}/> : (
             <Ledger />
           )}
       </DeskShell>

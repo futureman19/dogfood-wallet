@@ -416,6 +416,7 @@ export class BoxsvService {
   info(): AppInfoDto {
     return {
       version: "0.1.0",
+      dataDir: this.dataDir,
       // "never" while the switch is off (the default); "owner-enabled" only after the owner turned it on
       broadcast: this.settingsFile.allowBroadcast === true ? "owner-enabled" : "never",
       chain: { reader: this.chainReader ? "whatsonchain" : "none", network: this.chainNetwork, contact: "only on an explicit owner action" },
