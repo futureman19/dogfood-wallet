@@ -227,6 +227,7 @@ export interface SettingsDto {
 }
 
 export interface AppInfoDto {
+  dataDir: string;
   version: string;
   /** "never" while the broadcast switch is off (the default); "owner-enabled" only after the owner turned it on. */
   broadcast: "never" | "owner-enabled";

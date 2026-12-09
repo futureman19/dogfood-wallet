@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Title, useNav } from "../App";
+import { useNav } from "../App";
+import type { AppInfoDto } from '../../../shared/types';
 import { BROADCAST_SETTING_LABEL, BROADCAST_SETTING_OFF, BROADCAST_SETTING_ON, ErrorBox, Info, Warning } from "../ui";
 
 /**
  * Settings: ONE switch, for broadcasting. It is off until the owner turns it on, it is persisted in
  * the data directory, and turning it on sends nothing - every broadcast stays a separate press.
  */
-export function SettingsScreen() {
+export function SettingsScreen({info}: {info: AppInfoDto}) {
   const { settings, reloadSettings } = useNav();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -27,10 +28,11 @@ export function SettingsScreen() {
   };
 
   return (
-    <div>
-      <Title sub="One switch. It is off until you turn it on, and nothing here is needed to sign or export.">Settings</Title>
-      <div className="panel">
-        <h2>Broadcasting</h2>
+    <div className="installation">
+      <div className="ey">Settings · This computer</div><h1>Your installation</h1>
+      <section className="settings-grid"><article className="panel">
+        <div className="ey">Network and signing</div><h2>Test network</h2>
+        <p>This wallet uses the test network. There is no switch here that moves your money between networks.</p>
         <label className="check">
           <input type="checkbox" checked={on} disabled={busy} onChange={(e) => flip(e.target.checked)} />
           <span>{BROADCAST_SETTING_LABEL}</span>
@@ -40,14 +42,12 @@ export function SettingsScreen() {
           <p className="muted small">Switched on {settings.allowBroadcastAt}. Turn it off any time; a move already sent keeps its record.</p>
         ) : null}
         {error ? <ErrorBox error={error} /> : null}
-      </div>
-      <div className="panel">
-        <h2>Chain</h2>
-        <p className="small">
-          The chain is read through WhatsOnChain, BSV <strong>test</strong> network, and only when you ask for it: looking a transaction up at import, or following a move
-          this app broadcast. Nothing is asked in the background and nothing is ever sent to mainnet.
-        </p>
-      </div>
+      </article><article className="panel"><div className="ey">Where your records live</div>
+        <h2>One folder for the whole wallet</h2><p className="folder">{info.dataDir}</p>
+        <p>Keep the whole folder together, including payment records.</p>
+      </article></section>
+      <article className="panel"><div className="ey">About Dogfood Wallet</div><p className="tagline">Your agent’s first Bitcoin wallet.</p>
+        <p>Edition: Windows desktop, version {info.version}.</p></article>
     </div>
   );
 }

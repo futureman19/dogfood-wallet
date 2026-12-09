@@ -389,6 +389,7 @@ function steps(): DriveStep[] {
     // move. The drive never presses Broadcast or Check: nothing is sent and nothing is asked of any chain.
     { click: "Settings" },
     { text: "Allow broadcasting signed transactions (testnet only)" },
+    { text: "Your installation" }, {text:"Keep the whole folder together, including payment records."},
     { text: "Off (the default): this app signs and exports" },
     { text: "Signs only" },
     { shot: "17-settings-off" },
@@ -412,6 +413,11 @@ function steps(): DriveStep[] {
     { text: "Not broadcast" },
     { eval: '(([...document.querySelectorAll("h2")].find((h) => (h.textContent || "").includes("Signed move")) || {}).scrollIntoView(), "scrolled")' },
     { shot: "20-box-move-switch-off" },
+    ...Object.entries({gryd:'Gryd',access:'Access & payments',makers:'Makers'}).flatMap(([page,title])=>[
+      {eval:`(()=>{const button=[...document.querySelectorAll('.rail button.soon')].find(b=>b.textContent.startsWith(${JSON.stringify(title)})); button?.focus(); if(!button || button.disabled || button.tabIndex!==0 || document.activeElement!==button)throw Error('Rail focus failed: ${page}'); button.click()})()`},
+      {text:'In the wallet later · Not available in this release'},
+      {eval:`(()=>{const main=document.querySelector('main'); if(main.querySelector('h1')?.textContent!==${JSON.stringify(title)} || main.querySelector('button,input,select,textarea,form,a'))throw Error('Wrong page or interactive teaser: ${page}')})()`}, {shot:`soon-${page}`}
+    ]),
 
   ];
 }
