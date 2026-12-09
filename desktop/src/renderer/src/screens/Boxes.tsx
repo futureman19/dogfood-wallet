@@ -10,8 +10,8 @@ export function Boxes() {
 
   return (
     <div>
-      <p className="eyebrow">Collection</p>
-      <Title sub="See which Boxes have a verified key on this device.">Your Boxes</Title>
+      <p className="eyebrow">Your collection / Local records</p>
+      <Title sub="See which Boxes have a verified key on this device.">Your BoxSV collection</Title>
       {error ? <ErrorBox error={error} /> : null}
       {!boxes ? (
         <p className="muted">Loading…</p>
@@ -38,8 +38,9 @@ export function Boxes() {
           </div>
           {(["self", "external"] as const).map(holder => <section key={holder}>
             <h2>{holder === "self" ? "Key held on this device" : "Needs attention"} · {boxes.filter(box => box.holder === holder).length}</h2>
-          {boxes.filter(box => box.holder === holder).map((box) => (
+          <div className="box-tiles">{boxes.filter(box => box.holder === holder).map((box) => (
             <button key={box.boxId} className="card" onClick={() => go({ name: "box", boxId: box.boxId })}>
+              <span className="box-seal" aria-hidden="true">◇ {box.state.sealNo}</span>
               <div className="row">
                 <strong>{box.label || `Box ${short(box.boxId)}`}</strong>
                 <span className={`badge ${box.official ? "ok" : "bad"}`}>{box.official ? "official" : "NOT official"}</span>
@@ -70,7 +71,7 @@ export function Boxes() {
                 ) : null}
               </div>
             </button>
-          ))}</section>)}
+          ))}</div></section>)}
         </>
       )}
     </div>

@@ -58,12 +58,17 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
   if (installed !== "ok") return "the drive helpers could not be installed";
   for (const [index, raw] of steps.entries()) {
     const step = JSON.parse(sub(JSON.stringify(raw))) as DriveStep;
-    const where = `step ${index + 1} ${JSON.stringify(raw).slice(0, 90)}`;
+    const where = `step ${index + 1} (${Object.keys(raw)[0]})`;
     try {
       if ("wait" in step) { await sleep(step.wait); continue; }
       if ("viewport" in step) {
         win.setContentSize(step.viewport === 'narrow' ? 420 : width, height);
-        await win.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+        const expected = step.viewport === 'narrow' ? 420 : width;
+        for (let attempt = 0; attempt < 50; attempt++) {
+          if (await win.webContents.executeJavaScript('innerWidth') === expected) break;
+          await sleep(50);
+        }
+        if (await win.webContents.executeJavaScript('innerWidth') !== expected) return `${where}: viewport did not resize`;
         continue;
       }
       if ("eval" in step) {
@@ -88,7 +93,7 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
           text = await win.webContents.executeJavaScript("document.body.innerText", true);
           if (text.includes(step.text)) break;
         }
-        if (!text.includes(step.text)) return `${where}: the page does not contain ${JSON.stringify(step.text)}; page: ${JSON.stringify(text.slice(0, 3000))}`;
+        if (!text.includes(step.text)) return `${where}: expected screen did not appear`;
         continue;
       }
       await sleep(120);
@@ -101,8 +106,8 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
       if ("click" in step) failure = await win.webContents.executeJavaScript(`window.__drive.click(${JSON.stringify(step.click)})`, true);
       else if ("fill" in step) failure = await win.webContents.executeJavaScript(`window.__drive.fill(${JSON.stringify(step.fill[0])}, ${JSON.stringify(step.fill[1])})`, true);
       if (failure) return `${where}: ${failure}`;
-    } catch (error) {
-      return `${where}: ${error instanceof Error ? error.message : String(error)}`;
+    } catch {
+      return `${where}: renderer operation failed`;
     }
   }
   return null;

@@ -100,7 +100,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
           {actionError ? <ErrorBox error={actionError} /> : null}
         </Danger>
       ) : null}
-      <section className="panel"><h2>{({PACKED:"Packed · not yet sealed",SEALED:"Sealed · contents recorded",OPENED:"Opened · seal broken"})[box.state.phase]}</h2>
+      <section className="panel"><span className="box-seal" aria-hidden="true">◇</span><h2>{({PACKED:"Packed · not yet sealed",SEALED:"Sealed · contents recorded",OPENED:"Opened · seal broken"})[box.state.phase]}</h2>
         <p>{box.state.phase === "PACKED" ? "No contents have been recorded yet." : "The file records a fingerprint of the contents, not a list of what is inside."}</p>
         <p className="muted small">Collection script recognised. Certificate and chain history not verified.</p>
       </section>

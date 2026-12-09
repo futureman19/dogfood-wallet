@@ -48,6 +48,9 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
   const NEW_PASSWORD = "the-new-password-2";
   const sourceBackup = join(files, "source-backup.json");
   writeFileSync(sourceBackup, backupText(createBackup(owner, SOURCE_PASSWORD)));
+  const wrong = testKey("drive-unrelated-key");
+  const wrongPath = join(files, "unrelated.json");
+  try { writeFileSync(wrongPath, backupText(createBackup(wrong, SOURCE_PASSWORD))); } finally { wrong.destroy(); }
   const fee = feeUtxo(20_000, 951);
   const phaseFiles: Record<string,string> = {};
   for (const [name, phase] of [["sealed",1n],["opened",2n]] as const) {
@@ -69,12 +72,13 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
   const stepsPath = join(base, "steps.json");
   const queuePath = join(base, "paths.json");
   // the fixture values go into the steps; {{keyId}} stays for the drive to fill in at run time
-  const values: Record<string,string> = {...v,...phaseFiles,proofPath:fwd(join(files,"fixture-proof.json"))};
+  const values: Record<string,string> = {...v,...phaseFiles,wrongPath:fwd(wrongPath),proofPath:fwd(join(files,"fixture-proof.json"))};
   writeFileSync(stepsPath, JSON.stringify(steps()).replace(/\{\{(\w+)\}\}/g, (m, name: string) => values[name] ?? m));
   // every dialog in order: receive key (backup + 3 plain shares), the Box key's new password backup, the export
   writeFileSync(queuePath, JSON.stringify([
+    join(files, "cancelled.json"), "",
     join(files, "receive-backup.json"), join(files, "share-1.json"), join(files, "share-2.json"), join(files, "share-3.json"),
-    join(files, "box-backup.json"), join(files, "seal.tx.hex"),
+    ...["sealed.json", "sealed-1.json", "sealed-2.json", "sealed-3.json", "mismatch.json", "box-backup.json", "seal.tx.hex"].map(n => join(files,n)),
   ].map(fwd)));
   return { stepsPath, queuePath, files, destroy: () => owner.destroy() };
 }
@@ -118,7 +122,7 @@ export function assertDriveJourney(result: { code: number; checks: Record<string
   expect(result.code).toBe(0);
   expect(result.checks.drive).toBe("ok");
   // what the journey left on disk, in the temporary file area only
-  expect(readdirSync(files).map(fwd).sort()).toEqual(["box-backup.json", "fixture-proof.json", "receive-backup.json", "seal.tx.hex", "share-1.json", "share-2.json", "share-3.json", "source-backup.json"]);
+  expect(readdirSync(files).map(fwd).sort()).toEqual(["box-backup.json", "fixture-proof.json", "receive-backup.json", "seal.tx.hex", "share-1.json", "share-2.json", "share-3.json", "source-backup.json", "sealed.json", "sealed-1.json", "sealed-2.json", "sealed-3.json", "unrelated.json"].sort());
   expect(readFileSync(join(files, "seal.tx.hex"), "utf8")).toMatch(/^[0-9a-f]+$/);
   // one ledger record (the key that signed) and the archived signed bytes, in the temporary data dir
   const ledgerFiles = readdirSync(join(dataDir, "keys"));
@@ -154,6 +158,7 @@ function steps(): DriveStep[] {
     { text: "official Box" },
     { shot: "03-box-detail" },
     { click: "Receive" },
+    { text: "Receive a Box" }, { shot: "receive-home" },
     { click: "Create a receive key" },
     { text: "Two of your three people together can recover this Box" },
     { shot: "04-backup-choose" },
@@ -161,11 +166,16 @@ function steps(): DriveStep[] {
     { click: "Continue" },
     { fill: ["Label for this key", "rotation 1"] },
     { shot: "05-backup-form" },
+    { click: "Create the key, write the backup" }, {text:"no backup was written"},
+    {notext:"Public receiving ID"}, {eval:'window.boxsv.invoke("listKeys").then(ks=>{if(ks.length || /\\b[0-9a-f]{64}\\b/i.test(document.body.innerText)) throw Error("ID exposed before proof")})'}, {shot:"receive-cancelled"},
     { click: "Create the key, write the backup" },
     { text: "Verified." },
     { shot: "06-backup-verified" },
     { eval: 'window.boxsv.invoke("listKeys", undefined).then((keys) => keys.find((k) => k.label === "rotation 1").keyId)', as: "keyId" },
     { click: "Done" },
+    {click:"Receive"}, {click:"Create a receive key"}, {click:"2-of-3 shares + password"}, {shot:"receive-sealed-choice"}, {click:"Continue"},
+    {fill:["Password (one prompt","{{newPassword}}"]}, {fill:["Repeat the password","{{newPassword}}"]}, {notext:"Public receiving ID"}, {shot:"receive-sealed-form"},
+    {click:"Create the key, write the backup"}, {text:"Public receiving ID"}, {text:"sealed-shares"}, {shot:"receive-sealed-verified"}, {click:"Done"},
     { text: "fixture 1" },
     { shot: "07-boxes-list" },
     { viewport: 'narrow' },
@@ -187,8 +197,10 @@ function steps(): DriveStep[] {
     { fill: ["Password (one prompt", "{{newPassword}}"] },
     { fill: ["Repeat the password", "{{newPassword}}"] },
     { shot: "08-box-backup-form" },
+    {fill:["Existing backup file","{{wrongPath}}"]}, {click:"Write the backup and run the restore check"},
+    {text:"another key"}, {shot:"replacement-mismatch"}, {fill:["Existing backup file","{{sourceBackup}}"]},
     { click: "Write the backup and run the restore check" },
-    { text: "backup verified = true" },
+    { text: "Current key backup verified" },
     { shot: "09-box-backup-verified" },
     { click: "Back to the Box" },
     { text: "Backup verified: this key's backup was restored" },

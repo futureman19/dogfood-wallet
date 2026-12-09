@@ -275,7 +275,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
       ) : null}
 
       {step === 1 && plan ? (
-        <div className="panel">
+        <div className="panel move-ticket">
           <h2>Plan</h2>
           <div className="human">{plan.human.join("\n")}</div>
           {plan.blockers.length ? <Danger>{plan.blockers.map((b) => <p key={b}>{b}</p>)}</Danger> : null}

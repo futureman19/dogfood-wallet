@@ -20,7 +20,7 @@ const VARIANTS: { name: BackupVariantName; title: string; text: string; strict?:
 ];
 
 /** One flow: choose → (one password prompt + one confirmation) → files → fresh-context restore check → verified. */
-export function BackupFlow({ boxId }: { boxId?: string }) {
+export function BackupFlow({ boxId, onCancel }: { boxId?: string; onCancel?: () => void }) {
   const { settings, reloadSettings, refreshBoxes, go } = useNav();
   const { value: box } = useLoad(() => (boxId ? api.invoke("boxDetail", { boxId }) : Promise.resolve(null)), [boxId]);
   const [step, setStep] = useState(0);
@@ -34,6 +34,7 @@ export function BackupFlow({ boxId }: { boxId?: string }) {
   const [sourceShares, setSourceShares] = useState<string[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [copyNote, setCopyNote] = useState("");
   const [result, setResult] = useState<KeyDto | null>(null);
   const [resultBox, setResultBox] = useState<{ boxId: string; backupVerified: boolean } | null>(null);
 
@@ -57,7 +58,7 @@ export function BackupFlow({ boxId }: { boxId?: string }) {
       if (picked) setSourceShares((prev) => {
         const next = [...prev];
         next[index] = picked.path;
-        return next.filter(Boolean);
+        return next;
       });
     } catch (e) {
       setError(e);
@@ -83,7 +84,7 @@ export function BackupFlow({ boxId }: { boxId?: string }) {
       if (boxId) {
         const updated = await api.invoke("backupBox", {
           boxId,
-          source: { backupPath: sourcePath, password: sourcePassword || undefined, sharePaths: sourceShares },
+          source: { backupPath: sourcePath, password: sourcePassword || undefined, sharePaths: sourceShares.filter(Boolean) },
           variant,
           password: needsPassword ? password : undefined,
           backupPath: backup.path,
@@ -91,7 +92,9 @@ export function BackupFlow({ boxId }: { boxId?: string }) {
         });
         setResultBox({ boxId: updated.boxId, backupVerified: updated.backupVerified });
       } else {
-        setResult(await api.invoke("prepareReceive", { label: label || undefined, variant, password: needsPassword ? password : undefined, backupPath: backup.path, sharePaths }));
+        const key = await api.invoke("prepareReceive", { label: label || undefined, variant, password: needsPassword ? password : undefined, backupPath: backup.path, sharePaths });
+        if (!key.backupVerified) throw new Error("Backup not verified. No receiving ID is available.");
+        setResult(key);
       }
       setPassword("");
       setConfirm("");
@@ -110,11 +113,11 @@ export function BackupFlow({ boxId }: { boxId?: string }) {
 
   return (
     <div>
-      <Back to={back} />
+      {onCancel ? <button disabled={busy} onClick={onCancel}>← Back to Receive</button> : <Back to={back} />}
       <Title sub={boxId ? (box ? `Current key ${short(box.currentKeyId)}` : "Loading…") : "A fresh one-time key is created on this device and backed up in the same flow. Its key ID is shown only after the backup was proven by a restore."}>
         {boxId ? "Back up the Box's current key" : "Create a receive key"}
       </Title>
-      <Steps names={["Read, choose the backup kind", "Password and files", "Restore check and result"]} current={step} />
+      <Steps names={["Choose protection", "Save your files", "Check the backup"]} current={step} />
 
       {step === 0 ? (
         <div className="panel">
@@ -141,7 +144,7 @@ export function BackupFlow({ boxId }: { boxId?: string }) {
               </span>
             </label>
           ))}
-          {shares ? (
+          {variant === "plain-shares" ? (
             <Danger>
               <strong>{SHARES_WARNING}</strong>
             </Danger>
@@ -159,7 +162,8 @@ export function BackupFlow({ boxId }: { boxId?: string }) {
         <div className="panel">
           {boxId ? (
             <>
-              <h2>Where the current key is today</h2>
+              <h2>Prove this is the right backup</h2>
+              <p>Keep the old files. Making a replacement does not cancel copies held by anyone else.</p>
               <p className="muted small">
                 The key is recovered from the backup you already hold (made before this wallet saw the Box), then written again in the kind you chose and proven.
                 Give the password if that backup is sealed with one, or two of its share files if it is a shares backup.
@@ -222,13 +226,12 @@ export function BackupFlow({ boxId }: { boxId?: string }) {
       {step === 2 ? (
         <div className="panel">
           <OkBox>
-            <strong>Verified.</strong> The backup was written, then the key was restored from those files in a fresh context (a separate thread that holds nothing of this wallet) and hashed to the
-            same key ID. {boxId ? "The Box's current key now has a verified backup: the Box may move." : "The key ID below may now be used for receiving."}
+            <strong>Verified.</strong> The wallet reopened the saved files independently and recovered the same key. {boxId ? "Your replacement is ready. Earlier copies still work." : "Give the sender only your public receiving ID. Keep your backup files private."}
           </OkBox>
           {result ? (
             <dl className="kv">
-              <dt>Key ID</dt>
-              <dd className="mono">{result.keyId}</dd>
+              <dt>Public receiving ID</dt>
+              <dd><code data-receiving-id>{result.keyId}</code> <button onClick={async () => { try { await navigator.clipboard.writeText(result.keyId); setCopyNote("Copied."); } catch { setCopyNote("Select the ID and copy it manually."); } }}>Copy receiving ID</button> <span role="status">{copyNote}</span></dd>
               <dt>Label</dt>
               <dd>{result.label}</dd>
               <dt>Backup</dt>
@@ -244,7 +247,7 @@ export function BackupFlow({ boxId }: { boxId?: string }) {
           ) : null}
           {resultBox ? (
             <p>
-              Box <span className="mono">{short(resultBox.boxId)}</span>: backup verified = <strong>{String(resultBox.backupVerified)}</strong>
+              Box <span className="mono">{short(resultBox.boxId)}</span> · Current key backup verified
             </p>
           ) : null}
           <p className="muted small">A seller sends a Box to this key ID. Each key is one-time: after it signs one move it is never an owner key again, so create a new receive key for every rotation.</p>
@@ -263,12 +266,13 @@ export function Receive() {
   const { boxesTick } = useNav();
   const { value: keys } = useLoad(() => api.invoke("listKeys", undefined), [boxesTick]);
   const [creating, setCreating] = useState(false);
-  if (creating) return <BackupFlow />;
+  if (creating) return <BackupFlow onCancel={() => setCreating(false)} />;
   return (
     <div>
       <Title sub="Keys are created here, backed up in the same flow, and only then shown. Buyer-held keys: no server, no account.">Receive</Title>
       <div className="panel">
-        <p>Create a fresh one-time key. A Box sent to its key ID is yours; its first move needs that key's backup, which this flow makes and proves before the key ID is revealed.</p>
+        <h2>Receive a Box</h2>
+        <p>First save a backup. The wallet checks it can recover your key before showing an ID to give the sender. Use a fresh ID for each Box.</p>
         <div className="actions">
           <button className="primary" onClick={() => setCreating(true)}>
             Create a receive key (backup included)
@@ -296,7 +300,7 @@ export function Receive() {
               {keys.map((k) => (
                 <tr key={k.keyId}>
                   <td>{k.label}</td>
-                  <td className="mono">{k.keyId}</td>
+                  <td className="mono">{k.backupVerified ? k.keyId : "Hidden until verified"}</td>
                   <td>{k.backupVerified ? <span className="badge ok">{k.backup?.variant}</span> : <span className="badge bad">unverified</span>}</td>
                   <td>
                     <StateBadge state={k.ledgerState} />

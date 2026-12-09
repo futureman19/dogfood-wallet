@@ -1,0 +1,30 @@
+/* Only BoxSV content: Settings keeps its existing controls. Tokens live on .desk. */
+@scope (.desk:not(:has(.rail-link:nth-child(5)[aria-current])) #desk-main) {
+ :scope {--text:var(--ivory);--muted:var(--fog);--panel-2:var(--raised);--accent:var(--brass);--ok:var(--mint);--warn:var(--brass);--bad:var(--ember);overflow-wrap:anywhere}
+ h1 {font:560 clamp(32px,4vw,44px)/1.04 var(--serif);letter-spacing:-.015em;margin:8px 0 22px}
+ h2 {font:600 17px/1.3 var(--sans)}
+ .eyebrow {font:500 11.5px/1.2 var(--mono);text-transform:uppercase;letter-spacing:.14em;color:var(--brass)}
+ .panel,.card {background:linear-gradient(180deg,var(--raised),var(--panel));border:1px solid var(--line);border-radius:var(--r);padding:24px 26px;box-shadow:inset 0 1px 0 #ffffff0a,0 12px 28px #00000047;min-width:0;overflow-x:auto}
+ .box-tiles {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:16px;margin:12px 0 18px}
+ .box-tiles .card {text-align:left;max-width:100%;padding:18px}
+ .card strong {width:100%;font:560 22px/1.15 var(--serif)}
+ .box-seal {display:grid;place-items:center;width:50px;height:50px;border-radius:11px;background:linear-gradient(160deg,#E6C273,#C9A24A);color:var(--brass-ink);font:600 16px/1 var(--mono);margin-bottom:14px}
+ .actions {gap:10px;margin-top:18px}
+ button {border-radius:10px;color:var(--ivory);font-family:var(--sans)}
+ button.primary {background:var(--brass);border-color:var(--brass);color:var(--brass-ink);font-weight:600}
+ .subnav button {border-radius:999px;color:var(--fog)}
+ .warning,.dangerbox,.infobox,.okbox {background:var(--panel);border:1px solid var(--line);border-left:3px solid currentColor}
+ .dangerbox {color:var(--ember)} .warning,.infobox,.badge.info {color:var(--brass)} .okbox {color:var(--mint)}
+ .badge {border-color:var(--line)}
+ input:not([type=checkbox],[type=radio]),select,textarea,.human {background:var(--night);color:var(--ivory);border-color:var(--line)}
+ input {accent-color:var(--mint)}
+ :focus-visible {outline:2px solid var(--mint);outline-offset:2px}
+ .kv {grid-template-columns:minmax(90px,150px) minmax(0,1fr)}
+ .move-ticket {position:relative;background:linear-gradient(180deg,#43EE93,#30DC80);border-color:transparent;color:var(--ink);padding:26px 28px 26px 112px;--muted:var(--ink)}
+ .move-ticket::before {content:'';position:absolute;left:30px;top:26px;width:52px;height:52px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='%230B100D'%3E%3Cellipse cx='17' cy='27' rx='6.5' ry='8.5'/%3E%3Cellipse cx='27' cy='15' rx='6.5' ry='9'/%3E%3Cellipse cx='39' cy='15' rx='6.5' ry='9'/%3E%3Cellipse cx='49' cy='27' rx='6.5' ry='8.5'/%3E%3Cpath d='M32 30c8.5 0 15 5.5 15 12.5 0 6-4.5 10-10 9.5-2-.2-3.5-.9-5-.9s-3 .7-5 .9c-5.5.5-10-3.5-10-9.5C17 35.5 23.5 30 32 30z'/%3E%3C/svg%3E") center/contain no-repeat}
+ .move-ticket .human,.move-ticket input[type=password] {color:var(--ink);background:#0b100d14;border-color:#0b100d4d}
+ .move-ticket button {background:transparent;color:var(--ink);border-color:var(--ink)}
+ .move-ticket button.primary {background:var(--ink);color:var(--mint)}
+ .move-ticket :focus-visible {outline-color:var(--ink)}
+ @media(max-width:980px){.move-ticket{padding-left:28px}.move-ticket::before{display:none}}
+}
