@@ -92,7 +92,8 @@ class ReaderTests(unittest.TestCase):
             check=False,
         )
         output = result.stdout + result.stderr
-        self.assertNotIn(password, output)
+        if password:
+            self.assertNotIn(password, output)
         self.assertNotIn(C1_PASSWORD, output)
         self.assertNotIn(C1_SEED_HEX, output)
         self.assertNotIn(C1_WIF, output)
@@ -151,6 +152,7 @@ class ReaderTests(unittest.TestCase):
 
     def test_wrong_password(self) -> None:
         self.assert_refused(self.c1_path, "wrong password or damaged file", C1_PASSWORD + "x")
+        self.assert_refused(self.c1_path, "wrong password or damaged file", "")
 
     def test_flipped_byte_in_every_region(self) -> None:
         regions = {

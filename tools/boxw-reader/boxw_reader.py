@@ -479,6 +479,8 @@ def read_wallet(path: str | Path, password: str) -> dict[str, Any]:
     payload_nonce = data[128:140]
     payload_tag = data[140:156]
     ciphertext = data[156:]
+    if password == "":
+        raise WalletError(DAMAGED)
     normalized_password = unicodedata.normalize("NFKC", password).encode("utf-8")
     try:
         kek = hashlib.scrypt(
