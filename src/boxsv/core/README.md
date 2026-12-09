@@ -9,8 +9,9 @@ The chain layer keeps that promise: `chain.ts` decides only from answers a calle
 gives it, and the one module that talks to a node (`src/boxsv/woc.ts`, outside the core) is called by
 nothing unless the desktop owner asks for it (see "Chain layer" below).
 
-This is a build of G2 only, plus the key derivation of the derived-key specification (`derive.ts`,
-below). Nothing here authorises a build beyond that, funding, deployment or sale.
+This is a build of G2, plus the first two modules of the derived-key scheme (owner decision D20,
+one backup for everything): `derive.ts` and `wallet-container.ts`, below. Nothing here authorises a
+build beyond that, funding, deployment or sale.
 
 ## What is built
 
@@ -25,6 +26,7 @@ below). Nothing here authorises a build beyond that, funding, deployment or sale
 | `build.ts` | the transaction with `@bsv/sdk`: nVersion 02000000, Box output rebuilt byte for byte, exact payout/exit outputs, fee input and change |
 | `ledger.ts` | durable one-time-key ledger: reserve before the secret is opened, archive before release, retrieve never re-sign |
 | `kdf.ts`, `shares.ts`, `backup.ts`, `backup-worker.ts` | encrypted backup of a Box's Lamport key, optional 2-of-3 Shamir shares, restore, clean-context restore proof |
+| `wallet-container.ts` | the wallet backup container (`.boxw`): one encrypted file for the whole wallet, sealed under a scrypt password key; strict header, tag and payload checks; atomic file write |
 | `coa.ts` | Certificate of Authenticity: canonical JSON, issuer signature pinned to the compiled identity, 1Sat ordinal inscription scripts (build and verify) |
 | `chain.ts` | the pure watch state machine over an injected `ChainReader`: `pending` -> `seen` -> `confirmed` -> `applied`, with the terminal failures `raced`, `evicted`, `malformed`, `wrong-successor`; chain bytes count only if they hash to the id they claim |
 | `../woc.ts` (outside the core) | the WhatsOnChain adapter that implements `ChainReader`: pure URL/request builders and response parsers, one hardened request path |
@@ -32,7 +34,8 @@ below). Nothing here authorises a build beyond that, funding, deployment or sale
 
 Entry points: `planMove` / `verifyPlan` (plan.ts), `executeGenesis`, `executeOwnerMove`, `executeClaim`
 (build.ts), `KeyLedger.open` (ledger.ts), `createBackup`, `createSharedBackup`, `restoreFromText`,
-`proveBackup`, `proveBackupInFreshContext` (backup.ts), `issueCoa`, `verifyCoa`, `coaOutputs`,
+`proveBackup`, `proveBackupInFreshContext` (backup.ts), `sealWalletContainer`, `openWalletContainer`,
+`readWalletContainerInfo` (wallet-container.ts), `issueCoa`, `verifyCoa`, `coaOutputs`,
 `verifyCoaInscription` (coa.ts), `startWatch`, `watchSpend`, `parseChainTransaction` (chain.ts),
 `deriveBoxKey`, `deriveKeyId`, `matchBoxLine` (derive.ts).
 
@@ -52,8 +55,9 @@ bun run verify:package
 What ran for this commit, on Windows x64 with Bun 1.3.9, Node 24.13.0, `@bsv/sdk` 3.1.0 and
 `scryptlib` 2.2.6:
 
-- `bun test src/boxsv`: 158 tests across 11 files, 158 pass, 0 fail (89 before the chain layer; the
-  69 new ones are `chain.test.ts`, `chain-failures.test.ts` and `src/boxsv/woc.test.ts`, all offline).
+- `bun test` at the repository root: 2,094 tests across 128 files, 2,089 pass, 5 skip, 0 fail. The
+  core's own files are under `src/boxsv/`; the first two derived-key modules added `derive.test.ts`,
+  `derive-gate.test.ts` and `wallet-container.test.ts`, all offline).
 - The cross-language gate runs inside `message.test.ts`: the 5 Python vectors of
   `testdata/boxsv/xlang-vectors.json` are reproduced through `fromTestSeed` (test-support, the expansion
   of `lamport.ts`) + `message.ts`. `derive.test.ts` proves that this string-seed expansion and the strict
@@ -64,7 +68,7 @@ What ran for this commit, on Windows x64 with Bun 1.3.9, Node 24.13.0, `@bsv/sdk
   `package.json`.
 
 Test files: `lamport.test.ts`, `message.test.ts`, `state.test.ts`, `plan.test.ts`, `ledger.test.ts`,
-`backup.test.ts`, `coa.test.ts`, `interop.test.ts`, `chain.test.ts`, `chain-failures.test.ts`, and
+`backup.test.ts`, `coa.test.ts`, `wallet-container.test.ts`, `interop.test.ts`, `chain.test.ts`, `chain-failures.test.ts`, and
 `src/boxsv/woc.test.ts` next to the adapter; the derived-key scheme added `derive.test.ts` (the
 derivation vectors, the refusals, the zeroing, line matching) and `derive-gate.test.ts` (the source
 gate). The tests use temporary directories only and never
@@ -300,6 +304,34 @@ The file format is strict: an unknown or missing field is refused.
 `proveBackup(text, password, expectedKeyId)` is the restore check a sale requires (`password` is `null` for plain shares); the expected key ID
 is read from the Box script on chain. `proveBackupInFreshContext` runs the same restore in a Worker
 that holds nothing of the wallet's and reports only the key ID it computed there.
+
+## Wallet backup container (`wallet-container.ts`)
+
+Under owner decision D20 (one backup for everything) the whole wallet is one encrypted file,
+`wallet.boxw`: box seed, ordinary BSV key, key counter, line map, key ledger, Box registry and the
+signed bytes of every owner move. The specification is `derived-keys-spec.md` (DRAFT 0.2), §4 for the
+container and §9.1 for the published example; at this commit that file is not on `main`, it sits under
+`design/issue42/` on the branch that carries it.
+
+```
+FILE   = header ‖ payloadTag(16) ‖ ciphertext
+header = "DOGFOODW" ‖ formatVersion u16le ‖ fileId(16) ‖ payloadLength u64le ‖ wrapCount u8
+       ‖ WRAP[wrapCount] ‖ payloadNonce(12)
+WRAP   = wrapKind u8 ‖ kdfId u32le ‖ scryptN u32le ‖ scryptR u32le ‖ scryptP u32le ‖ kdfSalt(16)
+       ‖ wrapNonce(12) ‖ wrappedDek(32) ‖ wrapTag(16)
+```
+
+- The payload is canonical JSON (spec §4.1-4.2), sealed with AES-256-GCM under a random data key.
+  The data key is sealed under `scrypt(NFKC(password), kdfSalt, N = 2^17, r = 8, p = 1)`: the
+  password form, `wrapCount = 1`. `wrapCount = 0` is the sealed two-of-three share form, whose data
+  key never stands in the file; this module reads that form with its data key but does not split shares.
+- Every clear header byte is associated data, so no field can be changed without failing a tag.
+- `openWalletContainer` checks the whole header first (a file cannot choose the cost of the key
+  derivation it forces), then verifies both tags, then validates the payload. Every failure is a
+  `WalletContainerError` with a code, and nothing is returned. `readWalletContainerInfo` reads the
+  public header without a password; `atomicWrite` writes through a temporary file, fsync and rename.
+- `wallet-container.test.ts` reproduces the published example byte for byte. The deterministic seal
+  it needs is reached through `test-support/wallet-container.ts` only.
 
 ## Certificate of Authenticity (`coa.ts`)
 

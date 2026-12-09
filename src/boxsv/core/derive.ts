@@ -140,7 +140,12 @@ export function matchBoxLine(boxSeed: Uint8Array, history: readonly BoxOwnerOutp
   const { lineIndex, at } = arrival;
   const startGen = history[at]!.gen;
   for (let q = at + 1; q <= last; q++) {
-    if (history[q]!.keyId !== deriveKeyId(boxSeed, lineIndex, q - at)) return { kind: "left", lineIndex, startGen, leftAtGen: history[q]!.gen };
+    const output = history[q]!;
+    // Every Box transaction raises the generation by exactly one (G2.md section 4), so the position in the
+    // owner sequence and the generation must agree. A gap means this is not a history the line's keys
+    // describe (an output was missed or could not be read): the Box is not held, and nothing is signed.
+    if (output.gen !== startGen + BigInt(q - at)) return { kind: "left", lineIndex, startGen, leftAtGen: output.gen };
+    if (output.keyId !== deriveKeyId(boxSeed, lineIndex, q - at)) return { kind: "left", lineIndex, startGen, leftAtGen: output.gen };
   }
   return { kind: "held", lineIndex, startGen, keyIndex: last - at };
 }

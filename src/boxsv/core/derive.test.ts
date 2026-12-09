@@ -414,6 +414,13 @@ describe("matching a Box to its line (derived-keys-spec section 3.5): the pure c
     expect(matchBoxLine(seedA(), [at(id(0, 0), 1n), at(id(0, 2), 2n)], [0])).toEqual({ kind: "left", lineIndex: 0, startGen: 1n, leftAtGen: 2n });
   });
 
+  test("a generation gap is not a hold: every Box transaction raises the generation by exactly one (G2.md section 4)", () => {
+    // every owner is the next key of the line, but one output of the history is missing
+    expect(matchBoxLine(seedA(), [at(id(0, 0), 1n), at(id(0, 1), 2n), at(id(0, 2), 4n)], [0])).toEqual({ kind: "left", lineIndex: 0, startGen: 1n, leftAtGen: 4n });
+    // the same history, complete, is a hold
+    expect(matchBoxLine(seedA(), [at(id(0, 0), 1n), at(id(0, 1), 2n), at(id(0, 2), 3n)], [0])).toEqual({ kind: "held", lineIndex: 0, startGen: 1n, keyIndex: 2 });
+  });
+
   test("a Box on no key of this seed is none: a foreign history, or a current owner equal to K(N, j > 0) with no arrival", () => {
     expect(matchBoxLine(seedA(), [at(SELLER, 0n), at(OTHER, 1n)], [0, 1, 2])).toEqual({ kind: "none" });
     // section 3.5 step 5: only an arrival at j = 0 makes a Box holdable
