@@ -41,6 +41,18 @@ export const agentJourney:DriveStep[]=[{click:'Agents'},...agentPage('agents','O
 export const restartSafety:DriveStep[]=[{click:'Safety'},{text:'Spending stopped'},{text:'of 900 sats'},{text:'Juniper Press only'},{notext:'Agent spending is on'},{click:'Agents'},{click:'Read Courier'},{text:'Spending stopped.'},{text:'Permission is not a payment. Stopped spending stays stopped.'},{notext:'Allow this payment once'},{click:'Deny request'},{text:'Request denied'},{text:'No money moved.'},agentBack,{notext:'Read Courier'},{click:'BoxSV'}];
 
 const paperType = {eval:`(()=>{const s=q=>getComputedStyle(document.querySelector('.box-paper '+q));const got=[s('h1').fontSize,s('h1').letterSpacing,s('h1').fontWeight,s('h1').fontVariationSettings,s('.eyebrow').fontSize,s('article').lineHeight,s('button').fontSize,s('button').fontWeight];if(String(got)!==String(['44px','-0.66px','560','"SOFT" 50, "WONK" 1, "opsz" 144','11.5px','23.25px','14.5px','600']))throw Error('Review typography: '+JSON.stringify(got))})()`};
+function narrowShot(name:string):DriveStep[] {
+  return [{viewport:'narrow'}, {eval:`(() => {
+    if(innerWidth!==420) throw Error('${name}: expected 420px, got '+innerWidth);
+    const main=document.querySelector('#desk-main');
+    for(const el of [document.documentElement,document.querySelector('.desk'),main])
+      if(el.scrollWidth>el.clientWidth+1) throw Error('${name}: overflow at '+el.tagName+'#'+el.id+' '+el.scrollWidth+'/'+el.clientWidth);
+    for(const el of main.querySelectorAll('*')) {
+      const right=el.getBoundingClientRect().right;
+      if(right>innerWidth+1) throw Error('${name}: '+el.tagName+'.'+el.className+' ends at '+right);
+    }
+  })()`}, {shot:name+'-narrow'}, {viewport:'restore'}];
+}
 export interface DriveJourney {
   chainAnswer?: {txid:string;hex:string};
   /** the step list (BOXSV_SMOKE_DRIVE); {{keyId}} is filled in by the drive at run time */
@@ -274,7 +286,8 @@ function steps(): DriveStep[] {
     { text: "A place for your first Box." },
     { shot: "02-boxes-empty" },
     {click:'Find by chain ID'},{text:'Find a Box by its chain ID'},{shot:'chainid'},{fill:['0000…','ab']},{click:'Look up this Box'},{text:'This ID is incomplete'},{shot:'shortid'},{click:'← Back'},
-    {click:'Find by chain ID'},{fill:['Name on this device','Field Notes']},{fill:['0000…','{{chainId}}']},{click:'Look up this Box'},{text:'Add Field Notes?'},{text:'This does not give you its key.'},paperType,{shot:'found'},{click:'Add to my collection'},{text:'Imported · ownership not verified'},{click:'View certificate'},{text:'No certificate was supplied for this Box.'},paperType,{shot:'certificate'},{click:'Return to collection'},{text:'Your BoxSV collection'},
+    {click:'Find by chain ID'},{fill:['Name on this device','Field Notes']},{fill:['0000…','{{chainId}}']},{click:'Look up this Box'},{text:'Add Field Notes?'},{text:'This does not give you its key.'},{text:'Official fixture collection · Packed · '},paperType,{shot:'found'},...narrowShot('found'),
+    {click:'Add to my collection'},{text:'Imported · ownership not verified'},{click:'View certificate'},{text:'No certificate was supplied for this Box.'},paperType,{shot:'certificate'},...narrowShot('certificate'),{click:'Return to collection'},{text:'Your BoxSV collection'},
     { click: "Import a Box" },
     { text: 'Box output number' }, { shot: "02b-import" },
     {fill:['02000000','{{feeHex}}']},{click:'Check and import'},{text:'No Box was added.'},{shot:'foreign'},
@@ -374,10 +387,19 @@ function steps(): DriveStep[] {
     { notext: "Check the chain" }, { shot: "status-exported" }, { click: "Back to the Box" },
     { click: "Ledger" },
     { text: "released" },
-    { shot: "15-ledger" },
+    {eval:`(() => {
+      const rows=document.querySelectorAll('.ledger tbody tr:not(.why)');
+      if(!rows.length) throw Error('No ledger entries');
+      for(const [i,row] of rows.entries()) {
+        const state=row.cells[1], badge=state?.querySelector(':scope > .badge'), why=row.nextElementSibling;
+        if(row.cells.length!==5 || !badge || state.children.length!==1 || state.textContent.trim()!==badge.textContent.trim()) throw Error('Ledger row '+i+': expected five cells and badge-only State');
+        if(!why?.matches('tr.why') || why.cells.length!==1 || why.cells[0].colSpan!==5 || !why.querySelector('td > .small.muted')?.textContent.trim()) throw Error('Ledger row '+i+': missing full-width explanation');
+      }
+    })()`},
+    { shot: "15-ledger" }, ...narrowShot('15-ledger'),
     ...(['keyId','txid','file','sha256'] as const).flatMap(field => [
       {eval:`window.boxsv.invoke('ledgerStatus').then(({entries:[e]})=>e.${field === 'file' || field === 'sha256' ? 'bytes.' : ''}${field})`,as:'publicValue'},
-      {click:`css:summary[data-field="${field}"]`},{click:`Copy ${field}`},{text:'Copied.'},{clipboardEquals:'{{publicValue}}'},{click:`css:summary[data-field="${field}"]`}
+      {click:`css:summary[data-field="${field}"]`},{click:`Copy ${field === 'keyId' ? 'key ID' : field}`},{text:'Copied.'},{clipboardEquals:'{{publicValue}}'},{click:`css:summary[data-field="${field}"]`}
     ]),
     { click: "Boxes" },
     { shot: "16-boxes-after" },
