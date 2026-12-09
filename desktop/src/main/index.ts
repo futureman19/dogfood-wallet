@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, session } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, session } from "electron";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { API_METHODS, type ApiMap, type ApiMethod } from "../shared/api";
@@ -128,6 +128,13 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
     case "setBoxLabel": { const p = payload as ApiMap["setBoxLabel"]["req"]; return service.setBoxLabel(p.boxId, p.label); }
     case "forgetBox": service.forgetBox((payload as ApiMap["forgetBox"]["req"]).boxId); return undefined;
     case "listKeys": return service.listKeys();
+    case "copyReceivingId": {
+      if (!payload || typeof payload !== 'object' || !('keyId' in payload) || typeof payload.keyId !== 'string' || Object.keys(payload).length !== 1) throw new BoxsvRefused('ARGUMENT', 'Expected one key reference.');
+      const key = service.listKeys().find(k => k.keyId === payload.keyId && k.backupVerified);
+      if (!key) throw new BoxsvRefused('STATE', 'No verified receiving key.');
+      try { await clipboard.writeText(key.keyId); } catch { throw new BoxsvRefused('IO', 'Could not copy the receiving ID.'); }
+      return;
+    }
     case "prepareReceive": return service.prepareReceive(payload as ApiMap["prepareReceive"]["req"]);
     case "backupBox": return service.backupBox(payload as ApiMap["backupBox"]["req"]);
     case "planAction": return service.planAction(payload as ApiMap["planAction"]["req"]);

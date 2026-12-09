@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { BoxDto } from "../../../shared/types";
-import { api, short } from "../api";
+import { api, short, errorMessage } from "../api";
 import { Back, Title, useNav } from "../App";
 import { ErrorBox, Field, Info, StateBadge, moveStatus, useLoad } from "../ui";
 
@@ -39,6 +39,7 @@ export function Boxes() {
           </div>
           {(["self", "external"] as const).map(holder => <section key={holder}>
             <h2>{holder === "self" ? "Key held on this device" : "Needs attention"} · {boxes.filter(box => box.holder === holder).length}</h2>
+            {holder==='external' && boxes.filter(b=>!b.backupVerified).length===1 && <section><h2>One Box needs a backup</h2><p>You can inspect it, but it cannot move here without the current key.</p></section>}
           <div className="box-tiles">{boxes.filter(box => box.holder === holder).map((box) => (
             <button key={box.boxId} className="card" onClick={() => go({ name: "box", boxId: box.boxId })}>
               <span className="box-seal" aria-hidden="true">◇ {box.state.sealNo}</span>
@@ -110,7 +111,7 @@ export function ImportBox({chain}: {chain?: boolean}) {
   const submitChain = async () => {
     const match = /^([0-9a-fA-F]{64})\s*:\s*(\d{1,9})$/.exec(ref.trim());
     if (!match) {
-      setChainError(new Error("Enter the transaction id and the output index as txid:vout - 64 hex characters, a colon, a number."));
+      setChainError(new Error("This ID is incomplete. Include the transaction ID and output number, separated by a colon. Ask the sender for the full ID."));
       return;
     }
     setBusy(true);
@@ -139,13 +140,13 @@ export function ImportBox({chain}: {chain?: boolean}) {
   return (
     <div>
       <Back to={{ name: "boxes" }} />
-      <p className="eyebrow">Your collection / Import</p>
-      <Title sub="Use the transaction file that holds the Box. This wallet checks its script against the fixture collection; it does not look up ownership online.">Check a Box file</Title>
+      <p className="eyebrow">{chain?'Import / Chain lookup':'Your collection / Import'}</p>
+      {chain ? <Title sub="Paste the full ID, including the number after the colon. Looking it up does not transfer ownership.">Find a Box by its chain ID</Title> : <Title sub="Use the transaction file that holds the Box. This wallet checks its script against the fixture collection; it does not look up ownership online.">Check a Box file</Title>}
       <label className="field">
         <span>Name on this device</span>
         <input type="text" value={label} onChange={(e) => setLabel(e.target.value)} />
       </label>
-      <div className="panel">
+      {!chain && <div className="panel">
         <h2>From a transaction you supply</h2>
         <p className="muted small">Paste the transaction that holds the Box output, or choose a file: a block explorer export or another wallet. No chain is involved this way.</p>
         <Field label="Transaction that holds the Box output (hex)">
@@ -158,15 +159,16 @@ export function ImportBox({chain}: {chain?: boolean}) {
             <input type="number" min={0} value={vout} onChange={(e) => setVout(e.target.value)} />
           </label>
         </div>
+        {hexError && /not a QPS2 lock script|not an official Box of the pinned collection|this wallet recognises network/.test(errorMessage(hexError)) ? <section role="alert"><h2>Not part of this collection</h2><p>This file does not match the official fixture template. No Box was added. Ask the sender for the correct transaction.</p></section> : null}
         {hexError ? <ErrorBox error={hexError} /> : null}
         <div className="actions">
           <button className="primary" disabled={busy || !parentTxHex.trim()} onClick={submit}>
             Check and import
           </button>
         </div>
-      </div>
+      </div>}
       <div className="panel">
-        <h2>Or look it up on the chain</h2>
+        <h2>{chain?'Chain ID from the sender':'Or look it up on the chain'}</h2>
         <Info>
           Only if you want this: it asks WhatsOnChain (BSV <strong>test</strong> network) for that one transaction, and nothing else. It is a read - nothing is sent for the Box, and
           nothing is asked again unless you ask.

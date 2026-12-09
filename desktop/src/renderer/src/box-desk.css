@@ -13,6 +13,7 @@
  button {border-radius:10px;color:var(--ivory);font-family:var(--sans)}
  button.primary {background:var(--brass);border-color:var(--brass);color:var(--brass-ink);font-weight:600}
  .subnav button {border-radius:999px;color:var(--fog)}
+ .subnav button[aria-current] {background:var(--brass);color:var(--brass-ink);border-color:var(--brass)}
  .warning,.dangerbox,.infobox,.okbox {background:var(--panel);border:1px solid var(--line);border-left:3px solid currentColor}
  .dangerbox {color:var(--ember)} .warning,.infobox,.badge.info {color:var(--brass)} .okbox {color:var(--mint)}
  .badge {border-color:var(--line)}
@@ -25,6 +26,8 @@
  .move-ticket .human,.move-ticket input[type=password] {color:var(--ink);background:#0b100d14;border-color:#0b100d4d}
  .move-ticket button {background:transparent;color:var(--ink);border-color:var(--ink)}
  .move-ticket button.primary {background:var(--ink);color:var(--mint)}
+ .move-ticket button.primary:disabled {background:rgb(11 16 13 / 40%);color:var(--mint);opacity:1}
  .move-ticket :focus-visible {outline-color:var(--ink)}
  @media(max-width:980px){.move-ticket{padding-left:28px}.move-ticket::before{display:none}}
 }
+.desk .mast .vault-chip:not(.broadcast-on) small {font-size:13px;color:var(--ivory)}

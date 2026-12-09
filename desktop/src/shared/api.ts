@@ -23,6 +23,7 @@ export interface ApiMap {
   setBoxLabel: { req: { boxId: string; label: string }; res: BoxDto };
   forgetBox: { req: { boxId: string }; res: void };
   listKeys: { req: void; res: KeyDto[] };
+  copyReceivingId: { req: { keyId: string }; res: void };
   prepareReceive: { req: ReceiveRequest; res: KeyDto };
   backupBox: { req: BackupBoxRequest; res: BoxDto };
   planAction: { req: PlanRequest; res: PlanDto };
@@ -59,5 +60,5 @@ export interface BridgeError extends Error {
 export const API_METHODS: readonly ApiMethod[] = [
   "info", "settings", "acknowledgeFirstRun", "setAllowBroadcast", "importBox", "importBoxFromChain", "listBoxes", "boxDetail", "setBoxLabel", "forgetBox", "listKeys",
   "prepareReceive", "backupBox", "planAction", "signAction", "exportSigned", "archivedBytes", "applyConfirmedMove", "broadcastSigned", "applyAfterConfirmation", "ledgerStatus",
-  "pickOpenPath", "pickSavePath", "readTextFile",
+  "pickOpenPath", "pickSavePath", "readTextFile", "copyReceivingId",
 ];

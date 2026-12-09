@@ -997,7 +997,7 @@ export class BoxsvService {
     if (txid !== pending.txid) refuse("STATE", "the archived bytes are not the transaction that was signed; nothing is applied");
     const ours = this.key(target)?.backup != null;
     const at = this.now().toISOString();
-    box.history.push({ action: pending.action, txid, fromTxid: box.outpoint.txid, fromVout: box.outpoint.vout, toKeyId: target, at });
+    box.history.push({ action: pending.action, txid, fromTxid: box.outpoint.txid, fromVout: box.outpoint.vout, toKeyId: target, at, via, signingKey: pending.keyId, signedHex: txHex });
     box.outpoint = { txid, vout, satoshis: satoshis.toString() };
     box.scriptHex = scriptHex;
     box.parentTxHex = txHex;
@@ -1017,7 +1017,8 @@ export class BoxsvService {
     this.live();
     const box = this.box(boxId);
     if (box.lost) refuse("LOST", `this Box was raced away and is no longer where this wallet recorded it: ${box.lost.reason}`);
-    const { pending, txHex } = this.signedBytesOf(box, false);
+    if (box.pending?.watch || box.pending?.broadcastAt || this.sending.has(boxId)) refuse('STATE', 'This wallet is tracking the move. Check the chain.');
+    const { pending, txHex } = this.signedBytesOf(box, true);
     const output = Transaction.fromHex(txHex).outputs[0];
     if (!output) refuse("STATE", "the archived transaction has no Box output");
     this.moveForward(box, pending, 0, toHex(Uint8Array.from(output.lockingScript.toBinary())), BigInt(output.satoshis ?? 0), txHex, "owner");
@@ -1052,7 +1053,13 @@ export class BoxsvService {
    * was already handed to the chain. An accepted send starts the watch; an unclear outcome starts it
    * too, because only the chain can say from there - and nothing is ever sent twice by this app.
    */
+  private readonly sending = new Set<string>();
   async broadcastSigned(boxId: string): Promise<BroadcastDto> {
+    if (this.sending.has(boxId)) refuse('BROADCAST', 'A submission is in progress.');
+    this.sending.add(boxId);
+    try { return await this.submitArchived(boxId); } finally { this.sending.delete(boxId); }
+  }
+  private async submitArchived(boxId: string): Promise<BroadcastDto> {
     this.live();
     // the switch comes first: while it is off this method refuses everything and reveals nothing
     if (this.settingsFile.allowBroadcast !== true) {
@@ -1179,7 +1186,7 @@ export class BoxsvService {
         entries.push({
           keyId, intentId: record.intentId, state: record.state, reason: record.reason ?? null,
           bytes: record.bytes ? { file: record.bytes.file, sha256: record.bytes.sha256, length: record.bytes.length } : null,
-          created: record.created, updated: record.updated, boxIds, explanation: EXPLANATIONS[record.state],
+          created: record.created, updated: record.updated, boxIds, explanation: this.registry.boxes.some(b => b.history.some(h => h.via === 'owner' && h.signingKey === keyId)) ? 'Applied on your word · not checked by this wallet' : EXPLANATIONS[record.state],
         });
       }
     }
