@@ -526,6 +526,9 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, OverflowError, struct.error):
         print(DAMAGED, file=sys.stderr)
         return 1
+    except Exception:
+        print(DAMAGED, file=sys.stderr)
+        return 1
     print(json.dumps(summary, sort_keys=True, separators=(",", ":")))
     return 0
 

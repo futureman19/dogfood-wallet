@@ -23,7 +23,7 @@ C1_FILE_SHA256 = "bed7d2796d15ece4693f0faf391497cad82f226e1512a26ba727e8cff47a00
 C1_PAYLOAD_SHA256 = "8d369467faa023948d9c43bb52262f4639fa770ade3f449c80ecb71426f06c2b"
 
 
-def make_c1() -> bytes:
+def make_c1(password: str = C1_PASSWORD) -> bytes:
     file_id = bytes(range(16))
     dek = bytes(range(0x20, 0x40))
     salt = bytes(range(0x10, 0x20))
@@ -40,7 +40,7 @@ def make_c1() -> bytes:
         + clear_wrap
     )
     kek = hashlib.scrypt(
-        C1_PASSWORD.encode("utf-8"),
+        password.encode("utf-8"),
         salt=salt,
         n=n,
         r=r,
@@ -139,6 +139,15 @@ class ReaderTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0)
                 self.assertEqual(result.stderr, "")
                 self.assertEqual(json.loads(result.stdout), fixture["expected"])
+
+    def test_password_nfkc(self) -> None:
+        composed = "caf\u00e9 " + C1_PASSWORD
+        decomposed = "cafe\u0301 " + C1_PASSWORD
+        path = self.root / "nfkc.boxw"
+        path.write_bytes(make_c1(composed))
+        result = self.run_reader(path, decomposed)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout)["payloadSha256"], C1_PAYLOAD_SHA256)
 
     def test_wrong_password(self) -> None:
         self.assert_refused(self.c1_path, "wrong password or damaged file", C1_PASSWORD + "x")
