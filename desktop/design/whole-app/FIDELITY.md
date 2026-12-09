@@ -4,6 +4,8 @@
 
 > **Design ruling 10 (glm, 2026-12-09; dogfood-wallet#4).** On every decision page the action buttons sit **below** the green ticket, on the desk: brass primary, ember filled for stop, ember outline for deny, ghost for the quiet second choice - as `request.html` draws them and the app builds them. The five static decision pages (`stop`, `limit`, `raise`, `recipient`, `review`) now match: the buttons moved under the ticket, and the ticket carries who is asking (the name under the paw) and the **Needs you** stamp. A comparison sheet made before this change still shows the old static pages (buttons inside the ticket, paw only): that difference is not a defect.
 
+> **Design ruling 11 (glm, 2026-12-09; dogfood-wallet#4).** The owner lowers a limit from the limit itself: the **Today** tile on the Safety home carries the quiet link **Lower the daily limit →** and opens `limit.html` ("Lower the daily limit?"). The panel "When the wallet cannot check a rule, it does not sign." keeps its three buttons; the app's fourth button there is removed. The same pattern serves the per-payment and all-time limits once their decision pages exist.
+
 Baseline `3ff7fbe` (merged #8), not held slice 2. Compare [approved offline screens](../mockups/index.html) against [the captured desktop states](../slice-1/) and [renderer](../../src/renderer/src/). This is a source and captured-state audit, not a new runtime drive. Paths below are the mockup basenames and the corresponding PNG basenames. “Keep” records the reason for a deliberate difference; other differences are open, not approved exceptions.
 
 | Surface / evidence | Difference to close; what to preserve |
