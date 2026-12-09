@@ -2016,7 +2016,7 @@ export class BoxsvService {
     const gen = state.gen.toString();
     if (verdict.kind === "held") {
       // one key line holds one Box (specification 7.7): a line that another Box of this wallet holds already is not this Box's
-      const taken = this.lineTakenBy(verdict.lineIndex, existing);
+      const taken = this.lineTakenBy(verdict.lineIndex, existing ?? box);
       if (taken !== null) {
         box.holder = "external";
         box.binding = { kind: "conflict", line: verdict.lineIndex, startGen: null, keyIndex: null, gen, reason: LOCKED, detail: `key line ${verdict.lineIndex} of this wallet is bound to another Box of this wallet (${taken}): one key line holds one Box`, boundAt: at };
@@ -2042,7 +2042,7 @@ export class BoxsvService {
     if (verdict.kind === "left") {
       box.binding = { kind: "left", line: verdict.lineIndex, startGen: verdict.startGen.toString(), keyIndex: null, gen, reason: LOCKED, detail: `it was on key line ${verdict.lineIndex} of this wallet and is no longer on the keys of that line (it left the line, or its history on this device is incomplete)`, boundAt: at };
     } else if (verdict.kind === "conflict") {
-      const taken = this.lineTakenBy(verdict.lineIndex, existing);
+      const taken = this.lineTakenBy(verdict.lineIndex, existing ?? box);
       box.binding = { kind: "conflict", line: verdict.lineIndex, startGen: null, keyIndex: null, gen, reason: LOCKED, boundAt: at, detail: taken !== null
         ? `key line ${verdict.lineIndex} of this wallet is bound to another Box of this wallet (${taken}): one key line holds one Box`
         : `the receive key of key line ${verdict.lineIndex} occurs twice in the Box's history as this device recorded it, so that key was consumed by its first stay` };
@@ -2100,8 +2100,9 @@ export class BoxsvService {
 
   /**
    * Wallet mode: a line of this wallet may receive a Box only while it is free (specification 7.7: one
-   * key line holds one Box): no Box of this wallet holds it, no Box is bound to it in the wallet's
-   * line map, and no signed move is waiting to put a Box on it. An excluded line was never issued.
+   * key line holds one Box): no Box of this wallet holds it, no other Box is bound to it in the wallet's
+   * line map, the map does not bind it to this same Box already (a line is bound once), and no signed
+   * move is waiting to put a Box on it. An excluded line was never issued.
    */
   private requireLineFree(line: LineRecord, box: StoredBox, keyId: string): void {
     if (line.state === "excluded") {
@@ -2109,6 +2110,10 @@ export class BoxsvService {
     }
     const taken = this.lineTakenBy(line.index, box);
     if (taken !== null) refuse("STATE", `that receive key belongs to key line ${line.index}, which already holds another Box of this wallet (${taken}): one key line holds one Box.`);
+    // the map binds a line once, to one generation: a line that held this Box already does not take it back
+    if (line.state === "bound" && line.boxId === box.boxId) {
+      refuse("STATE", `that receive key's line (key line ${line.index}) held this Box already, from generation ${line.startGen}: a Box that leaves its line comes back on a new one. Choose another receive key of this wallet.`);
+    }
     const waiting = this.registry.boxes.find((b) => b !== box && b.pending?.targetKeyId === keyId);
     if (waiting) refuse("STATE", `a signed move of Box ${waiting.label || waiting.boxId} is waiting to put a Box on that receive key: one key line holds one Box.`);
   }
@@ -2116,7 +2121,8 @@ export class BoxsvService {
   /**
    * Wallet mode: the Box a line is taken by, or null while the line is free: a Box of this device's
    * records that is held on it, or the Box the wallet's line map is bound to (also on a device that
-   * was restored). `except` is the Box being placed, which does not take its own line from itself.
+   * was restored). `except` is the Box being placed or located, which does not take its own line
+   * from itself.
    */
   private lineTakenBy(line: number, except: StoredBox | undefined): string | null {
     const holder = this.registry.boxes.find((b) => b !== except && this.heldOnLine(b) && b.binding?.kind === "held" && b.binding.line === line);
