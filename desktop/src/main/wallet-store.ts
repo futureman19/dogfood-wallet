@@ -58,9 +58,18 @@ import {
 //   - at lock the seed, the key and the data key are zeroed and the opened records are dropped;
 //   - no secret is ever written in the clear, logged, or shown by JSON.stringify or inspect.
 //
-// NOT BUILT HERE, because no decision covers it: the check of specification section 5.3 (a receive ID
-// never equals a key ID already in a Box history). receiveId issues K(nextLine, 0) and compares
-// nothing; the Box records' current owners and the chain reader belong to the service.
+// The check of specification section 5.3 (a receive ID never equals a key ID already in a Box
+// history) is made here, from what the wallet itself holds: before an index is issued, keyId(index,
+// 0) is compared with every key ID of the line map and every owner value the mirrored Box records
+// carry as a field (history[].toKeyId, pending.targetKeyId), and with the owner key IDs the caller
+// hands in (receiveId's extraForbidden: what the chain shows for the Boxes it located, and the
+// current owner of every Box record, which sits inside its script and needs the pinned template to
+// read). On a match the index is recorded `excluded` and the next one is tried: a forbidden ID is
+// never issued.
+//
+// The line map is written here too (bindLine): a line is marked bound to the Box that arrived on it,
+// with the generation it arrived at (specification 7.3 steps 3 and 4). Which Box arrived is the
+// service's to know; the store checks the line and writes the wallet.
 //
 // This module is ELECTRON-FREE: it imports node: builtins, @bsv/sdk and the core modules only.
 // Nothing here signs, broadcasts or touches a network.
@@ -440,6 +449,17 @@ export interface IssuedReceiveId {
   line: number;
 }
 
+/** What the caller of `receiveId` knows and the wallet does not (design/issue42/derived-keys-spec.md, 5.3). */
+export interface ReceiveIdOptions {
+  /**
+   * Owner key IDs that must never be issued as a receive ID, each 32 bytes of lowercase hex: the
+   * owners of every located Box's history as the chain shows them, and the current owner of every
+   * Box record (it sits inside the record's script, which the store cannot read). A line whose
+   * receive key is among them is recorded `excluded` and the next index is tried.
+   */
+  extraForbidden?: readonly string[];
+}
+
 /** What `update` may replace. Everything else in the wallet is the store's to change. */
 export interface WalletUpdate {
   registry?: WalletBoxRecord[];
@@ -532,6 +552,25 @@ function withCopy<T>(fn: (bytes: Uint8Array) => T, secret: Uint8Array, method: s
 function checkSyncCallback(fn: unknown, method: string): asserts fn is (bytes: Uint8Array) => unknown {
   if (typeof fn !== "function") refuse("ARGUMENT", `${method} takes a synchronous function`);
   if (/^Async/.test(fn.constructor.name)) refuse("ARGUMENT", `${method} takes a synchronous function: an async one would use the bytes after they were zeroed`);
+}
+
+/**
+ * The owner key IDs the caller of `receiveId` forbids (specification 5.3), checked before anything
+ * is derived: nothing, or `extraForbidden` as a list of 32-byte lowercase-hex key IDs. A value that
+ * is not a key ID cannot be compared safely, so it is refused and no line is spent.
+ */
+function extraForbiddenOf(options: ReceiveIdOptions | undefined): string[] {
+  if (options === undefined || options === null) return [];
+  if (typeof options !== "object" || Array.isArray(options)) refuse("ARGUMENT", "receiveId takes an options object, or nothing");
+  const stranger = Object.keys(options).find((name) => name !== "extraForbidden");
+  if (stranger !== undefined) refuse("ARGUMENT", `receiveId's options name extraForbidden only, not ${stranger}`);
+  const extra = options.extraForbidden;
+  if (extra === undefined) return [];
+  if (!Array.isArray(extra)) refuse("ARGUMENT", "extraForbidden is a list of key IDs");
+  for (const [i, keyId] of extra.entries()) {
+    if (!isHex32(keyId)) refuse("ARGUMENT", `extraForbidden[${i}] is not a key ID: 32 bytes of lowercase hex`);
+  }
+  return [...extra];
 }
 
 export class WalletStore {
@@ -1285,23 +1324,74 @@ export class WalletStore {
 
   /**
    * Issues the next receive ID, only while unlocked: the key ID of K(line, 0) for the line the key
-   * counter stands on. Appends an issued line record, moves the counter, and writes the wallet file
-   * before the ID is returned.
+   * counter stands on, and never a key ID that is already in a Box history (specification 5.3).
+   *
+   * Before an index is issued, its receive key is compared with every key ID of the line map, with
+   * every owner value the mirrored Box records carry (`history[].toKeyId`, `pending.targetKeyId`)
+   * and with `options.extraForbidden`: what the caller knows from the chain and from the current
+   * owners of the Box records. A match records the index `excluded`, moves the counter and writes
+   * the wallet file, and the next index is tried. What is issued is on the disk before it is
+   * returned: one rewrite per index (specification 5.2).
    */
-  async receiveId(label = ""): Promise<IssuedReceiveId> {
+  async receiveId(label = "", options?: ReceiveIdOptions): Promise<IssuedReceiveId> {
     return this.#serial(async () => {
       const session = this.#openSession();
       if (typeof label !== "string") refuse("ARGUMENT", "a line label is text");
-      const payload = session.payload;
-      const line = payload.nextLine;
-      if (line > UINT32_MAX) refuse("PAYLOAD", "every line index has been issued: this wallet cannot issue another receive ID");
-      const keyId = deriveKeyId(session.seed, line, 0);
-      const record: LineRecord = { boxId: null, index: line, keyIds: [], label, receiveKeyId: keyId, startGen: null, state: "issued" };
-      const next: WalletPayload = { ...payload, lines: [...payload.lines, record], nextLine: line + 1, revision: payload.revision + 1 };
-      // Where this throws RECORD_BEHIND the line IS in the wallet file and the ID is not handed out:
-      // one line index is spent and nothing was signed with it.
-      this.#persist(session, next);
-      return { keyId, line };
+      const forbidden = new Set<string>(extraForbiddenOf(options));
+      for (const issued of session.payload.lines) {
+        forbidden.add(issued.receiveKeyId);
+        for (const keyId of issued.keyIds) forbidden.add(keyId);
+      }
+      for (const box of session.payload.registry) {
+        for (const entry of box.history) forbidden.add(entry.toKeyId);
+        if (box.pending !== null) forbidden.add(box.pending.targetKeyId);
+      }
+      let line = session.payload.nextLine;
+      for (;;) {
+        if (line > UINT32_MAX) refuse("PAYLOAD", "every line index has been issued: this wallet cannot issue another receive ID");
+        const payload = session.payload;
+        const keyId = deriveKeyId(session.seed, line, 0);
+        const excluded = forbidden.has(keyId);
+        // an excluded index carries no label: the owner never named a line that is not issued
+        const record: LineRecord = { boxId: null, index: line, keyIds: [], label: excluded ? "" : label, receiveKeyId: keyId, startGen: null, state: excluded ? "excluded" : "issued" };
+        const next: WalletPayload = { ...payload, lines: [...payload.lines, record], nextLine: line + 1, revision: payload.revision + 1 };
+        // Where this throws RECORD_BEHIND the line IS in the wallet file and the ID is not handed out:
+        // one line index is spent and nothing was signed with it.
+        this.#persist(session, next);
+        if (!excluded) return { keyId, line };
+        line += 1;
+      }
+    });
+  }
+
+  /**
+   * Marks a line bound to a Box, only while unlocked (LOCKED otherwise): the line record takes the
+   * Box's id and the on-chain generation the Box arrived at (specification 7.3 steps 3 and 4), and
+   * the wallet file is written before the call returns.
+   *
+   * A line is bound once. Bound already to this Box at this generation, the call changes nothing;
+   * bound to another Box, or at another generation, it is refused (ARGUMENT) and nothing is
+   * written: a key line holds one Box. Whether a Box really arrived is the service's to know: the
+   * store checks the line, not the chain.
+   */
+  bindLine(line: number, boxId: string, startGen: number): void {
+    const session = this.#openSession();
+    if (!Number.isInteger(line) || line < 0 || line > UINT32_MAX) refuse("ARGUMENT", "the line index must be a uint32 integer");
+    if (!isHex32(boxId)) refuse("ARGUMENT", "a Box id is 32 bytes of lowercase hex");
+    if (!Number.isSafeInteger(startGen) || startGen < 0) refuse("ARGUMENT", "the generation the Box arrived at must be a non-negative integer");
+    const record = session.payload.lines.find((issued) => issued.index === line);
+    if (record === undefined) refuse("ARGUMENT", `line ${line} was never issued by this wallet`);
+    if (record.state === "bound") {
+      if (record.boxId === boxId && record.startGen === startGen) return;
+      refuse("ARGUMENT", record.boxId === boxId
+        ? `line ${line} is bound to this Box at generation ${record.startGen} already, not at ${startGen}: the line is not written again. Nothing was written`
+        : `line ${line} is bound to another Box already (${record.boxId}): a key line holds one Box. Nothing was written`);
+    }
+    const bound: LineRecord = { ...record, boxId, startGen, state: "bound" };
+    this.#persist(session, {
+      ...session.payload,
+      lines: session.payload.lines.map((issued) => (issued.index === line ? bound : issued)),
+      revision: session.payload.revision + 1,
     });
   }
 
