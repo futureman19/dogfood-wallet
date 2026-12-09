@@ -56,9 +56,11 @@ bun run verify:package
 What ran for this commit, on Windows x64 with Bun 1.3.9, Node 24.13.0, `@bsv/sdk` 3.1.0 and
 `scryptlib` 2.2.6:
 
-- `bun test` at the repository root: 2,094 tests across 128 files, 2,089 pass, 5 skip, 0 fail. The
-  core's own files are under `src/boxsv/`; the first two derived-key modules added `derive.test.ts`,
-  `derive-gate.test.ts` and `wallet-container.test.ts`, all offline).
+- `bun test` at the repository root: 2,195 tests across 132 files, 2,190 pass, 5 skip, 0 fail (at
+  `9f52176`, 2026-12-09). The root count includes the desktop app's test files under `desktop/test/`;
+  in `desktop/` alone: 137 tests across 10 files, 132 pass, 5 skip, 0 fail. The core's own files are
+  under `src/boxsv/`; the derived-key work added `derive.test.ts`, `derive-gate.test.ts` and
+  `wallet-container.test.ts`, all offline).
 - The cross-language gate runs inside `message.test.ts`: the 5 Python vectors of
   `testdata/boxsv/xlang-vectors.json` are reproduced through `fromTestSeed` (test-support, the expansion
   of `lamport.ts`) + `message.ts`. `derive.test.ts` proves that this string-seed expansion and the strict
