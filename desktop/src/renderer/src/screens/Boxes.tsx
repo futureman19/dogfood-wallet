@@ -131,7 +131,7 @@ export function ImportBox({chain}: {chain?: boolean}) {
   if (review) return <section className="box-paper">
     <div className="eyebrow">Import / Review</div><h1>Add {label.trim() || 'this Box'}?</h1>
     <article className="panel move-ticket">
-      {review.official ? 'Official fixture collection · ' : ''}{review.state.phase} · {BigInt(review.outpoint.satoshis).toLocaleString('en-US')} sats. Add this record to your device. This does not give you its key.
+      {review.official ? 'Official fixture collection · ' : ''}{review.state.phase[0] + review.state.phase.slice(1).toLowerCase()} · {BigInt(review.outpoint.satoshis).toLocaleString('en-US')} sats. Add this record to your device. This does not give you its key.
       <div className="actions"><button className="primary" disabled={busy} onClick={submitChain}>Add to my collection</button>
         <button disabled={busy} onClick={() => {setReview(null);setChainError(null)}}>Back to lookup</button></div>
       {chainError ? <ErrorBox error={chainError}/> : null}
