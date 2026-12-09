@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { LedgerStatusDto } from "../../../shared/types";
 import { api } from "../api";
 import { Title } from "../App";
@@ -5,6 +6,10 @@ import { ErrorBox, Info, StateBadge, Warning, useLoad } from "../ui";
 
 // The ledger, as it is. Every state is shown with the core's explanation. There is deliberately no
 // "retry", "re-sign", "reset" or "clear" button anywhere on this screen.
+function Fold({value,field,keyId}:{value:string;field?:'keyId'|'file'|'sha256'|'txid';keyId?:string}) {
+  const [note,setNote] = useState('');
+  return <details onToggle={e=>{if(!e.currentTarget.open)setNote('')}}><summary data-field={field} style={{fontSize:13}}>{value.length>12?value.slice(0,12)+'…':value}</summary><code style={{fontSize:13,overflowWrap:'anywhere'}}>{value}</code>{field && keyId && <button onClick={async()=>{try{await api.invoke('copyReceivingId',{field,keyId});setNote('Copied.')}catch{setNote('Could not copy.')}}}>Copy {field}</button>}<span role="status">{note}</span></details>;
+}
 export function Ledger() {
   const { value: status, error } = useLoad(() => api.invoke("ledgerStatus", undefined), []);
 
@@ -48,11 +53,11 @@ export function Ledger() {
         ) : (
           <table>
             <colgroup>
-              <col style={{ width: "19%" }} />
-              <col style={{ width: "27%" }} />
-              <col style={{ width: "20%" }} />
+              <col style={{ width: "26%" }} />
+              <col style={{ width: "16%" }} />
               <col style={{ width: "22%" }} />
-              <col style={{ width: "12%" }} />
+              <col style={{ width: "26%" }} />
+              <col style={{ width: "10%" }} />
             </colgroup>
             <thead>
               <tr>
@@ -66,7 +71,7 @@ export function Ledger() {
             <tbody>
               {status.entries.map((e) => (
                 <tr key={e.keyId}>
-                  <td className="mono">{e.keyId}</td>
+                  <td className="mono"><Fold value={e.keyId} keyId={e.keyId} field="keyId"/></td>
                   <td>
                     <StateBadge state={e.state} />
                     <div className="small muted" style={{ maxWidth: 420 }}>
@@ -74,20 +79,20 @@ export function Ledger() {
                       {e.reason ? ` ${e.reason}` : ""}
                     </div>
                   </td>
-                  <td className="mono">{e.intentId}</td>
+                  <td className="mono"><Fold value={e.intentId}/>{e.txid && <><small>Txid</small><Fold value={e.txid} keyId={e.keyId} field="txid"/></>}</td>
                   <td className="mono">
                     {e.bytes ? (
                       <>
-                        {e.bytes.file}
+                        <Fold value={e.bytes.file} keyId={e.keyId} field="file"/>
                         <div className="muted">
-                          {e.bytes.length} bytes · sha256 {e.bytes.sha256.slice(0, 16)}…
+                          {e.bytes.length} bytes · sha256 <Fold value={e.bytes.sha256} keyId={e.keyId} field="sha256"/>
                         </div>
                       </>
                     ) : (
                       <span className="muted">none (burned before signing)</span>
                     )}
                   </td>
-                  <td className="mono">{e.boxIds.map((b) => b.slice(0, 12)).join(", ") || "-"}</td>
+                  <td className="mono">{e.boxIds.length ? e.boxIds.map(b=><Fold key={b} value={b}/>) : '-'}</td>
                 </tr>
               ))}
             </tbody>

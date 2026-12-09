@@ -40,7 +40,9 @@ const agentBack:DriveStep={click:'Back to your agents'};
 export const agentJourney:DriveStep[]=[{click:'Agents'},...agentPage('agents','One request needs your decision.'),{click:'Read Courier'},...agentPage('request','250 sats, once, from Training'),{text:'Juniper Press is not on your list.'},{click:'Decide later'},{click:'Read Courier'},{click:'Allow this payment once'},...agentPage('permit','Nothing has been paid.'),{click:'Withdraw unused permission'},...agentPage('revoked','Courier cannot use this permission.'),agentBack,{notext:'Read Courier'},{click:'See a used permission'},...agentPage('receipt','Network fee: 5 sats'),{text:'This permission cannot be used again.'},agentBack,{click:'See an example limit request'},...agentPage('raise','The single-payment limit stays at 400 sats.'),{click:'Deny request'},{text:'No money moved.'},agentBack,{notext:'See an example limit request'},{click:'See an example recipient request'},...agentPage('recipient','This is not a one-time permission.'),{click:'Deny request'},...agentPage('denied','Courier was not given permission.'),agentBack,{notext:'See an example recipient request'}];
 export const restartSafety:DriveStep[]=[{click:'Safety'},{text:'Spending stopped'},{text:'of 900 sats'},{text:'Juniper Press only'},{notext:'Agent spending is on'},{click:'Agents'},{click:'Read Courier'},{text:'Spending stopped.'},{text:'Permission is not a payment. Stopped spending stays stopped.'},{notext:'Allow this payment once'},{click:'Deny request'},{text:'Request denied'},{text:'No money moved.'},agentBack,{notext:'Read Courier'},{click:'BoxSV'}];
 
+const paperType = {eval:`(()=>{const s=q=>getComputedStyle(document.querySelector('.box-paper '+q));const got=[s('h1').fontSize,s('h1').letterSpacing,s('h1').fontWeight,s('h1').fontVariationSettings,s('.eyebrow').fontSize,s('article').lineHeight,s('button').fontSize,s('button').fontWeight];if(String(got)!==String(['44px','-0.66px','560','"SOFT" 50, "WONK" 1, "opsz" 144','11.5px','23.25px','14.5px','600']))throw Error('Review typography: '+JSON.stringify(got))})()`};
 export interface DriveJourney {
+  chainAnswer?: {txid:string;hex:string};
   /** the step list (BOXSV_SMOKE_DRIVE); {{keyId}} is filled in by the drive at run time */
   stepsPath: string;
   /** the dialog answers in order (BOXSV_SMOKE_PATHS) */
@@ -97,6 +99,7 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
     phaseFiles[name] = receipt.txHex;
   }
   const v = {
+    chainId: Transaction.fromHex(genesis.txHex).id('hex') + ':0',
     genesisHex: genesis.txHex, sourceBackup: fwd(sourceBackup), sourcePassword: SOURCE_PASSWORD, newPassword: NEW_PASSWORD,
     feeHex: fee.source.toHex(), wif: fee.key.toWif(), manifest: fixtureHash("boxsv42-g2-slice4-drive-manifest"),
   };
@@ -111,7 +114,7 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
     join(files, "receive-backup.json"), join(files, "share-1.json"), join(files, "share-2.json"), join(files, "share-3.json"),
     ...["sealed.json", "sealed-1.json", "sealed-2.json", "sealed-3.json", "wrong-password.json", "mismatch.json", "box-backup.json", "seal.tx.hex"].map(n => join(files,n)),
   ].map(fwd)));
-  return { stepsPath, queuePath, files, destroy: () => owner.destroy() };
+  return { stepsPath, queuePath, files, chainAnswer:{txid:v.chainId.split(':')[0],hex:genesis.txHex}, destroy: () => owner.destroy() };
 }
 
 /**
@@ -121,6 +124,7 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
  */
 export function launchDrive(exe: string, args: string[], run: { dataDir: string; resultPath: string; journey: DriveJourney; shots?: string }): Promise<number | null> {
   const env = { ...process.env };
+  if (run.journey.chainAnswer) writeFileSync(join(run.dataDir,'smoke-chain-answer.json'),JSON.stringify(run.journey.chainAnswer));
   delete env.ELECTRON_RUN_AS_NODE;
   return new Promise<number | null>((resolveExit) => {
     const child = spawn(exe, [...args, "--smoke"], {
@@ -269,7 +273,8 @@ function steps(): DriveStep[] {
     { click: "Open my wallet" },
     { text: "A place for your first Box." },
     { shot: "02-boxes-empty" },
-    {click:'Find by chain ID'},{text:'Find a Box by its chain ID'},{shot:'chainid'},{fill:['0000…','ab']},{click:'Look up and import'},{text:'This ID is incomplete'},{shot:'shortid'},{click:'← Back'},
+    {click:'Find by chain ID'},{text:'Find a Box by its chain ID'},{shot:'chainid'},{fill:['0000…','ab']},{click:'Look up this Box'},{text:'This ID is incomplete'},{shot:'shortid'},{click:'← Back'},
+    {click:'Find by chain ID'},{fill:['Name on this device','Field Notes']},{fill:['0000…','{{chainId}}']},{click:'Look up this Box'},{text:'Add Field Notes?'},{text:'This does not give you its key.'},paperType,{shot:'found'},{click:'Add to my collection'},{text:'Imported · ownership not verified'},{click:'View certificate'},{text:'No certificate was supplied for this Box.'},paperType,{shot:'certificate'},{click:'Return to collection'},{text:'Your BoxSV collection'},
     { click: "Import a Box" },
     { text: 'Box output number' }, { shot: "02b-import" },
     {fill:['02000000','{{feeHex}}']},{click:'Check and import'},{text:'No Box was added.'},{shot:'foreign'},
@@ -361,6 +366,7 @@ function steps(): DriveStep[] {
     { shot: "14-action-exported" },
     { click: "View move status" },
     { text: "Signed move" },
+    {text:'Applying only records; it never signs.'},
     { shot: "detail-pending" },
     {text:'Your signed file is saved.'},{eval:"[...document.querySelectorAll('h3')].find(h=>h.textContent==='Not broadcast').scrollIntoView({block:'center'})"},{shot:'saved'},
     { click: "Where is my move?" }, { text: "Signed and exported, not broadcast by this app." },
@@ -369,6 +375,10 @@ function steps(): DriveStep[] {
     { click: "Ledger" },
     { text: "released" },
     { shot: "15-ledger" },
+    ...(['keyId','txid','file','sha256'] as const).flatMap(field => [
+      {eval:`window.boxsv.invoke('ledgerStatus').then(({entries:[e]})=>e.${field === 'file' || field === 'sha256' ? 'bytes.' : ''}${field})`,as:'publicValue'},
+      {click:`css:summary[data-field="${field}"]`},{click:`Copy ${field}`},{text:'Copied.'},{clipboardEquals:'{{publicValue}}'},{click:`css:summary[data-field="${field}"]`}
+    ]),
     { click: "Boxes" },
     { shot: "16-boxes-after" },
 
@@ -397,6 +407,7 @@ function steps(): DriveStep[] {
     { text: "Broadcasting to testnet is ON" },
     { text: "It never sends to mainnet" },
     { shot: "18-settings-on" },
+    {eval:`(()=>{const [ey,tag,edition]=document.querySelector('.installation>article').children;const gap=(a,b)=>Math.round(b.getBoundingClientRect().top-a.getBoundingClientRect().bottom);const got=[gap(ey,tag),gap(tag,edition),getComputedStyle(edition).color,getComputedStyle(document.querySelector('.settings-grid p.muted')).color];if(String(got)!==String([12,10,'rgb(156, 171, 159)','rgb(156, 171, 159)']))throw Error('Settings About metrics: '+JSON.stringify(got))})()`},
     { click: "Boxes" },
     { click: "fixture 1" },
     { text: "Not broadcast" },

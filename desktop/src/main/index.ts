@@ -133,6 +133,7 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
     case "acknowledgeFirstRun": return service.acknowledgeFirstRun();
     case "setAllowBroadcast": return service.setAllowBroadcast((payload as ApiMap["setAllowBroadcast"]["req"]).enabled);
     case "importBox": return service.importBox(payload as ApiMap["importBox"]["req"]);
+    case "previewBoxFromChain": return service.importBoxFromChain(payload as ApiMap["previewBoxFromChain"]["req"], true);
     case "importBoxFromChain": return service.importBoxFromChain(payload as ApiMap["importBoxFromChain"]["req"]);
     case "listBoxes": return service.listBoxes();
     case "boxDetail": return service.boxDetail((payload as ApiMap["boxDetail"]["req"]).boxId);
@@ -140,10 +141,20 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
     case "forgetBox": service.forgetBox((payload as ApiMap["forgetBox"]["req"]).boxId); return undefined;
     case "listKeys": return service.listKeys();
     case "copyReceivingId": {
-      if (!payload || typeof payload !== 'object' || !('keyId' in payload) || typeof payload.keyId !== 'string' || Object.keys(payload).length !== 1) throw new BoxsvRefused('ARGUMENT', 'Expected one key reference.');
-      const key = service.listKeys().find(k => k.keyId === payload.keyId && k.backupVerified);
-      if (!key) throw new BoxsvRefused('STATE', 'No verified receiving key.');
-      try { await clipboard.writeText(key.keyId); } catch { throw new BoxsvRefused('IO', 'Could not copy the receiving ID.'); }
+      if (!payload || typeof payload !== 'object' || !('keyId' in payload) || typeof payload.keyId !== 'string' || Object.keys(payload).some(k => k !== 'keyId' && k !== 'field')) throw new BoxsvRefused('ARGUMENT', 'Expected one key reference.');
+      let value: string | undefined;
+      if ('field' in payload) {
+        const row = service.ledgerStatus().entries.find(e => e.keyId === payload.keyId);
+        switch (payload.field) {
+          case 'keyId': value = row?.keyId; break;
+          case 'txid': value = row?.txid; break;
+          case 'file': value = row?.bytes?.file; break;
+          case 'sha256': value = row?.bytes?.sha256; break;
+          default: throw new BoxsvRefused('ARGUMENT', 'Not a public ledger field.');
+        }
+      } else value = service.listKeys().find(k => k.keyId === payload.keyId && k.backupVerified)?.keyId;
+      if (!value) throw new BoxsvRefused('STATE', 'field' in payload ? 'No matching public value.' : 'No verified receiving key.');
+      try { await clipboard.writeText(value); } catch { throw new BoxsvRefused('IO', 'Could not copy the public value.'); }
       return;
     }
     case "prepareReceive": return service.prepareReceive(payload as ApiMap["prepareReceive"]["req"]);
@@ -274,7 +285,12 @@ function openWallet(dataDir: string): BoxsvService {
   // --smoke run is offline by construction: its reader has no fetch at all, so no chain can be reached
   // from it even by mistake.
   // (a plain function is cast: the fetch TYPE also carries a `preconnect` property this stub never uses)
-  const offlineFetch = (async (): Promise<never> => {
+  const offlineFetch = (async (url: string, init?: RequestInit) => {
+    const answer = join(dataDir, 'smoke-chain-answer.json');
+    if (SMOKE && init?.method === 'GET' && existsSync(answer)) {
+      const {txid, hex} = JSON.parse(readFileSync(answer, 'utf8'));
+      if (/^[a-f0-9]{64}$/.test(txid) && String(url).endsWith(`/tx/${txid}/hex`)) return new Response(hex);
+    }
     throw new Error("the smoke run has no network: nothing is asked of any chain");
   }) as unknown as typeof fetch;
   const base = {
