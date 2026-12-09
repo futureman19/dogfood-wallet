@@ -6,6 +6,7 @@ import {
   LAMPORT_PAIRS, LAMPORT_PUBLIC_BYTES, LAMPORT_SECRET_BYTES, LAMPORT_SIGNATURE_BYTES, LamportPrivateKey, LamportPublicKey,
   digestBit, keyIdOfPublic, publicElements, publicPushes, signDigest, signaturePushes, verifyDigest,
 } from "./lamport";
+import { fromTestSeed } from "./test-support/fixtures";
 
 const H = (...parts: Uint8Array[]) => Uint8Array.from(createHash("sha256").update(Buffer.concat(parts.map((p) => Buffer.from(p)))).digest());
 
@@ -31,16 +32,17 @@ describe("Lamport-256 keys (G1 byte contract)", () => {
     secrets.fill(0);
   });
 
-  test("seed derivation is the committed cross-language one: secret[i][b] = SHA-256(seed || i_be16 || b)", () => {
-    const seed = utf8("boxsv42-g2-xlang-key-1-NEVER-FUND");
-    const key = LamportPrivateKey.fromSeed(seed);
+  test("the string-seed derivation of the committed cross-language vectors (test-support) is secret[i][b] = SHA-256(seed || i_be16 || b)", () => {
+    const text = "boxsv42-g2-xlang-key-1-NEVER-FUND";
+    const seed = utf8(text);
+    const key = fromTestSeed(text);
     const secrets = key.reveal();
     expect(toHex(secrets.subarray(0, 32))).toBe(toHex(H(seed, Uint8Array.of(0, 0, 0))));
     expect(toHex(secrets.subarray(32, 64))).toBe(toHex(H(seed, Uint8Array.of(0, 0, 1))));
     expect(toHex(secrets.subarray(255 * 64, 255 * 64 + 32))).toBe(toHex(H(seed, Uint8Array.of(0, 255, 0))));
     expect(toHex(secrets.subarray(255 * 64 + 32, 256 * 64))).toBe(toHex(H(seed, Uint8Array.of(0, 255, 1))));
     secrets.fill(0);
-    expect(LamportPrivateKey.fromSeed(seed).keyId).toBe(key.keyId);
+    expect(fromTestSeed(text).keyId).toBe(key.keyId);
   });
 
   test("digest bits are MSB first: bit i = bit 7 - i % 8 of byte i // 8", () => {

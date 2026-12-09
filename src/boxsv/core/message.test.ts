@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { LockingScript, PrivateKey, Transaction, UnlockingScript } from "@bsv/sdk";
 import { concat, fromHex, toHex, utf8, writeLe } from "./bytes";
-import { LamportPrivateKey, signDigest, verifyDigest } from "./lamport";
+import { signDigest, verifyDigest } from "./lamport";
 import { GEN_MAX, SIGHASH_ALL_FORKID, TX_NVERSION_HEX, TX_VERSION, forkidPreimage, parseForkidPreimage, preimageTransactionView, qps2Message, qps2MessagePreimage } from "./message";
 import { p2pkhLock } from "./build";
+import { fromTestSeed } from "./test-support/fixtures";
 
 const H = (...parts: Uint8Array[]) => Uint8Array.from(createHash("sha256").update(Buffer.concat(parts.map((p) => Buffer.from(p)))).digest());
 
@@ -81,9 +82,9 @@ describe("cross-language gate: the Python vectors (vault/qps2/xlang/vectors.json
     expect(xlang.disclaimer).toMatch(/NEVER FUND/);
   });
 
-  test("key material: fromSeed reproduces the Python key id and all 512 public elements", () => {
+  test("key material: the string-seed constructor of test-support reproduces the Python key id and all 512 public elements", () => {
     for (const def of xlang.keys) {
-      const key = LamportPrivateKey.fromSeed(utf8(def.seed));
+      const key = fromTestSeed(def.seed);
       expect(key.keyId).toBe(def.keyId);
       const elements: string[] = [];
       for (let i = 0; i < 512; i++) elements.push(toHex(key.publicKey.elements.subarray(i * 32, i * 32 + 32)));
@@ -94,7 +95,7 @@ describe("cross-language gate: the Python vectors (vault/qps2/xlang/vectors.json
   test("message.ts reproduces M for all 5 vectors and lamport.ts reproduces all 5 Python signatures (5/5)", () => {
     let reproduced = 0;
     for (const vector of xlang.vectors) {
-      const key = LamportPrivateKey.fromSeed(utf8(xlang.keys.find((k) => k.id === vector.key)!.seed));
+      const key = fromTestSeed(xlang.keys.find((k) => k.id === vector.key)!.seed);
       const digest = qps2Message({ ...vector.message, gen: BigInt(vector.message.gen), preimage: fromHex(vector.message.preimage) });
       expect(toHex(digest)).toBe(vector.M);
       const secrets = key.reveal();
@@ -112,7 +113,7 @@ describe("cross-language gate: the Python vectors (vault/qps2/xlang/vectors.json
 
   test("the Python signatures are bound to their message: none verifies under another vector's M", () => {
     for (const vector of xlang.vectors) {
-      const key = LamportPrivateKey.fromSeed(utf8(xlang.keys.find((k) => k.id === vector.key)!.seed));
+      const key = fromTestSeed(xlang.keys.find((k) => k.id === vector.key)!.seed);
       const signature = Uint8Array.from(vector.signature.flatMap((h) => Array.from(fromHex(h))));
       for (const other of xlang.vectors) {
         if (other.id === vector.id) continue;
