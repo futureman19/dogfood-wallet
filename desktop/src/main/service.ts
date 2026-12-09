@@ -19,6 +19,7 @@ import type {
 } from "../shared/types";
 import { COLLECTION, loadCollectionTemplate } from "./collection";
 import { checkBeforeSign } from "./chain-gate";
+import { walkBoxHistory } from "./chain-walk";
 import type { FreshContext } from "./fresh-context";
 import { bindBoxToLine } from "./line-bind";
 import { WalletStore, WalletStoreError, type WalletBackupStatus, type WalletStatus } from "./wallet-store";
@@ -54,12 +55,13 @@ import { WalletStore, WalletStoreError, type WalletBackupStatus, type WalletStat
 //     move the chain shows spent by ANOTHER transaction marks the Box lost - no retry, nothing re-signed.
 //   - wallet mode (design/issue42/derived-keys-spec.md; owner decision D20: ONE backup for everything)
 //     is opt-in per run, through the `wallet` option, and nothing of it is active without it. With it
-//     every Box key is DERIVED from the wallet's seed: a receive ID is the wallet's (none is issued
-//     yet, see prepareReceive), a Box is bound to one of the wallet's key lines when it is imported,
-//     nothing is signed before the chain check passed (chain-gate.ts), and every change of the
-//     registry, the ledger or the archive is mirrored into the wallet (wallet-store.ts), the copy
-//     that travels inside the owner's backup. The files of the data directory stay the working
-//     copies; the service keeps no seed and no key material beyond one call.
+//     every Box key is DERIVED from the wallet's seed: a receive ID is the wallet's next line,
+//     issued by the store under the check of specification 5.3 (prepareReceive), a Box is bound to
+//     one of the wallet's key lines when it is imported, nothing is signed before the chain check
+//     passed (chain-gate.ts), and every change of the registry, the ledger or the archive is
+//     mirrored into the wallet (wallet-store.ts), the copy that travels inside the owner's backup.
+//     The files of the data directory stay the working copies; the service keeps no seed and no key
+//     material beyond one call.
 
 export type RefusalCode =
   | "ARGUMENT" | "NOT_FOUND" | "SCRIPT" | "UNOFFICIAL" | "NETWORK" | "PENDING" | "STATE" | "HOLDER"
@@ -103,10 +105,10 @@ export interface ServiceOptions {
    * Without this option the service behaves exactly as before: every Box key is a key of its own with
    * a backup of its own. With it the service works on the wallet store of the same data directory
    * (wallet.boxw and its public record) and every Box key is DERIVED from the wallet's seed: receive
-   * IDs are the store's to issue (prepareReceive refuses until the store makes the check of
-   * specification 5.3), a Box is bound to one of the wallet's key lines when it is imported,
-   * nothing is signed before the chain check passed, and every change of the registry, the ledger or
-   * the archive is mirrored into the wallet.
+   * IDs are the store's to issue, under the check of specification 5.3 (prepareReceive), a Box is
+   * bound to one of the wallet's key lines when it is imported, nothing is signed before the chain
+   * check passed, and every change of the registry, the ledger or the archive is mirrored into the
+   * wallet.
    */
   wallet?: WalletMode;
 }
@@ -126,8 +128,8 @@ export interface ExportWriter {
 
 /**
  * A key of wallet mode: derived from the wallet's seed and covered by the ONE wallet backup. It
- * appears in listKeys() once the wallet is restored (the service lists the wallet's lines as keys);
- * no receive ID is issued by the service while the check of specification 5.3 is not built.
+ * appears in listKeys() once the wallet issued its line as a receive ID (prepareReceive), or once
+ * the wallet is restored (the service lists the wallet's lines as keys).
  */
 export interface DerivedKeyDto extends KeyDto {
   origin: "derived";
@@ -137,6 +139,15 @@ export interface DerivedKeyDto extends KeyDto {
   keyIndex: number;
   /** Fixed: what covers a derived key (it has no backup of its own). */
   backupNote: "covered by the wallet backup";
+}
+
+/**
+ * Wallet mode's receive request. A receive ID is derived and covered by the ONE wallet backup, so
+ * no variant, password, backup path or share path is taken: a request that brings one is refused.
+ */
+export interface WalletReceiveRequest {
+  /** A name for the line; kept with the key and the line record. */
+  label?: string;
 }
 
 /**
@@ -776,29 +787,34 @@ export class BoxsvService {
    * key. The key ID is returned only after that proof; on any failure the key is destroyed and
    * nothing is registered, so an unbacked key ID can never be handed out for receiving.
    *
-   * Wallet mode: no ID is issued here (refuseReceiveInWalletMode says why); the wallet must be
-   * unlocked for even that refusal to be made.
+   * Wallet mode (receiveFromWallet): nothing is generated and no file is written. The wallet must be
+   * unlocked (WALLET_LOCKED otherwise), and the ID is the wallet's next line, issued by the store
+   * under the check of specification 5.3 with what only this service knows handed to it. Wallet
+   * mode's request is a WalletReceiveRequest (a label, or nothing).
    */
-  async prepareReceive(req: ReceiveRequest): Promise<KeyDto> {
+  async prepareReceive(req: ReceiveRequest): Promise<KeyDto>;
+  async prepareReceive(req: WalletReceiveRequest): Promise<DerivedKeyDto>;
+  async prepareReceive(req: ReceiveRequest | WalletReceiveRequest): Promise<KeyDto> {
     this.live();
-    // ---- wallet mode: the wallet must be unlocked, and no ID is issued until the store makes the check of specification 5.3 (refuseReceiveInWalletMode) ----
-    if (this.wallet !== null) this.refuseReceiveInWalletMode();
-    if (!req || typeof req !== "object") refuse("ARGUMENT", "a receive request is required");
-    const targets = this.backupTargets(req);
-    const label = typeof req.label === "string" ? req.label.trim().slice(0, 80) : "";
+    // ---- wallet mode: the wallet first, unlocked; nothing is issued before it, and no key is made here ----
+    if (this.wallet !== null) return this.receiveFromWallet(req);
+    const ask = req as ReceiveRequest;
+    if (!ask || typeof ask !== "object") refuse("ARGUMENT", "a receive request is required");
+    const targets = this.backupTargets(ask);
+    const label = typeof ask.label === "string" ? ask.label.trim().slice(0, 80) : "";
     const key = LamportPrivateKey.generate();
     try {
-      const made = this.writeBackupFiles(key, req.variant, req.password, targets);
-      const proof = await this.proveMade(req.variant, made, key.keyId);
+      const made = this.writeBackupFiles(key, ask.variant, ask.password, targets);
+      const proof = await this.proveMade(ask.variant, made, key.keyId);
       const at = this.now().toISOString();
       const stored: StoredKey = {
         keyId: key.keyId, label: label || `receive ${this.registry.keys.length + 1}`,
-        backup: { variant: req.variant, backupFile: targets.backupPath, shareFiles: targets.sharePaths ?? [], createdAt: at, verifiedAt: proof.restoredAt },
+        backup: { variant: ask.variant, backupFile: targets.backupPath, shareFiles: targets.sharePaths ?? [], createdAt: at, verifiedAt: proof.restoredAt },
         createdAt: at,
       };
       this.registry.keys = this.registry.keys.filter((k) => k.keyId !== key.keyId).concat(stored);
       this.save();
-      this.event("key.created", { keyId: key.keyId, variant: req.variant, backupFile: targets.backupPath, proof: proof.context });
+      this.event("key.created", { keyId: key.keyId, variant: ask.variant, backupFile: targets.backupPath, proof: proof.context });
       return this.toKeyDto(stored);
     } finally {
       key.destroy();
@@ -1868,18 +1884,67 @@ export class BoxsvService {
   }
 
   /**
-   * Wallet mode: NO receive ID is issued here. NOT BUILT, on purpose.
+   * Wallet mode: issues the next receive ID (specification 5.3). The check is the store's, made
+   * from what the wallet itself holds; what only this service knows is handed to it as
+   * `extraForbidden` (forbiddenOwners): the current owner of every Box record, and, with a reader
+   * configured, the owner of every output of every Box's history as the chain shows it.
    *
-   * An ID may be issued only under the check of specification 5.3 (a receive ID never equals a key
-   * ID already in a Box history: the case it catches is a counter that was already used). That check
-   * is the store's, and the store's receiveId compares nothing (wallet-store.ts: "NOT BUILT HERE"),
-   * because the Box records it would compare against belong to the service. Until that is decided
-   * and built, the wallet must be unlocked (WALLET_LOCKED otherwise) and this refuses with STATE:
-   * nothing is issued, no line is spent and no file is written.
+   * The chain is asked here because the owner asked for a receive ID (the app's standing posture:
+   * chain reads happen only on an explicit owner action). A reader that cannot answer is a refusal
+   * (CHAIN) and nothing is issued: the check is never skipped for a Box that could not be walked.
+   * Without a reader the ID is issued on what the wallet and this device hold.
+   *
+   * The key is listed as derived, with its line; it is covered by the wallet backup.
    */
-  private refuseReceiveInWalletMode(): never {
-    this.needWallet();
-    refuse("STATE", "receive IDs are not issued in wallet mode yet: the wallet store's receive ID does not make the check of specification 5.3 (a receive ID must never equal a key that is already in a Box history). Nothing was issued.");
+  private async receiveFromWallet(req: WalletReceiveRequest): Promise<DerivedKeyDto> {
+    await this.walletReady();
+    if (req !== undefined && req !== null && (typeof req !== "object" || Array.isArray(req))) refuse("ARGUMENT", "a receive request is an object with a label, or nothing");
+    const brought = (["variant", "password", "backupPath", "sharePaths"] as const).find((name) => req !== undefined && req !== null && (req as Record<string, unknown>)[name] !== undefined);
+    if (brought !== undefined) {
+      refuse("ARGUMENT", `in this wallet a receive ID is derived and covered by the wallet backup: it has no backup of its own, so "${brought}" is not taken here. Ask for the ID with a label only. Nothing was issued.`);
+    }
+    const label = typeof req?.label === "string" ? req.label.trim().slice(0, 80) : "";
+    const extraForbidden = await this.forbiddenOwners();
+    const issued = await this.fromWallet((store) => store.receiveId(label, { extraForbidden }));
+    const at = this.now().toISOString();
+    const stored: StoredKey & { origin: "derived"; line: number; keyIndex: number } = { keyId: issued.keyId, label: label || `line ${issued.line}`, backup: null, createdAt: at, origin: "derived", line: issued.line, keyIndex: 0 };
+    // the ID is the wallet's before it is listed: the line is spent and on the disk
+    this.registry.keys = this.registry.keys.filter((k) => k.keyId !== issued.keyId).concat(stored);
+    this.save();
+    await this.mirrorSettled();
+    this.event("key.created", { keyId: issued.keyId, variant: "derived", backupFile: "", proof: "wallet" });
+    return this.toDerivedKeyDto(stored);
+  }
+
+  /**
+   * Wallet mode: the owner key IDs a receive ID must never equal, beyond what the wallet itself
+   * holds (the store adds the key IDs of its line map and of the Box records it mirrors): the current
+   * owner of every Box record, and, where a reader is configured, the owner of every output of every
+   * Box's history as the chain shows it (chain-walk.ts). A history that cannot be walked is a
+   * refusal: the check is not skipped for a Box that could not be read.
+   */
+  private async forbiddenOwners(): Promise<string[]> {
+    const forbidden = new Set<string>();
+    for (const box of this.registry.boxes) {
+      const owner = this.safeOwner(box);
+      if (isHex32(owner)) forbidden.add(owner);
+    }
+    if (this.chainReader === undefined) return [...forbidden];
+    for (const box of this.registry.boxes) {
+      let owners: string[];
+      try {
+        owners = (await walkBoxHistory(this.chainReader, { txid: box.outpoint.txid, vout: box.outpoint.vout }, this.template)).owners;
+      } catch (error) {
+        refuse("CHAIN", `receive IDs are not issued while the history of Box ${box.label || box.boxId} cannot be read from the chain (${chainMessage(error)}). Nothing was issued.`);
+      }
+      for (const owner of owners) forbidden.add(owner);
+    }
+    return [...forbidden];
+  }
+
+  /** Wallet mode: a derived key as the service hands it out: origin "derived", its line, and covered by the wallet backup. */
+  private toDerivedKeyDto(key: StoredKey & { origin: "derived"; line: number; keyIndex: number }): DerivedKeyDto {
+    return { ...this.toKeyDto(key), origin: "derived", line: key.line, keyIndex: key.keyIndex, backupNote: "covered by the wallet backup" };
   }
 
   /** Wallet mode: whether the Box is bound, held, to one of the wallet's key lines. */
