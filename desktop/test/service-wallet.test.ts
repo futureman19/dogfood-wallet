@@ -1,0 +1,1077 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Transaction } from "@bsv/sdk";
+import { executeGenesis, executeOwnerMove } from "../../src/boxsv/core/build";
+import { fromHex, randomBytes, toHex } from "../../src/boxsv/core/bytes";
+import { deriveBoxKey, deriveKeyId } from "../../src/boxsv/core/derive";
+import { KeyLedger, type LedgerRecord } from "../../src/boxsv/core/ledger";
+import { parseBoxScript, successorScript, successorState } from "../../src/boxsv/core/state";
+import { planMove, verifyPlan } from "../../src/boxsv/core/plan";
+import { feeUtxo } from "../../src/boxsv/core/test-support/chain";
+import { artifactText, fixtureHash, loadPinnedTemplate, testKey } from "../../src/boxsv/core/test-support/fixtures";
+import { UNSPENT, ScriptedReader, inBlock, spentBy } from "../../src/boxsv/core/test-support/scripted-reader";
+import { sealDeterministically } from "../../src/boxsv/core/test-support/wallet-container";
+import { MIN_SCRYPT_N, openWalletContainer, WalletContainerError, type ArchiveEntry, type WalletBoxRecord, type WalletPayload } from "../../src/boxsv/core/wallet-container";
+import { BoxsvRefused, BoxsvService, type WalletBoxDto } from "../src/main/service";
+import { workerThreadsFreshContext, type FreshContext } from "../src/main/fresh-context";
+import { WalletStore, type WalletSealer } from "../src/main/wallet-store";
+import type { BoxDto, FeeInputRequest } from "../src/shared/types";
+
+// The desktop service in WALLET MODE (design/issue42/derived-keys-spec.md; owner decision D20), under
+// plain Bun, with a real WalletStore and a SCRIPTED chain reader. Nothing here opens a socket, nothing
+// is broadcast, no blockchain API is called, and every directory is temporary: no test touches a real
+// data directory, wallet or vault. No key in this file is ever funded.
+//
+// No test prints a seed, a private key or a WIF. Secrets are held in a variable for one comparison and
+// zeroed: they are compared as booleans and never put into an expectation's printed value.
+//
+// The wallets run the container's floor scrypt cost through the store's test option, as
+// wallet-store.test.ts does; the gate test there fails if anything but a test can reach that option.
+//
+// ONE THING IS NOT BUILT, on purpose, and the first tests say so: the service issues NO receive ID.
+// An ID may be issued only under the check of specification 5.3, that check is the store's, and the
+// store's receiveId compares nothing. The journeys below therefore take their receive ID from the
+// store directly, the way the service would, and everything after it (locate, bind, plan, the chain
+// check, sign, export, the record's advance, the mirror, the restore) is the service's.
+
+const ARTIFACT = artifactText();
+const template = loadPinnedTemplate();
+const QUOTE = { rateSats: "1", rateBytes: "200", maxFeeSats: "2000" };
+const MANIFEST = fixtureHash("boxsv-desktop-wallet-manifest-1");
+const MIN_CONFIRMATIONS = 6;
+/** Disposable test passwords, like every wallet here. */
+const PASSWORD = "a disposable wallet password";
+const WRONG = "this is not the wallet password";
+/** An idle interval no test waits out. */
+const FAR_MS = 3_600_000;
+const CLOCK = () => new Date("2026-12-09T12:00:00.000Z");
+
+/** Disposable deterministic test keys. NEVER FUND. */
+const foreign = testKey("desktop-wallet-foreign-owner");
+const buyer = testKey("desktop-wallet-buyer");
+
+const WORKER = new URL("../src/main/fresh-context-worker.ts", import.meta.url);
+const freshContext: FreshContext = workerThreadsFreshContext(WORKER, { timeoutMs: 60_000 });
+
+const made: string[] = [];
+function temp(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  made.push(dir);
+  return dir;
+}
+
+/** The production seal's shape at the floor of the allowed scrypt cost, with random material each time. */
+const floorSeal: WalletSealer = (payload, password, fileId) =>
+  sealDeterministically(
+    payload,
+    password,
+    { fileId, dataKey: randomBytes(32), kdfSalt: randomBytes(16), wrapNonce: randomBytes(12), payloadNonce: randomBytes(12) },
+    { scryptN: MIN_SCRYPT_N },
+  );
+
+/** A Box output as the chain holds it. */
+interface Held {
+  txid: string;
+  txHex: string;
+  vout: number;
+  scriptHex: string;
+  satoshis: bigint;
+}
+
+/** One data directory with its wallet store, its service and its scripted reader. */
+interface World {
+  name: string;
+  dataDir: string;
+  files: string;
+  store: WalletStore;
+  service: BoxsvService;
+  reader: ScriptedReader;
+}
+
+const worlds: World[] = [];
+
+/** The store of a world: the container's floor scrypt cost and the idle interval the test names (an hour unless it does), through the store's test-only option. */
+function openStore(dataDir: string, idleMs?: () => number): WalletStore {
+  return WalletStore.open({ dataDir, now: CLOCK, testOnly: { seal: floorSeal, idleMs: idleMs ?? (() => FAR_MS) } });
+}
+
+function world(name: string, idleMs?: () => number): World {
+  const dataDir = temp(`boxsv-desktop-wallet-${name}-data-`);
+  const files = temp(`boxsv-desktop-wallet-${name}-files-`);
+  const reader = new ScriptedReader();
+  const store = openStore(dataDir, idleMs);
+  const service = open(name, dataDir, store, reader);
+  const made_: World = { name, dataDir, files, store, service, reader };
+  worlds.push(made_);
+  return made_;
+}
+
+function open(name: string, dataDir: string, store: WalletStore, reader: ScriptedReader | undefined): BoxsvService {
+  return BoxsvService.open({ dataDir, artifactText: ARTIFACT, freshContext, now: CLOCK, ...(reader ? { chainReader: reader } : {}), wallet: { openStore: () => store } });
+}
+
+let feeN = 500;
+/** The fee input of a move: a never-funded P2PKH output of a disposable test key, with the quote. */
+function fee(): FeeInputRequest {
+  const utxo = feeUtxo(20_000, feeN++);
+  return { fundingTxHex: utxo.source.toHex(), outputIndex: 0, wif: utxo.key.toWif(), ...QUOTE };
+}
+
+/** Runs `run` and returns the refusal it threw, or undefined when it did not throw. */
+async function refusal(run: () => unknown | Promise<unknown>): Promise<BoxsvRefused | undefined> {
+  try {
+    await run();
+    return undefined;
+  } catch (error) {
+    if (error instanceof BoxsvRefused) return error;
+    throw error;
+  }
+}
+
+function held(txHex: string, vout: number): Held {
+  const tx = Transaction.fromHex(txHex);
+  const output = tx.outputs[vout]!;
+  return { txid: tx.id("hex"), txHex, vout, scriptHex: toHex(Uint8Array.from(output.lockingScript.toBinary())), satoshis: BigInt(output.satoshis ?? 0) };
+}
+
+/** A deposit of 1000 sats to `ownerKeyId`, built by the core: the transaction a Box arrives in. */
+async function mint(boxId: string, ownerKeyId: string): Promise<Held> {
+  const funding = feeUtxo(20_000, feeN++);
+  const receipt = await executeGenesis({
+    request: { action: "deposit", boxId, ownerKeyId, satoshis: 1000n }, template, policy: { network: 0 }, parent: null,
+    funding: { quote: { rate: { sats: 1n, bytes: 200n }, maxFeeSats: 2000n }, input: funding.input, key: funding.key },
+  });
+  return held(receipt.txHex, 0);
+}
+
+/** A chain that shows `box` as a clean Box: its transaction known, in a block, its output unspent. */
+function onChain(reader: ScriptedReader, box: Held, confirmations: number = MIN_CONFIRMATIONS): void {
+  reader.hex.set(box.txid, box.txHex);
+  reader.status.set(box.txid, inBlock(confirmations));
+  reader.spent.set(`${box.txid}:${box.vout}`, UNSPENT);
+}
+
+/** A writer that puts the export in the test's file area and returns the path (what a save dialog does). */
+function exporter(files: string, name: string) {
+  return (bytes: Uint8Array, fileName: string): string => {
+    const path = join(files, `${name}-${fileName}`);
+    writeFileSync(path, bytes);
+    return path;
+  };
+}
+
+/** K(line, keyIndex) of a world's wallet, by compare only, through the store's withSeed. Nothing is printed. */
+function keyIdOf(w: World, line: number, keyIndex: number): string {
+  return w.store.withSeed((seed) => deriveKeyId(seed, line, keyIndex));
+}
+
+// ---- what the device holds, read from its files (the mirror is checked against this) --------------------------------
+
+function allFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) out.push(...allFiles(path));
+    else out.push(path);
+  }
+  return out;
+}
+
+const keysDir = (w: World): string => join(w.dataDir, "keys");
+const deviceBytes = (w: World): Uint8Array => new Uint8Array(readFileSync(join(w.dataDir, "wallet.boxw")));
+
+/** The device's Box records as the wallet carries them: without the holding transaction, without the signed bytes of the history, without the key line, and without `lost`/`watch` while they are null (the wallet's record has them only when there is one). */
+function deviceRegistry(w: World): WalletBoxRecord[] {
+  const path = join(w.dataDir, "registry.json");
+  if (!existsSync(path)) return [];
+  const parsed = JSON.parse(readFileSync(path, "utf8")) as { boxes: unknown[] };
+  return parsed.boxes
+    .map((box) => JSON.parse(JSON.stringify(box, (key, value) => {
+      if (key === "parentTxHex" || key === "binding" || key === "signedHex") return undefined;
+      if ((key === "lost" || key === "watch") && value === null) return undefined;
+      return value;
+    })) as WalletBoxRecord)
+    .sort((a, b) => (a.boxId < b.boxId ? -1 : a.boxId > b.boxId ? 1 : 0));
+}
+
+/** The device's ledger records, as the ledger wrote them. */
+function deviceLedger(w: World): LedgerRecord[] {
+  if (!existsSync(keysDir(w))) return [];
+  return readdirSync(keysDir(w))
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => JSON.parse(readFileSync(join(keysDir(w), name), "utf8")) as LedgerRecord)
+    .sort((a, b) => (a.keyId < b.keyId ? -1 : a.keyId > b.keyId ? 1 : 0));
+}
+
+/** The archived bytes of the device, by the record that names each. */
+function deviceArchive(w: World): ArchiveEntry[] {
+  return deviceLedger(w)
+    .filter((record) => record.bytes)
+    .map((record) => ({ id: `${record.keyId}.${record.intentId}`, tx: toHex(new Uint8Array(readFileSync(join(keysDir(w), record.bytes!.file)))) }))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** Every file in the device's ledger directory. */
+const ledgerFiles = (w: World): string[] => (existsSync(keysDir(w)) ? readdirSync(keysDir(w)).sort() : []);
+
+/**
+ * The mirror: what the wallet holds equals what the device holds. The ledger and the archive are read
+ * back THROUGH THE STORE after a lock and an unlock; the registry is read from the wallet file by the
+ * container itself, given only the file and the password. Returns the payload: it holds the seed, so
+ * a caller never puts it into an expectation.
+ */
+async function expectMirror(w: World): Promise<WalletPayload> {
+  w.service.lockWallet();
+  expect(w.service.walletStatus().unlocked).toBe(false);
+  await w.service.unlockWallet(PASSWORD);
+  const records = w.store.records();
+  expect(records.ledger).toEqual(deviceLedger(w));
+  expect(records.archive).toEqual(deviceArchive(w));
+  const payload = await openWalletContainer(deviceBytes(w), PASSWORD);
+  expect(payload.registry).toEqual(deviceRegistry(w));
+  return payload;
+}
+
+/** Nothing was signed and nothing reserved: the ledger directory holds no record and no bytes, and the Box has no pending move. */
+function expectNothingSigned(w: World, boxId: string): void {
+  expect(ledgerFiles(w)).toEqual([]);
+  expect(w.service.boxDetail(boxId).pending).toBeNull();
+  expect(w.service.archivedBytes(boxId)).toBeNull();
+}
+
+/** The service's own record of a Box, to corrupt on purpose (as a stale restore or a bad edit would leave it). */
+interface RecordView {
+  boxId: string;
+  scriptHex: string;
+  binding: { kind: string; line: number; keyIndex: number } | null | undefined;
+}
+function recordView(service: BoxsvService, boxId: string): RecordView {
+  const boxes = (service as unknown as { registry: { boxes: RecordView[] } }).registry.boxes;
+  return boxes.find((box) => box.boxId === boxId)!;
+}
+
+afterAll(() => {
+  for (const w of worlds) w.service.close();
+  for (const key of [foreign, buyer]) key.destroy();
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
+
+// ---- the journey --------------------------------------------------------------------------------------
+
+const J = { name: "journey", boxId: fixtureHash("boxsv-desktop-wallet-journey-box") } as const;
+let journey: World;
+/** The receive ID of the journey's wallet: taken from the store, because the service issues none (see the head of this file). */
+let receive: { keyId: string; line: number } | null = null;
+let genesis: Held;
+let applied: Held;
+let journeyBackup = "";
+let exportedSecond = "";
+
+describe("wallet mode: the journey (setup, lock, unlock, receive, locate, plan, sign, export, apply)", () => {
+  test("without the wallet option nothing of wallet mode exists: no wallet file is made and the wallet methods refuse", async () => {
+    const dataDir = temp("boxsv-desktop-wallet-plain-data-");
+    const plain = BoxsvService.open({ dataDir, artifactText: ARTIFACT, freshContext, now: CLOCK });
+    const refused = await refusal(() => plain.walletStatus());
+    expect(refused?.code).toBe("STATE");
+    expect((await refusal(() => plain.unlockWallet(PASSWORD)))?.code).toBe("STATE");
+    expect((await refusal(() => plain.setupWallet(PASSWORD, join(dataDir, "never.boxw"))))?.code).toBe("STATE");
+    plain.close();
+    expect(readdirSync(dataDir).sort()).toEqual(["keys"]);
+  });
+
+  test("setup makes the wallet on this device and its first backup, and leaves it unlocked", async () => {
+    journey = world(J.name);
+    expect(journey.service.walletStatus()).toMatchObject({ exists: false, unlocked: false, address: null, backup: null, publicRecordExists: false });
+    const status = await journey.service.setupWallet(PASSWORD, join(journey.files, "first-backup.boxw"));
+    expect(status).toMatchObject({ exists: true, unlocked: true, backup: { path: join(journey.files, "first-backup.boxw"), changesBehind: 0 } });
+    expect(status.address).toMatch(/^1[a-km-zA-HJ-NP-Z1-9]{25,34}$/);
+    expect(journey.service.walletStatus()).toEqual(status);
+    expect(readdirSync(journey.dataDir).sort()).toEqual(["events.jsonl", "keys", "wallet-store.json", "wallet.boxw"]);
+    expect(journey.store.records()).toEqual({ nextLine: 0, lines: [], registry: [], ledger: [], archive: [] });
+  });
+
+  test("lock: while the wallet is locked nothing that needs the seed is done (WALLET_LOCKED), and the chain is not asked", async () => {
+    const w = journey;
+    w.service.lockWallet();
+    expect(w.service.walletStatus()).toMatchObject({ exists: true, unlocked: false, address: null, publicRecordExists: true });
+    const targets = { variant: "password" as const, backupPath: join(w.files, "never-a-key-backup.json"), password: "not-used-for-anything" };
+    const attempts = [
+      () => w.service.importBox({ parentTxHex: "00", vout: 0 }),
+      () => w.service.importBoxFromChain({ txid: "ab".repeat(32), vout: 0 }),
+      () => w.service.signAction({ planId: "none", fee: fee() }),
+      () => w.service.exportSigned(J.boxId, exporter(w.files, "never")),
+      () => w.service.applyConfirmedMove(J.boxId),
+      () => w.service.applyAfterConfirmation(J.boxId),
+      () => w.service.backupWallet(join(w.files, "never.boxw")),
+      () => w.service.prepareReceive({ ...targets, label: "never" }),
+      () => w.service.setBoxLabel(J.boxId, "x"),
+      () => w.service.forgetBox(J.boxId),
+    ];
+    for (const attempt of attempts) {
+      const refused = await refusal(attempt);
+      expect(refused?.code).toBe("WALLET_LOCKED");
+    }
+    expect(w.reader.calls).toEqual([]);
+    expect(existsSync(join(w.files, "never.boxw"))).toBe(false);
+    expect(existsSync(join(w.files, "never-a-key-backup.json"))).toBe(false);
+    expect((await refusal(() => w.service.unlockWallet(WRONG)))?.code).toBe("WALLET");
+    expect(w.service.walletStatus().unlocked).toBe(false);
+    expect((await w.service.unlockWallet(PASSWORD)).unlocked).toBe(true);
+  });
+
+  test("receive IDs: the wallet must be unlocked (WALLET_LOCKED otherwise), and the service issues none while the store makes no check of specification 5.3", async () => {
+    const w = journey;
+    const targets = { variant: "password" as const, password: "not-used-anything", backupPath: join(w.files, "never-a-key-backup.json") };
+    const refused = await refusal(() => w.service.prepareReceive({ label: "first", ...targets }));
+    expect(refused?.code).toBe("STATE");
+    expect(refused?.message).toMatch(/specification 5\.3/);
+    expect(w.service.listKeys()).toEqual([]);
+    expect(w.store.records()).toEqual({ nextLine: 0, lines: [], registry: [], ledger: [], archive: [] });
+    expect(existsSync(targets.backupPath)).toBe(false);
+    expect(readdirSync(join(w.dataDir, "keys"))).toEqual([]);
+    // The ID of the journey: the store's own, as the service would take it once that check is built.
+    receive = await w.store.receiveId("first");
+    expect(receive.line).toBe(0);
+    expect(receive.keyId).toBe(keyIdOf(w, 0, 0));
+    expect(w.store.records().lines).toEqual([{ boxId: null, index: 0, keyIds: [], label: "first", receiveKeyId: receive.keyId, startGen: null, state: "issued" }]);
+  });
+
+  test("a Box arrives at that ID and is located, bound and held: key line 0, key index 0, this wallet's to move", async () => {
+    const w = journey;
+    genesis = await mint(J.boxId, receive!.keyId);
+    onChain(w.reader, genesis);
+    const box = w.service.importBox({ parentTxHex: genesis.txHex, vout: 0, label: "mine" }) as WalletBoxDto;
+    expect(box).toMatchObject({ boxId: J.boxId, label: "mine", holder: "self", backupVerified: true, currentKeyId: receive!.keyId, pending: null, lost: null, history: [] });
+    expect(box.state).toMatchObject({ owner: receive!.keyId, phase: "PACKED", gen: "0" });
+    expect(box.line).toEqual({ kind: "held", line: 0, keyIndex: 0, startGen: "0", reason: null, detail: expect.stringMatching(/on key line 0 of this wallet/) });
+    expect(w.service.lineBinding(J.boxId)).toEqual(box.line);
+    expect(w.service.listBoxes()).toHaveLength(1);
+    expect(deviceRegistry(w)).toEqual([expect.objectContaining({ boxId: J.boxId, holder: "self" })]);
+    await expectMirror(w);
+  });
+
+  test("plan: the next owner is the next key of the line, computed from the seed and not chosen; there is no backup step", async () => {
+    const w = journey;
+    const next = keyIdOf(w, 0, 1);
+    expect(next).not.toBe(receive!.keyId);
+    const plan = await w.service.planAction({ boxId: J.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    expect(plan).toMatchObject({ boxId: J.boxId, action: "seal", targetKeyId: next, targetIsOurs: true, canSign: true, blockers: [] });
+    // the next owner is not the owner's to choose
+    const chosen = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "seal", targetKeyId: buyer.keyId, manifestHash: MANIFEST, fee: fee() }));
+    expect(chosen?.code).toBe("ARGUMENT");
+    expect(chosen?.message).toMatch(/it is not chosen/);
+    // a transfer to a key that is not this wallet's still needs the owner's confirmation, as today
+    const unconfirmed = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "transfer", targetKeyId: buyer.keyId, fee: fee() }));
+    expect(unconfirmed?.code).toBe("EXTERNAL_TARGET");
+    // a claim buys a Box from someone else: none is made in wallet mode here
+    const claim = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "claim", targetKeyId: receive!.keyId, fee: fee() }));
+    expect(claim?.code).toBe("STATE");
+  });
+
+  test("sign: the chain check passes (three questions, in order), the key is derived inside the store, and the ledger says signed; no password is taken", async () => {
+    const w = journey;
+    const plan = await w.service.planAction({ boxId: J.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    w.reader.calls.length = 0;
+    const signed = await w.service.signAction({ planId: plan.planId, fee: fee() });
+    expect(signed).toMatchObject({ boxId: J.boxId, action: "seal", ledgerState: "signed", broadcast: "never" });
+    expect(signed.bytes).toBeGreaterThan(99_000);
+    expect(w.reader.calls).toEqual([`hex ${genesis.txid}`, `status ${genesis.txid}`, `spent ${genesis.txid}:0`]);
+    const box = w.service.boxDetail(J.boxId);
+    expect(box.pending).toMatchObject({ action: "seal", keyId: receive!.keyId, targetKeyId: plan.targetKeyId, exportedTo: null, broadcastAt: null });
+    expect(deviceLedger(w)).toEqual([expect.objectContaining({ keyId: receive!.keyId, state: "signed" })]);
+    await expectMirror(w);
+  });
+
+  test("export writes the archived bytes and releases the key; the pending move's next key is the next of the line", async () => {
+    const w = journey;
+    const exported = await w.service.exportSigned(J.boxId, exporter(w.files, "seal"));
+    expect(exported).toMatchObject({ boxId: J.boxId, ledgerState: "released", broadcast: "never" });
+    expect(exported.txHex.startsWith("02000000")).toBe(true);
+    expect(deviceLedger(w)[0]).toMatchObject({ keyId: receive!.keyId, state: "released" });
+    expect(deviceArchive(w)).toEqual([{ id: `${receive!.keyId}.${deviceLedger(w)[0]!.intentId}`, tx: exported.txHex }]);
+    const box = w.service.boxDetail(J.boxId);
+    expect(box.pending!.targetKeyId).toBe(keyIdOf(w, 0, 1));
+    expect(box.pending!.exportedTo).toBe(exported.path);
+    await expectMirror(w);
+    applied = held(exported.txHex, 0);
+  });
+
+  test("applied: the record advances to the next key of its line (key index 1, the start generation stays) and the mirror follows", async () => {
+    const w = journey;
+    onChain(w.reader, applied);
+    const box = w.service.applyConfirmedMove(J.boxId) as WalletBoxDto;
+    expect(box).toMatchObject({ holder: "self", backupVerified: true, currentKeyId: keyIdOf(w, 0, 1), pending: null });
+    expect(box.state).toMatchObject({ phase: "SEALED", gen: "1" });
+    expect(box.line).toEqual({ kind: "held", line: 0, keyIndex: 1, startGen: "0", reason: null, detail: expect.any(String) });
+    expect(box.outpoint).toEqual({ txid: applied.txid, vout: 0, satoshis: "1000" });
+    expect(box.history).toHaveLength(1);
+    expect(box.history[0]).toMatchObject({ action: "seal", toKeyId: keyIdOf(w, 0, 1), signingKey: receive!.keyId, via: "owner" });
+    await expectMirror(w);
+    // imported again where it is now, the record is bound to the same place: the device's history accounts for it
+    const again = w.service.importBox({ parentTxHex: applied.txHex, vout: 0 }) as WalletBoxDto;
+    expect(again.line).toMatchObject({ kind: "held", line: 0, keyIndex: 1, startGen: "0" });
+  });
+
+  test("a second move (open): planned, signed behind the chain check, exported, and left pending; the wallet is backed up with all of it", async () => {
+    const w = journey;
+    const plan = await w.service.planAction({ boxId: J.boxId, action: "open", fee: fee() });
+    expect(plan.targetKeyId).toBe(keyIdOf(w, 0, 2));
+    expect(plan.canSign).toBe(true);
+    w.reader.calls.length = 0;
+    const signed = await w.service.signAction({ planId: plan.planId, fee: fee() });
+    expect(w.reader.calls).toEqual([`hex ${applied.txid}`, `status ${applied.txid}`, `spent ${applied.txid}:0`]);
+    const exported = await w.service.exportSigned(J.boxId, exporter(w.files, "open"));
+    expect(exported.ledgerState).toBe("released");
+    exportedSecond = exported.txHex;
+    expect(deviceLedger(w).map((record) => [record.keyId, record.state])).toEqual([[keyIdOf(w, 0, 0), "released"], [keyIdOf(w, 0, 1), "released"]].sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+    await expectMirror(w);
+    journeyBackup = join(w.files, "dogfood-wallet-backup.boxw");
+    const saved = await w.service.backupWallet(journeyBackup);
+    expect(saved).toEqual({ path: journeyBackup, changesBehind: 0, savedAt: expect.any(String) });
+    expect(existsSync(journeyBackup)).toBe(true);
+  });
+
+  test("the mirror: after each changing operation the wallet's payload equals the device's registry, ledger and archive, read back after a lock and an unlock", async () => {
+    const w = journey;
+    const payload = await expectMirror(w);
+    expect(payload.registry).toHaveLength(1);
+    expect(payload.ledger).toHaveLength(2);
+    expect(payload.archive).toHaveLength(2);
+    // a change that touches only the registry is mirrored too
+    w.service.setBoxLabel(J.boxId, "renamed");
+    await w.service.backupWallet(join(w.files, "after-rename.boxw"));
+    const renamed = await expectMirror(w);
+    expect(renamed.registry[0]!.label).toBe("renamed");
+    expect(renamed.lines).toEqual(w.store.records().lines);
+    // an unlock with nothing to adopt changes nothing: the wallet file is not even written again
+    const before = toHex(deviceBytes(w));
+    w.service.lockWallet();
+    await w.service.unlockWallet(PASSWORD);
+    expect(toHex(deviceBytes(w))).toBe(before);
+    // the backup the restore test restores from: everything above, as the wallet holds it now
+    journeyBackup = join(w.files, "dogfood-wallet-backup-final.boxw");
+    await w.service.backupWallet(journeyBackup);
+    // the record's moves are what lets the Box be found on its line again: a Box this wallet can still move is not forgotten
+    const forgotten = await refusal(() => w.service.forgetBox(J.boxId));
+    expect(forgotten?.code).toBe("STATE");
+    expect(w.service.listBoxes()).toHaveLength(1);
+  });
+
+  test("the seed never reaches the disk in clear, and the wallet file opens only with the password", async () => {
+    const w = journey;
+    const payload = await openWalletContainer(deviceBytes(w), PASSWORD);
+    const seed = fromHex(payload.boxSeed);
+    const wif = payload.bsv.wif;
+    const key = deriveBoxKey(seed, 0, 0);
+    const secretHead = key.reveal().subarray(0, 64);
+    const files = allFiles(w.dataDir).concat(allFiles(w.files));
+    expect(files.length).toBeGreaterThan(8);
+    for (const path of files) {
+      const bytes = new Uint8Array(readFileSync(path));
+      const text = Buffer.from(bytes).toString("latin1").toLowerCase();
+      expect(contains(bytes, seed)).toBe(false);
+      expect(contains(bytes, secretHead)).toBe(false);
+      expect(text.includes(payload.boxSeed)).toBe(false);
+      expect(text.includes(wif.toLowerCase())).toBe(false);
+      expect(text.includes(wif)).toBe(false);
+    }
+    seed.fill(0);
+    secretHead.fill(0);
+    key.destroy();
+    let wrong: unknown;
+    try { await openWalletContainer(deviceBytes(w), WRONG); } catch (error) { wrong = error; }
+    expect(wrong).toBeInstanceOf(WalletContainerError);
+  });
+});
+
+/** True where `needle` stands in `haystack` somewhere. Compared as a boolean; never printed. */
+function contains(haystack: Uint8Array, needle: Uint8Array): boolean {
+  outer: for (let at = 0; at + needle.length <= haystack.length; at++) {
+    for (let i = 0; i < needle.length; i++) {
+      if (haystack[at + i] !== needle[i]) continue outer;
+    }
+    return true;
+  }
+  return false;
+}
+
+// ---- nothing is signed when the chain does not prove the record -------------------------------------------------
+
+describe("wallet mode: nothing is signed when the chain does not prove the record (no reservation either)", () => {
+  const N = { name: "gate", boxId: fixtureHash("boxsv-desktop-wallet-gate-box") } as const;
+  let w: World;
+  let outpoint: Held;
+  let plan: Awaited<ReturnType<BoxsvService["planAction"]>>;
+  let record: RecordView;
+  const CHAIN_GATE = /^Chain check failed \(([a-z-]+)\): /;
+
+  async function freshPlan(): Promise<void> {
+    plan = await w.service.planAction({ boxId: N.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    expect(plan.canSign).toBe(true);
+    w.reader.calls.length = 0;
+  }
+
+  test("the fixtures: a wallet, a receive ID from the store, a Box at that ID, bound and held", async () => {
+    w = world(N.name);
+    await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    const issued = await w.store.receiveId("gate");
+    outpoint = await mint(N.boxId, issued.keyId);
+    onChain(w.reader, outpoint);
+    const box = w.service.importBox({ parentTxHex: outpoint.txHex, vout: 0 }) as WalletBoxDto;
+    expect(box).toMatchObject({ holder: "self", currentKeyId: issued.keyId });
+    expect(box.line).toMatchObject({ kind: "held", line: 0, keyIndex: 0 });
+    record = recordView(w.service, N.boxId);
+    await freshPlan();
+  });
+
+  test("wallet locked: WALLET_LOCKED, and the chain is not asked", async () => {
+    w.service.lockWallet();
+    const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
+    expect(refused?.code).toBe("WALLET_LOCKED");
+    expect(w.reader.calls).toEqual([]);
+    expectNothingSigned(w, N.boxId);
+    await w.service.unlockWallet(PASSWORD);
+  });
+
+  test("no reader configured: CHAIN_GATE naming the reader, and nothing is asked", async () => {
+    const blind = open("gate-blind", w.dataDir, w.store, undefined);
+    const blindPlan = await blind.planAction({ boxId: N.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    const refused = await refusal(() => blind.signAction({ planId: blindPlan.planId, fee: fee() }));
+    blind.close();
+    expect(refused?.code).toBe("CHAIN_GATE");
+    expect(refused?.message).toMatch(/^Chain check failed \(reader\): /);
+    expect(w.reader.calls).toEqual([]);
+    expectNothingSigned(w, N.boxId);
+    // closing a service locks its wallet: opened again for the tests that follow
+    await w.service.unlockWallet(PASSWORD);
+  });
+
+  test("a reader that throws: CHAIN_GATE naming the check that was in progress", async () => {
+    w.reader.hex.set(outpoint.txid, new Error("the node is down for maintenance"));
+    const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
+    expect(refused?.code).toBe("CHAIN_GATE");
+    expect(refused?.message).toMatch(/^Chain check failed \(outpoint-known\): /);
+    onChain(w.reader, outpoint);
+    expectNothingSigned(w, N.boxId);
+  });
+
+  test("the parent transaction is unknown to the chain: CHAIN_GATE (outpoint-known)", async () => {
+    w.reader.hex.delete(outpoint.txid);
+    const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
+    expect(refused?.code).toBe("CHAIN_GATE");
+    expect(refused?.message).toMatch(/Chain check failed \(outpoint-known\): .*not known to the chain/);
+    onChain(w.reader, outpoint);
+    expectNothingSigned(w, N.boxId);
+  });
+
+  test("fewer than 6 confirmations: CHAIN_GATE (confirmations)", async () => {
+    w.reader.status.set(outpoint.txid, inBlock(MIN_CONFIRMATIONS - 1));
+    const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
+    expect(refused?.code).toBe("CHAIN_GATE");
+    expect(refused?.message).toMatch(new RegExp(`Chain check failed \\(confirmations\\): .*has ${MIN_CONFIRMATIONS - 1} confirmations`));
+    onChain(w.reader, outpoint);
+    expectNothingSigned(w, N.boxId);
+  });
+
+  test("the output's script is not the recorded one: CHAIN_GATE (output-matches)", async () => {
+    const state = parseBoxScript(fromHex(record.scriptHex), template).state;
+    const other = toHex(successorScript(record.scriptHex, template, successorState(state, "seal", { target: foreign.keyId, manifest: MANIFEST })));
+    record.scriptHex = other;
+    const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
+    record.scriptHex = outpoint.scriptHex;
+    expect(refused?.code).toBe("CHAIN_GATE");
+    expect(refused?.message).toMatch(/Chain check failed \(output-matches\): .*does not carry the Box script this wallet recorded/);
+    expectNothingSigned(w, N.boxId);
+  });
+
+  test("the outpoint is spent: CHAIN_GATE (unspent)", async () => {
+    const racer = fixtureHash("boxsv-desktop-wallet-racer");
+    w.reader.spent.set(`${outpoint.txid}:0`, spentBy(racer));
+    const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
+    onChain(w.reader, outpoint);
+    expect(refused?.code).toBe("CHAIN_GATE");
+    expect(refused?.message).toMatch(new RegExp(`Chain check failed \\(unspent\\): .*spent by transaction ${racer}`));
+    expectNothingSigned(w, N.boxId);
+  });
+
+  test("another owner: a record whose key index is stale derives a key that does not own the Box: CHAIN_GATE (owner)", async () => {
+    // the record says key index 1 while the Box sits on key index 0: the plan follows the record, the chain does not
+    record.binding!.keyIndex = 1;
+    const stalePlan = await w.service.planAction({ boxId: N.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    expect(stalePlan.targetKeyId).toBe(keyIdOf(w, 0, 2));
+    const refused = await refusal(() => w.service.signAction({ planId: stalePlan.planId, fee: fee() }));
+    record.binding!.keyIndex = 0;
+    expect(refused?.code).toBe("CHAIN_GATE");
+    expect(refused?.message).toMatch(/Chain check failed \(owner\): /);
+    expectNothingSigned(w, N.boxId);
+    await freshPlan();
+  });
+
+  test("another generation: a plan whose spent generation is not the one the chain shows: CHAIN_GATE (generation)", async () => {
+    // a record whose script disagrees with the transaction that holds the Box is refused before any plan
+    // exists: the plan is quoted against that transaction
+    const state = parseBoxScript(fromHex(outpoint.scriptHex), template).state;
+    const other = toHex(successorScript(outpoint.scriptHex, template, successorState(state, "seal", { target: foreign.keyId, manifest: MANIFEST })));
+    record.scriptHex = other;
+    const inconsistent = await refusal(() => w.service.planAction({ boxId: N.boxId, action: "open", fee: fee() }));
+    record.scriptHex = outpoint.scriptHex;
+    expect(inconsistent?.code).toBe("BUILD");
+    expect(inconsistent?.message).toMatch(/does not match the plan/);
+    expectNothingSigned(w, N.boxId);
+    // so a plan for another generation cannot be had from the service's own record. One is put in the
+    // service's place here instead, whole and verifying: for the output the record names, but one
+    // generation on, as a plan made from a stale record would be. Everything the service checks
+    // before the chain check passes for it: the plan verifies, and it names the record's outpoint.
+    const next = keyIdOf(w, 0, 1);
+    const forged = planMove({ action: "open", box: { txid: outpoint.txid, vout: outpoint.vout, satoshis: outpoint.satoshis, scriptHex: other }, targetKeyId: next }, template, { network: 0 });
+    if (!forged.ok) throw new Error(`the forged plan does not plan: ${forged.message}`);
+    verifyPlan(forged.plan, template);
+    expect(forged.plan.spent!.state.gen).toBe(1n);
+    const plans = (w.service as unknown as { plans: Map<string, object> }).plans;
+    plans.set(forged.plan.digest, { ...plans.get(plan.planId)!, plan: forged.plan, targetKeyId: next });
+    w.reader.calls.length = 0;
+    const refused = await refusal(() => w.service.signAction({ planId: forged.plan.digest, fee: fee() }));
+    plans.delete(forged.plan.digest);
+    // the chain is asked its three questions and says the Box is at generation 0
+    expect(w.reader.calls).toEqual([`hex ${outpoint.txid}`, `status ${outpoint.txid}`, `spent ${outpoint.txid}:0`]);
+    expect(refused?.code).toBe("CHAIN_GATE");
+    expect(refused?.message).toMatch(/Chain check failed \(generation\): .*not at generation 1 as this wallet recorded/);
+    expectNothingSigned(w, N.boxId);
+  });
+
+  test("every chain refusal above carried the name of the check that failed, in one sentence that says nothing is signed", () => {
+    for (const check of ["reader", "outpoint-known", "confirmations", "output-matches", "unspent", "owner", "generation"]) {
+      expect(CHAIN_GATE.test(`Chain check failed (${check}): nothing is signed`)).toBe(true);
+    }
+  });
+
+  test("a pending record already on the Box: nothing is planned or signed again (PENDING, as today), and the one signature is the only record", async () => {
+    const signed = await w.service.signAction({ planId: plan.planId, fee: fee() });
+    expect(signed.ledgerState).toBe("signed");
+    const again = await refusal(() => w.service.planAction({ boxId: N.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() }));
+    expect(again?.code).toBe("PENDING");
+    expect((await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() })))?.code).toBe("PLAN");
+    expect(deviceLedger(w)).toHaveLength(1);
+    // the one record, and the one archive of its bytes: nothing else is in the ledger
+    expect(ledgerFiles(w).filter((name) => name.endsWith(".json"))).toHaveLength(1);
+    expect(ledgerFiles(w).filter((name) => name.endsWith(".tx"))).toHaveLength(1);
+    await expectMirror(w);
+  });
+});
+
+// ---- a Box this wallet cannot sign for ---------------------------------------------------------------------
+
+describe("wallet mode: a Box this wallet cannot sign for is locked, and is never signed", () => {
+  const B = { name: "locked", ours: fixtureHash("boxsv-desktop-wallet-locked-ours"), theirs: fixtureHash("boxsv-desktop-wallet-locked-theirs") } as const;
+  let w: World;
+  let issued: { keyId: string; line: number };
+  let ours: Held;
+  /** The Box after it left this wallet's line: where the new holder's transaction put it. */
+  let gone: Held;
+
+  test("a Box on no key of this seed (imported by transaction id, the second import path): holder external, on no line", async () => {
+    w = world(B.name);
+    await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    issued = await w.store.receiveId("locked");
+    const theirs = await mint(B.theirs, foreign.keyId);
+    onChain(w.reader, theirs);
+    const box = await w.service.importBoxFromChain({ txid: theirs.txid, vout: 0, label: "theirs" }) as WalletBoxDto;
+    expect(box).toMatchObject({ holder: "external", backupVerified: false, currentKeyId: foreign.keyId });
+    expect(box.line).toMatchObject({ kind: "none", line: null, keyIndex: null, startGen: null });
+    expect(box.line!.reason).toBe("locked — this wallet cannot sign for it");
+    const refused = await refusal(() => w.service.planAction({ boxId: B.theirs, action: "seal", manifestHash: MANIFEST, fee: fee() }));
+    expect(refused?.code).toBe("HOLDER");
+    expect(refused?.message).toMatch(/is locked — this wallet cannot sign for it: no receive key of this wallet/);
+    expectNothingSigned(w, B.theirs);
+  });
+
+  test("one key line holds one Box: a second Box on the same receive key is shown as locked (specification 7.7), and is never signed", async () => {
+    ours = await mint(B.ours, issued.keyId);
+    onChain(w.reader, ours);
+    expect(w.service.importBox({ parentTxHex: ours.txHex, vout: 0, label: "ours" })).toMatchObject({ holder: "self", currentKeyId: issued.keyId });
+    const twinId = fixtureHash("boxsv-desktop-wallet-locked-twin");
+    const twin = await mint(twinId, issued.keyId);
+    onChain(w.reader, twin);
+    const second = w.service.importBox({ parentTxHex: twin.txHex, vout: 0 }) as WalletBoxDto;
+    // it is the owner's to see, and not this wallet's to sign: the line is the first Box's
+    expect(second).toMatchObject({ boxId: twinId, holder: "external", backupVerified: false, currentKeyId: issued.keyId });
+    expect(second.line).toMatchObject({ kind: "conflict", line: 0, keyIndex: null, startGen: null, reason: "locked — this wallet cannot sign for it" });
+    expect(second.line!.detail).toMatch(/key line 0 of this wallet is bound to another Box of this wallet \(ours\)/);
+    const refused = await refusal(() => w.service.planAction({ boxId: twinId, action: "seal", manifestHash: MANIFEST, fee: fee() }));
+    expect(refused?.code).toBe("HOLDER");
+    expect(refused?.message).toMatch(/is locked — this wallet cannot sign for it: key line 0 of this wallet is bound to another Box of this wallet/);
+    expectNothingSigned(w, twinId);
+    // the first Box keeps its line
+    expect(w.service.lineBinding(B.ours)).toMatchObject({ kind: "held", line: 0, keyIndex: 0 });
+    expect(w.service.listBoxes().map((box) => box.boxId).sort()).toEqual([B.ours, B.theirs, twinId].sort());
+    await expectMirror(w);
+  });
+
+  test("a Box that leaves the line (a transfer to another key, confirmed): locked from then on; backing up a Box key has no place in wallet mode", async () => {
+    const seal = await w.service.planAction({ boxId: B.ours, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    await w.service.signAction({ planId: seal.planId, fee: fee() });
+    const sealed = held((await w.service.exportSigned(B.ours, exporter(w.files, "seal"))).txHex, 0);
+    onChain(w.reader, sealed);
+    expect(w.service.applyConfirmedMove(B.ours)).toMatchObject({ holder: "self", state: { phase: "SEALED" } });
+    const transfer = await w.service.planAction({ boxId: B.ours, action: "transfer", targetKeyId: buyer.keyId, acknowledgeExternalTarget: true, fee: fee() });
+    expect(transfer).toMatchObject({ targetKeyId: buyer.keyId, targetIsOurs: false, canSign: true });
+    await w.service.signAction({ planId: transfer.planId, fee: fee() });
+    gone = held((await w.service.exportSigned(B.ours, exporter(w.files, "transfer"))).txHex, 0);
+    onChain(w.reader, gone);
+    const box = w.service.applyConfirmedMove(B.ours) as WalletBoxDto;
+    expect(box).toMatchObject({ holder: "external", backupVerified: false, currentKeyId: buyer.keyId });
+    expect(box.line).toMatchObject({ kind: "left", line: 0, keyIndex: null, reason: "locked — this wallet cannot sign for it" });
+    const refused = await refusal(() => w.service.planAction({ boxId: B.ours, action: "transfer", targetKeyId: issued.keyId, acknowledgeExternalTarget: true, fee: fee() }));
+    expect(refused?.code).toBe("HOLDER");
+    expect(refused?.message).toMatch(/is locked — this wallet cannot sign for it: it was on key line 0/);
+    // one backup for everything: a Box key has no backup of its own in wallet mode
+    const noBackup = await refusal(() => w.service.backupBox({ boxId: B.theirs, source: { backupPath: join(w.files, "source.json") }, variant: "password", backupPath: join(w.files, "never.json") }));
+    expect(noBackup?.code).toBe("STATE");
+    expect(noBackup?.message).toMatch(/one backup for everything/);
+    expect(existsSync(join(w.files, "never.json"))).toBe(false);
+    await expectMirror(w);
+  });
+
+  test("a Box that comes back to the receive key it already left (its receive key occurs twice): conflict, locked, never signed", async () => {
+    // the new holder (a disposable test key, never funded) moves the Box back to this wallet's receive key, with the core
+    const utxo = feeUtxo(20_000, feeN++);
+    const back = await executeOwnerMove({
+      request: { action: "transfer", box: { txid: gone.txid, vout: gone.vout, satoshis: gone.satoshis, scriptHex: gone.scriptHex }, targetKeyId: issued.keyId },
+      template, policy: { network: 0 }, parent: Transaction.fromHex(gone.txHex),
+      funding: { quote: { rate: { sats: 1n, bytes: 200n }, maxFeeSats: 2000n }, input: utxo.input, key: utxo.key },
+      ledger: KeyLedger.open(temp("boxsv-desktop-wallet-foreign-ledger-")), intentId: "intent-foreign-return-1", owner: buyer,
+    });
+    const returned = held(back.receipt.txHex, 0);
+    onChain(w.reader, returned);
+    const box = w.service.importBox({ parentTxHex: returned.txHex, vout: 0 }) as WalletBoxDto;
+    // the owner is this wallet's receive key again, and that key already signed once: it is not holdable
+    expect(box).toMatchObject({ holder: "external", backupVerified: false, currentKeyId: issued.keyId });
+    expect(box.state).toMatchObject({ gen: "3" });
+    expect(box.line).toMatchObject({ kind: "conflict", line: 0, keyIndex: null, startGen: null, reason: "locked — this wallet cannot sign for it" });
+    const refused = await refusal(() => w.service.planAction({ boxId: B.ours, action: "seal", manifestHash: MANIFEST, fee: fee() }));
+    expect(refused?.code).toBe("HOLDER");
+    expect(refused?.message).toMatch(/is locked — this wallet cannot sign for it: the receive key of key line 0 occurs twice/);
+    expect(deviceLedger(w)).toHaveLength(2);
+    await expectMirror(w);
+  });
+});
+
+// ---- a transfer to another line of this wallet ------------------------------------------------------------
+
+describe("wallet mode: a transfer whose next owner is another receive key this wallet issued", () => {
+  const H = { name: "hop", boxId: fixtureHash("boxsv-desktop-wallet-hop-box") } as const;
+  test("the Box changes lines: it is held on the new line from key index 0, and the new line's start generation is the on-chain generation", async () => {
+    const w = world(H.name);
+    await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    const first = await w.store.receiveId("first");
+    const second = await w.store.receiveId("second");
+    expect([first.line, second.line]).toEqual([0, 1]);
+    // the Box arrives on the second line
+    const arrival = await mint(H.boxId, second.keyId);
+    onChain(w.reader, arrival);
+    const box = w.service.importBox({ parentTxHex: arrival.txHex, vout: 0 }) as WalletBoxDto;
+    expect(box.line).toMatchObject({ kind: "held", line: 1, keyIndex: 0, startGen: "0" });
+    // a PACKED Box cannot be transferred: sealed first, with the next key of its line
+    const seal = await w.service.planAction({ boxId: H.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    expect(seal.targetKeyId).toBe(keyIdOf(w, 1, 1));
+    await w.service.signAction({ planId: seal.planId, fee: fee() });
+    const sealed = held((await w.service.exportSigned(H.boxId, exporter(w.files, "seal"))).txHex, 0);
+    onChain(w.reader, sealed);
+    w.service.applyConfirmedMove(H.boxId);
+    expect(w.service.lineBinding(H.boxId)).toMatchObject({ kind: "held", line: 1, keyIndex: 1, startGen: "0" });
+    // the transfer goes to the receive key of the first line: this wallet's key, so nothing outside confirms it
+    const transfer = await w.service.planAction({ boxId: H.boxId, action: "transfer", targetKeyId: first.keyId, fee: fee() });
+    expect(transfer).toMatchObject({ targetKeyId: first.keyId, targetIsOurs: true, canSign: true, blockers: [] });
+    await w.service.signAction({ planId: transfer.planId, fee: fee() });
+    const hopped = held((await w.service.exportSigned(H.boxId, exporter(w.files, "transfer"))).txHex, 0);
+    onChain(w.reader, hopped);
+    const moved = w.service.applyConfirmedMove(H.boxId) as WalletBoxDto;
+    expect(moved).toMatchObject({ holder: "self", backupVerified: true, currentKeyId: first.keyId, pending: null });
+    expect(moved.state).toMatchObject({ gen: "2" });
+    expect(moved.line).toMatchObject({ kind: "held", line: 0, keyIndex: 0, startGen: "2" });
+    expect(w.service.lineBinding(H.boxId)).toEqual(moved.line);
+    // from there the Box moves on along the first line
+    const next = await w.service.planAction({ boxId: H.boxId, action: "open", fee: fee() });
+    expect(next.targetKeyId).toBe(keyIdOf(w, 0, 1));
+    await expectMirror(w);
+  });
+
+  test("not to the receive key of the Box's own line, and not to a line that holds another Box already", async () => {
+    const w = worlds.find((one) => one.name === H.name)!;
+    const own = keyIdOf(w, 0, 0);
+    const back = await refusal(() => w.service.planAction({ boxId: H.boxId, action: "open", targetKeyId: own, fee: fee() }));
+    // an action that keeps the Box never takes a next owner at all
+    expect(back?.code).toBe("ARGUMENT");
+    const third = await w.store.receiveId("third");
+    const otherId = fixtureHash("boxsv-desktop-wallet-hop-other");
+    const otherArrival = await mint(otherId, third.keyId);
+    onChain(w.reader, otherArrival);
+    expect(w.service.importBox({ parentTxHex: otherArrival.txHex, vout: 0 })).toMatchObject({ holder: "self", line: { kind: "held", line: 2 } });
+    // the second Box sits on line 2; it cannot be transferred onto line 0, which holds the first
+    const seal = await w.service.planAction({ boxId: otherId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    await w.service.signAction({ planId: seal.planId, fee: fee() });
+    const sealed = held((await w.service.exportSigned(otherId, exporter(w.files, "seal"))).txHex, 0);
+    onChain(w.reader, sealed);
+    w.service.applyConfirmedMove(otherId);
+    const refused = await refusal(() => w.service.planAction({ boxId: otherId, action: "transfer", targetKeyId: keyIdOf(w, 0, 0), fee: fee() }));
+    expect(refused?.code).toBe("STATE");
+    expect(refused?.message).toMatch(/key line 0, which already holds another Box of this wallet/);
+    // three signatures in all so far, each with the next key of its line, all exported; nothing was signed for the refused transfer
+    expect(deviceLedger(w).map((record) => record.state).sort()).toEqual(["released", "released", "released"]);
+    await expectMirror(w);
+  });
+});
+
+// ---- restore ---------------------------------------------------------------------------------------------
+
+describe("wallet mode: restore on a new device from the backup file", () => {
+  test("a new data directory restored from the backup shows the same address, lines, Box list, ledger and archived bytes; a spent key offers its bytes and never signs again", async () => {
+    const w = world("restored");
+    expect(w.service.walletStatus()).toMatchObject({ exists: false, unlocked: false });
+    const status = await w.service.restoreWallet(journeyBackup, PASSWORD);
+    const before = journey.service;
+    expect(status).toMatchObject({ exists: true, unlocked: true, address: before.walletStatus().address });
+    expect(w.store.records().lines).toEqual(journey.store.records().lines);
+    expect(w.store.records().nextLine).toBe(journey.store.records().nextLine);
+    // what the wallet carries is compared; the signed bytes of the history stay on their device (they are read again from the chain or the archive)
+    const view = (box: BoxDto) => ({
+      boxId: box.boxId, label: box.label, outpoint: box.outpoint, scriptHex: box.scriptHex, state: box.state, currentKeyId: box.currentKeyId,
+      pending: box.pending && { action: box.pending.action, planDigest: box.pending.planDigest, keyId: box.pending.keyId, intentId: box.pending.intentId, txid: box.pending.txid, bytes: box.pending.bytes, feeSats: box.pending.feeSats, targetKeyId: box.pending.targetKeyId, successor: box.pending.successor, signedAt: box.pending.signedAt, exportedTo: box.pending.exportedTo, exportedAt: box.pending.exportedAt, broadcastAt: box.pending.broadcastAt, ledgerState: box.pending.ledgerState },
+      history: box.history.map(({ signedHex: _signed, ...entry }) => entry), importedAt: box.importedAt, updatedAt: box.updatedAt,
+    });
+    expect(w.service.listBoxes().map(view)).toEqual(before.listBoxes().map(view));
+    expect(deviceLedger(w)).toEqual(deviceLedger(journey));
+    expect(deviceArchive(w)).toEqual(deviceArchive(journey));
+    expect(w.service.archivedBytes(J.boxId)!.txHex).toBe(exportedSecond);
+    // the keys of the wallet are listed as derived, covered by the wallet backup
+    expect(w.service.listKeys()).toMatchObject([{ keyId: receive!.keyId, origin: "derived", line: 0, keyIndex: 0, backupVerified: true, backup: null, backupNote: "covered by the wallet backup", ledgerState: "released" }]);
+    // a Box with a spent key and archived bytes: the bytes are offered, and the spent key never signs again
+    expect(w.service.archivedBytes(J.boxId)).toMatchObject({ txid: journey.service.boxDetail(J.boxId).pending!.txid, txHex: exportedSecond, ledgerState: "released" });
+    const notAgain = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "open", fee: fee() }));
+    expect(notAgain?.code).toBe("PENDING");
+    expect((await refusal(() => w.service.signAction({ planId: "none", fee: fee() })))?.code).toBe("PLAN");
+    expect(deviceLedger(w)).toEqual(deviceLedger(journey));
+    // applied on the owner's word, as on the first device: still not located here, so nothing is planned for it
+    const moved = w.service.applyConfirmedMove(J.boxId) as WalletBoxDto;
+    expect(moved).toMatchObject({ holder: "external", backupVerified: false, currentKeyId: keyIdOf(w, 0, 2), pending: null });
+    expect(moved.line).toBeNull();
+    expect(w.service.lineBinding(J.boxId)).toBeNull();
+    const notLocated = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "reseal", manifestHash: MANIFEST, fee: fee() }));
+    expect(notLocated?.code).toBe("HOLDER");
+    expect(notLocated?.message).toMatch(/is locked — this wallet cannot sign for it: it was not located on one of this wallet's key lines on this device/);
+    // located again where it is now (imported at its outpoint): the same line, two keys on, and the next key is free to sign
+    const second = held(exportedSecond, 0);
+    onChain(w.reader, second);
+    const located = w.service.importBox({ parentTxHex: second.txHex, vout: 0 }) as WalletBoxDto;
+    expect(located.line).toMatchObject({ kind: "held", line: 0, keyIndex: 2, startGen: "0" });
+    const plan = await w.service.planAction({ boxId: J.boxId, action: "reseal", manifestHash: MANIFEST, fee: fee() });
+    expect(plan).toMatchObject({ targetKeyId: keyIdOf(w, 0, 3), canSign: true, blockers: [] });
+    expect(deviceLedger(w)).toEqual(deviceLedger(journey));
+    // the two keys that already signed are spent for good: nothing plans with them, and no third record appears before a signature
+    expect(deviceLedger(w).map((record) => record.state)).toEqual(["released", "released"]);
+    await expectMirror(w);
+  });
+
+  test("a backup is restored onto a data directory that holds no wallet and no records; a wrong password restores nothing", async () => {
+    const used = world("restore-used");
+    await used.service.setupWallet(PASSWORD, join(used.files, "first-backup.boxw"));
+    const hasWallet = await refusal(() => used.service.restoreWallet(journeyBackup, PASSWORD));
+    expect(hasWallet?.code).toBe("WALLET");
+    const withRecords = worlds.find((one) => one.name === "gate")!;
+    const notEmpty = await refusal(() => withRecords.service.restoreWallet(journeyBackup, PASSWORD));
+    expect(notEmpty?.code).toBe("STATE");
+    expect(notEmpty?.message).toMatch(/already holds 1 Box record\(s\) and 1 ledger record\(s\)/);
+    // the refusal changed nothing on that device: its wallet and its Box list are as they were
+    expect(withRecords.service.listBoxes()).toHaveLength(1);
+    expect(withRecords.service.walletStatus().exists).toBe(true);
+    expect(deviceLedger(withRecords)).toHaveLength(1);
+    const plain = world("restore-plain");
+    const wrong = await refusal(() => plain.service.restoreWallet(journeyBackup, WRONG));
+    expect(wrong?.code).toBe("WALLET");
+    expect(plain.service.walletStatus()).toMatchObject({ exists: false, unlocked: false });
+    expect(readdirSync(join(plain.dataDir, "keys"))).toEqual([]);
+    expect(existsSync(join(plain.dataDir, "registry.json"))).toBe(false);
+  });
+});
+
+// ---- unlock: the device and the wallet agree --------------------------------------------------------------
+
+describe("wallet mode: unlock brings the device and the wallet to agree", () => {
+  const X = fixtureHash("boxsv-desktop-wallet-adopted-key");
+  const burned: LedgerRecord = { version: 1, keyId: X, intentId: "intent-left-by-a-crash", state: "quarantined", reason: "reservation without archived bytes: key burned, never used again", created: "2026-12-09T12:00:00.000Z", updated: "2026-12-09T12:00:01.000Z" };
+
+  test("a ledger record the device holds and the wallet lacks is adopted at unlock and sealed into the wallet", async () => {
+    const w = world("adopt");
+    await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    w.service.lockWallet();
+    // what a crash between a ledger write and the wallet's rewrite leaves: a record on the device only
+    writeFileSync(join(keysDir(w), `${X}.json`), JSON.stringify(burned) + "\n");
+    expect(w.store.status().unlocked).toBe(false);
+    const status = await w.service.unlockWallet(PASSWORD);
+    expect(status.unlocked).toBe(true);
+    expect(w.store.records().ledger).toEqual([burned]);
+    expect(JSON.parse(readFileSync(join(keysDir(w), `${X}.json`), "utf8"))).toEqual(burned);
+    expect(deviceRegistry(w)).toEqual([]);
+  });
+
+  test("a ledger record the wallet holds and the device lacks is written back to the device", async () => {
+    const w = worlds.find((one) => one.name === "adopt")!;
+    w.service.lockWallet();
+    unlinkSync(join(keysDir(w), `${X}.json`));
+    expect(deviceLedger(w)).toEqual([]);
+    await w.service.unlockWallet(PASSWORD);
+    expect(deviceLedger(w)).toEqual([burned]);
+    await expectMirror(w);
+  });
+
+  test("no public record and a ledger that is not empty: provenance unknown, refused, and the wallet stays locked", async () => {
+    const w = world("unknown");
+    await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    writeFileSync(join(keysDir(w), `${X}.json`), JSON.stringify(burned) + "\n");
+    w.service.close();
+    worlds.splice(worlds.indexOf(w), 1);
+    // the public record is gone when the service is next opened: nothing then says how old the wallet file is against this ledger
+    unlinkSync(join(w.dataDir, "wallet-store.json"));
+    const store = openStore(w.dataDir);
+    const again: World = { ...w, store, service: open("unknown-again", w.dataDir, store, undefined) };
+    worlds.push(again);
+    expect(again.service.walletStatus()).toMatchObject({ exists: true, unlocked: false, publicRecordExists: false });
+    const refused = await refusal(() => again.service.unlockWallet(PASSWORD));
+    expect(refused?.code).toBe("STATE");
+    expect(refused?.message).toMatch(/provenance unknown: this computer holds 1 key ledger record but no public record/);
+    expect(again.service.walletStatus().unlocked).toBe(false);
+    expect(JSON.parse(readFileSync(join(keysDir(w), `${X}.json`), "utf8"))).toEqual(burned);
+    expect(existsSync(join(w.dataDir, "wallet.boxw"))).toBe(true);
+    expect(existsSync(join(w.dataDir, "wallet-store.json"))).toBe(false);
+  });
+
+  test("no public record and an empty ledger: nothing is unknown, and the wallet opens", async () => {
+    const w = world("no-record");
+    await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    w.service.close();
+    worlds.splice(worlds.indexOf(w), 1);
+    unlinkSync(join(w.dataDir, "wallet-store.json"));
+    const store = openStore(w.dataDir);
+    const service = open("no-record-again", w.dataDir, store, undefined);
+    const again: World = { ...w, store, service };
+    worlds.push(again);
+    expect(service.walletStatus()).toMatchObject({ exists: true, publicRecordExists: false });
+    expect((await service.unlockWallet(PASSWORD)).unlocked).toBe(true);
+  });
+
+  test("the store's idle lock is followed: after it no call that needs the seed is done (WALLET_LOCKED), and the audit trail says so", async () => {
+    const w = world("idle", () => 40);
+    await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    expect(w.service.walletStatus().unlocked).toBe(true);
+    await Bun.sleep(500);
+    expect(w.service.walletStatus()).toMatchObject({ exists: true, unlocked: false, address: null });
+    const refused = await refusal(() => w.service.importBox({ parentTxHex: "00", vout: 0 }));
+    expect(refused?.code).toBe("WALLET_LOCKED");
+    expect(w.reader.calls).toEqual([]);
+    const events = readFileSync(join(w.dataDir, "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { event: string; cause?: string });
+    expect(events.at(-1)).toMatchObject({ event: "wallet.locked", cause: "idle" });
+    // the owner's own lock is told apart from the idle one
+    await w.service.unlockWallet(PASSWORD);
+    w.service.lockWallet();
+    const again = readFileSync(join(w.dataDir, "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { event: string; cause?: string });
+    expect(again.at(-1)).toMatchObject({ event: "wallet.locked", cause: "owner" });
+  });
+});
+
+// ---- a mirror that fails -----------------------------------------------------------------------------------
+
+describe("wallet mode: a mirror that fails for another reason than RECORD_BEHIND", () => {
+  /** A world with a wallet, one Box held on its line, and one signed and exported move (so that the ledger holds a record and archived bytes). */
+  async function signedWorld(name: string): Promise<{ w: World; boxId: string; issued: { keyId: string; line: number } }> {
+    const w = world(name);
+    await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    const issued = await w.store.receiveId(name);
+    const boxId = fixtureHash(`boxsv-desktop-wallet-${name}-box`);
+    const outpoint = await mint(boxId, issued.keyId);
+    onChain(w.reader, outpoint);
+    w.service.importBox({ parentTxHex: outpoint.txHex, vout: 0 });
+    const plan = await w.service.planAction({ boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    await w.service.signAction({ planId: plan.planId, fee: fee() });
+    await w.service.exportSigned(boxId, exporter(w.files, "seal"));
+    await expectMirror(w);
+    return { w, boxId, issued };
+  }
+
+  /** What every call that can throw says while the device is ahead of the wallet. */
+  async function expectDeviceAhead(w: World, boxId: string, cause: RegExp): Promise<void> {
+    const late = join(w.files, "late-backup.boxw");
+    const refused = await refusal(() => w.service.backupWallet(late));
+    expect(refused?.code).toBe("WALLET");
+    expect(refused?.message).toMatch(new RegExp(`The wallet could not be updated after a change on this device: .*(${cause.source}).*This device is ahead of the wallet\\..*`));
+    expect(existsSync(late)).toBe(false);
+    // nothing is exported, nothing is applied on the owner's word, and nothing is imported
+    expect((await refusal(() => w.service.exportSigned(boxId, exporter(w.files, "again"))))?.code).toBe("WALLET");
+    expect((await refusal(() => w.service.applyConfirmedMove(boxId)))?.code).toBe("WALLET");
+    expect((await refusal(() => w.service.importBox({ parentTxHex: "00", vout: 0 })))?.code).toBe("WALLET");
+    // what only reads still answers
+    expect(w.service.listBoxes()).toHaveLength(1);
+    expect(w.service.walletStatus().unlocked).toBe(true);
+    // while the cause is there the wallet does not unlock: it would be a wallet known to be behind its device
+    w.service.lockWallet();
+    const noUnlock = await refusal(() => w.service.unlockWallet(PASSWORD));
+    expect(noUnlock?.code).toBe("WALLET");
+    expect(w.service.walletStatus().unlocked).toBe(false);
+    expect(w.service.listBoxes()).toHaveLength(1);
+  }
+
+  test("archived bytes that are not the ones the ledger archived: the device is ahead; with the bytes back, the unlock adopts the change and the backup goes through", async () => {
+    const { w, boxId } = await signedWorld("mirror-bytes");
+    const record = deviceLedger(w)[0]!;
+    const bytesPath = join(keysDir(w), record.bytes!.file);
+    const good = new Uint8Array(readFileSync(bytesPath));
+    const damaged = new Uint8Array(good);
+    damaged[damaged.length - 1] ^= 0xff;
+    writeFileSync(bytesPath, damaged);
+    // a synchronous change completes on the device; its mirror cannot be made
+    w.service.setBoxLabel(boxId, "renamed");
+    expect(w.service.boxDetail(boxId).label).toBe("renamed");
+    await expectDeviceAhead(w, boxId, /do not match the ledger/);
+    // the cause gone: the next unlock adopts what the device holds, and the wallet is as the device is
+    writeFileSync(bytesPath, good);
+    const status = await w.service.unlockWallet(PASSWORD);
+    expect(status.unlocked).toBe(true);
+    const payload = await expectMirror(w);
+    expect(payload.registry[0]!.label).toBe("renamed");
+    const saved = await w.service.backupWallet(join(w.files, "late-backup.boxw"));
+    expect(saved.changesBehind).toBe(0);
+    // and the Box can be moved on: the record follows its line
+    const sealed = held(good ? toHex(good) : "", 0);
+    onChain(w.reader, sealed);
+    expect(w.service.applyConfirmedMove(boxId)).toMatchObject({ holder: "self" });
+    await expectMirror(w);
+  });
+
+  test("a ledger record that cannot be read: the device is ahead, and it stays ahead until the app is started again with the record whole", async () => {
+    const { w, boxId, issued } = await signedWorld("mirror-record");
+    const recordPath = join(keysDir(w), `${issued.keyId}.json`);
+    const good = readFileSync(recordPath, "utf8");
+    writeFileSync(recordPath, "{not json");
+    w.service.setBoxLabel(boxId, "renamed");
+    expect(w.service.boxDetail(boxId).label).toBe("renamed");
+    await expectDeviceAhead(w, boxId, /cannot be read/);
+    // the record whole again: this process's ledger keeps refusing a key whose record it could not read (a key it cannot account for is never used again), so the wallet still does not unlock here
+    writeFileSync(recordPath, good);
+    const still = await refusal(() => w.service.unlockWallet(PASSWORD));
+    expect(still?.code).toBe("WALLET");
+    expect(still?.message).toMatch(/cannot be read from this device's ledger \(.*record of [0-9a-f]{64} is unreadable\)/);
+    expect(w.service.walletStatus().unlocked).toBe(false);
+    // the app started again: the ledger reads the whole record, the unlock adopts the change, and the backup goes through
+    w.service.close();
+    const store = openStore(w.dataDir);
+    const again: World = { ...w, store, service: open("mirror-record-again", w.dataDir, store, w.reader) };
+    worlds.splice(worlds.indexOf(w), 1, again);
+    expect((await again.service.unlockWallet(PASSWORD)).unlocked).toBe(true);
+    const payload = await expectMirror(again);
+    expect(payload.registry[0]!.label).toBe("renamed");
+    const saved = await again.service.backupWallet(join(again.files, "late-backup.boxw"));
+    expect(saved.changesBehind).toBe(0);
+    expect(again.service.listBoxes()).toHaveLength(1);
+  });
+});
