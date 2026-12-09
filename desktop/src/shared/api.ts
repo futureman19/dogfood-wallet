@@ -19,13 +19,14 @@ export interface ApiMap {
   setAllowBroadcast: { req: { enabled: boolean }; res: SettingsDto };
   importBox: { req: ImportBoxRequest; res: BoxDto };
   /** One read-only chain lookup by transaction id, then the import path of the hex import. */
+  previewBoxFromChain: { req: ImportBoxFromChainRequest; res: BoxDto };
   importBoxFromChain: { req: ImportBoxFromChainRequest; res: BoxDto };
   listBoxes: { req: void; res: BoxDto[] };
   boxDetail: { req: { boxId: string }; res: BoxDto };
   setBoxLabel: { req: { boxId: string; label: string }; res: BoxDto };
   forgetBox: { req: { boxId: string }; res: void };
   listKeys: { req: void; res: KeyDto[] };
-  copyReceivingId: { req: { keyId: string }; res: void };
+  copyReceivingId: { req: { keyId: string; field?: 'keyId' | 'txid' | 'file' | 'sha256' }; res: void };
   prepareReceive: { req: ReceiveRequest; res: KeyDto };
   backupBox: { req: BackupBoxRequest; res: BoxDto };
   planAction: { req: PlanRequest; res: PlanDto };
@@ -60,7 +61,7 @@ export interface BridgeError extends Error {
 }
 
 export const API_METHODS: readonly ApiMethod[] = [
-  'fixtureRules','fixtureDecision',
+  'fixtureRules','fixtureDecision','previewBoxFromChain',
   "info", "settings", "acknowledgeFirstRun", "setAllowBroadcast", "importBox", "importBoxFromChain", "listBoxes", "boxDetail", "setBoxLabel", "forgetBox", "listKeys",
   "prepareReceive", "backupBox", "planAction", "signAction", "exportSigned", "archivedBytes", "applyConfirmedMove", "broadcastSigned", "applyAfterConfirmation", "ledgerStatus",
   "pickOpenPath", "pickSavePath", "readTextFile", "copyReceivingId",

@@ -24,9 +24,16 @@ export function BoxDetail({ boxId }: { boxId: string }) {
   const [explainer, setExplainer] = useState<'protection' | 'unavailable' | null>(null);
   const [busy, setBusy] = useState(false);
   const [showStatus, setShowStatus] = useState(false);
+  const [certificate, setCertificate] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
   const [chainNote, setChainNote] = useState<string | null>(null);
 
+  if (certificate) return <section className="box-paper">
+    <div className="eyebrow">Collection / Certificate</div><h1>Certificate of Authenticity</h1>
+    <article className="panel">No certificate was supplied for this Box. A verified certificate would identify its issuer, collection, Box number and original transaction. The card points to the Box; selling the card does not sell the Box.
+      <div className="actions"><button className="primary" onClick={() => go({name:'boxes'})}>Return to collection</button></div>
+    </article>
+  </section>;
   if (error) return <ErrorBox error={error} />;
   if (!box) return <p className="muted">Loading…</p>;
 
@@ -90,6 +97,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
       <Back to={{ name: "boxes" }} />
       <p className="eyebrow">{box.state.price !== '0' ? 'Listed Box' : 'Box record'}</p>
       <Title sub="Not checked on the chain">{box.label || 'Box'}</Title>
+      <button onClick={() => setCertificate(true)}>View certificate</button>
       {box.state.price !== '0' && <p>{box.state.phase === 'SEALED' ? 'Sealed' : 'Opened'} · Listed for {box.state.price} sats. Buying pays the listed seller and moves the Box to your verified receiving key.</p>}
       <div className="row" style={{ marginBottom: 12 }}>
         <span className={`badge ${box.official ? "ok" : "bad"}`}>{box.official ? "official Box" : "NOT official"}</span>
@@ -107,6 +115,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
         <Danger>
           <p className="eyebrow">Problem / Ownership changed</p><h2>Another move spent this Box first</h2>
           <strong>The chain shows this Box was spent by another transaction. It is lost to this wallet.</strong>
+          <button onClick={() => go({name:'ledger'})}>Key history</button>
           <p className="small" style={{ margin: "8px 0" }}>
             {box.lost.reason}
           </p>
@@ -217,7 +226,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
           <p className="muted small">
             {pending.watch
               ? "The chain decides from here. This wallet applies the move only when the chain shows it confirmed with the planned successor Box inside, and marks the Box lost if another transaction spent it first. Applying never signs."
-              : "Broadcast happens outside this app unless you allow it in Settings (BSV testnet only). Applying only records what the chain already decided; it never signs."}
+              : "Broadcast happens outside this app unless you allow it in Settings (BSV testnet only). Applying only records; it never signs."}
           </p>
         </div>
       ) : box.holder === "self" || (box.official && box.state.price !== '0') ? (

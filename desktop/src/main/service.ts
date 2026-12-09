@@ -477,7 +477,7 @@ export class BoxsvService {
    * region with the boxId slot zeroed must hash to the published template and the constructor's
    * genesis-state literals must be the canonical zeros. A tampered or foreign script is refused.
    */
-  importBox(req: ImportBoxRequest, expected?: { txid: string }): BoxDto {
+  importBox(req: ImportBoxRequest, expected?: { txid: string }, preview = false): BoxDto {
     this.live();
     if (typeof req?.parentTxHex !== "string" || req.parentTxHex.length < 2) refuse("ARGUMENT", "the parent transaction (hex) is required");
     let parent: Transaction;
@@ -516,6 +516,7 @@ export class BoxsvService {
       outpoint: { txid, vout: req.vout, satoshis: satoshis.toString() }, scriptHex, parentTxHex: parent.toHex(),
       official: true, officialReasons: [], holder: "unverified", pending: null, history: [], importedAt: at, updatedAt: at,
     };
+    if (preview) return this.toBoxDto(stored);
     if (existing) this.registry.boxes[this.registry.boxes.indexOf(existing)] = stored;
     else this.registry.boxes.push(stored);
     this.save();
@@ -1033,7 +1034,7 @@ export class BoxsvService {
    * the chain reader, then exactly the import path of the hex import (parsed with the core's state
    * parser, official check against the pinned collection). The bytes must hash to the given id.
    */
-  async importBoxFromChain(req: ImportBoxFromChainRequest): Promise<BoxDto> {
+  async importBoxFromChain(req: ImportBoxFromChainRequest, preview = false): Promise<BoxDto> {
     this.live();
     if (!req || typeof req !== "object" || !isHex32(req.txid)) refuse("ARGUMENT", "the transaction id must be 64 hex characters");
     if (!Number.isSafeInteger(req.vout) || req.vout < 0) refuse("ARGUMENT", "the output index must be a non-negative integer");
@@ -1045,7 +1046,7 @@ export class BoxsvService {
       return refuse("CHAIN", chainMessage(error));
     }
     const label = typeof req.label === "string" ? req.label : undefined;
-    return this.importBox({ parentTxHex, vout: req.vout, ...(label !== undefined ? { label } : {}) }, { txid: req.txid });
+    return this.importBox({ parentTxHex, vout: req.vout, ...(label !== undefined ? { label } : {}) }, { txid: req.txid }, preview);
   }
 
   /**
@@ -1185,6 +1186,7 @@ export class BoxsvService {
           continue;
         }
         entries.push({
+          txid: this.registry.boxes.find(b => b.pending?.keyId === keyId)?.pending?.txid ?? this.registry.boxes.flatMap(b => b.history).find(h => h.signingKey === keyId)?.txid,
           keyId, intentId: record.intentId, state: record.state, reason: record.reason ?? null,
           bytes: record.bytes ? { file: record.bytes.file, sha256: record.bytes.sha256, length: record.bytes.length } : null,
           created: record.created, updated: record.updated, boxIds, explanation: this.registry.boxes.some(b => b.history.some(h => h.via === 'owner' && h.signingKey === keyId)) ? 'Applied on your word · not checked by this wallet' : EXPLANATIONS[record.state],

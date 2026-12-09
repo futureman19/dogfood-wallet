@@ -135,6 +135,7 @@ export interface BoxDto {
 }
 
 export interface LedgerEntryDto {
+  txid?: string;
   keyId: string;
   intentId: string;
   /** "unresolved": the record on disk cannot be read; every operation on the key is refused. */

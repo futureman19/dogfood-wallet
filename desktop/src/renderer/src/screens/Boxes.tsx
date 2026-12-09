@@ -88,6 +88,7 @@ export function ImportBox({chain}: {chain?: boolean}) {
   const [label, setLabel] = useState("");
   const [hexError, setHexError] = useState<unknown>(null);
   const [chainError, setChainError] = useState<unknown>(null);
+  const [review, setReview] = useState<BoxDto | null>(null);
   const [busy, setBusy] = useState(false);
 
   const pick = async () => {
@@ -117,13 +118,25 @@ export function ImportBox({chain}: {chain?: boolean}) {
     setBusy(true);
     setChainError(null);
     try {
-      arrive(await api.invoke("importBoxFromChain", { txid: match[1].toLowerCase(), vout: Number(match[2]), label: label || undefined }));
+      const req = { txid: match[1].toLowerCase(), vout: Number(match[2]), label: label || undefined };
+      if (review) arrive(await api.invoke("importBoxFromChain", req));
+      else setReview(await api.invoke("previewBoxFromChain", req));
     } catch (e) {
       setChainError(e);
     } finally {
       setBusy(false);
     }
   };
+
+  if (review) return <section className="box-paper">
+    <div className="eyebrow">Import / Review</div><h1>Add {label.trim() || 'this Box'}?</h1>
+    <article className="panel move-ticket">
+      {review.official ? 'Official fixture collection · ' : ''}{review.state.phase} · {BigInt(review.outpoint.satoshis).toLocaleString('en-US')} sats. Add this record to your device. This does not give you its key.
+      <div className="actions"><button className="primary" disabled={busy} onClick={submitChain}>Add to my collection</button>
+        <button disabled={busy} onClick={() => {setReview(null);setChainError(null)}}>Back to lookup</button></div>
+      {chainError ? <ErrorBox error={chainError}/> : null}
+    </article>
+  </section>;
 
   const submit = async () => {
     setBusy(true);
@@ -179,7 +192,7 @@ export function ImportBox({chain}: {chain?: boolean}) {
         {chainError ? <ErrorBox error={chainError} /> : null}
         <div className="actions">
           <button disabled={busy || !ref.trim()} onClick={submitChain}>
-            Look up and import
+            Look up this Box
           </button>
         </div>
       </div>

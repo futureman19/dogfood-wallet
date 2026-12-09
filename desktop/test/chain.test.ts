@@ -135,6 +135,15 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
     expect(events().some((line) => line.includes('"event":"broadcast.disabled"'))).toBe(true);
   });
 
+  test('preview performs one read without adding a record or writing an event', async () => {
+    const g = genesis.get(BOX_A)!;
+    reader.hex.set(g.txid,g.txHex);
+    const reads = reader.calls.length, before = events(), boxes = service.listBoxes();
+    expect((await service.importBoxFromChain({txid:g.txid,vout:0},true)).boxId).toBe(BOX_A);
+    expect(reader.calls.length).toBe(reads+1);
+    expect(service.listBoxes()).toEqual(boxes);
+    expect(events()).toEqual(before);
+  });
   test("importBoxFromChain: ONE lookup, then exactly the import path (parsed, official, at the given output)", async () => {
     const g = genesis.get(BOX_A)!;
     reader.hex.set(g.txid, g.txHex);
