@@ -25,7 +25,10 @@ import type { LedgerRecord, LedgerState } from "./ledger";
 // checked first (so a hostile file cannot choose the cost of the key derivation it forces), then the
 // wrap is opened, then the payload, then the payload is parsed and validated. Every failure throws
 // WalletContainerError, with a code, and returns nothing; every key buffer is zeroed on the way out,
-// the plaintext included.
+// the plaintext included. One exception, and it is the caller's to keep: `openWalletContainerSession`
+// hands the data key to the caller, which then zeroes it itself, so that every later file of the same
+// wallet is written under that key and the same wrap (`sealWalletPayloadUnderKey`) with the password
+// nowhere in memory.
 //
 // node:crypto only, through the APIs Bun and Electron's Node share. The password KDF uses the callback
 // form of scrypt, which runs on the runtime's thread pool: the event loop is never blocked by it.
@@ -836,9 +839,32 @@ export async function sealWalletContainerWithMaterial(payload: WalletPayload, pa
   }
 }
 
-/** Seals a payload with a password into the bytes of a `.boxw` file (the password form). Every random byte comes from the operating system. */
-export async function sealWalletContainer(payload: WalletPayload, password: string): Promise<Uint8Array> {
-  return sealWalletContainerWithMaterial(payload, password, randomMaterial());
+/** What the production seal may be told: the file identifier of the wallet the file belongs to, and nothing else. */
+export interface SealOptions {
+  /** 16 bytes. The identifier the file must carry: the same in every copy of one wallet. Omitted: a new random one, as at wallet setup. */
+  fileId?: Uint8Array;
+}
+
+/**
+ * Seals a payload with a password into the bytes of a `.boxw` file (the password form). Every random
+ * byte comes from the operating system, the file identifier excepted: it may be given so that the
+ * device copy and every backup of one wallet carry the same one. The data key, the salt and both
+ * nonces are new at every seal, so two seals of one wallet under one file identifier share no byte
+ * of key material. The options are refused before anything is derived.
+ */
+export async function sealWalletContainer(payload: WalletPayload, password: string, options: SealOptions = {}): Promise<Uint8Array> {
+  let fileId: Uint8Array | null = null;
+  if (options === null || typeof options !== "object" || Array.isArray(options)) fail("CONTAINER_ARGUMENT", "the seal options must be an object");
+  for (const key of Object.keys(options)) {
+    if (key !== "fileId") fail("CONTAINER_ARGUMENT", `unknown seal option ${key}: a seal is told its file identifier and nothing else`);
+  }
+  if (options.fileId !== undefined) {
+    if (!(options.fileId instanceof Uint8Array) || options.fileId.length !== 16) fail("CONTAINER_ARGUMENT", "the file identifier must be 16 bytes");
+    fileId = new Uint8Array(options.fileId);
+  }
+  const material = randomMaterial();
+  if (fileId !== null) material.fileId = fileId;
+  return sealWalletContainerWithMaterial(payload, password, material);
 }
 
 /** Step (4): open the payload under the data key, parse it, and wipe the plaintext whatever happens. */
@@ -857,12 +883,13 @@ function openPayload(header: Header, dataKey: Uint8Array): WalletPayload {
 }
 
 /**
- * Opens the password form of a wallet backup and returns its payload. The header is checked before the
+ * Steps (1) to (4) of the opening order for the password form. The header is checked before the
  * password derives anything; both tags are verified; the payload is validated. A wrong password, a
  * damaged byte, an unknown version, a parameter out of range or a malformed payload throws
- * WalletContainerError and returns nothing. `file` is read, never altered.
+ * WalletContainerError and returns nothing. `file` is read, never altered. With `keepKey` the data
+ * key is handed to the caller instead of being wiped: from then on that caller owns the buffer.
  */
-export async function openWalletContainer(file: Uint8Array, password: string): Promise<WalletPayload> {
+async function openWithPassword(file: Uint8Array, password: string, keepKey: boolean): Promise<{ payload: WalletPayload; dataKey: Uint8Array }> {
   const header = parseHeader(file);
   const wrap = header.wrap;
   if (wrap === null) fail("CONTAINER_FORMAT", "this backup is sealed under shares (wrap count 0): it opens with its data key, not with a password");
@@ -880,14 +907,60 @@ export async function openWalletContainer(file: Uint8Array, password: string): P
     } finally {
       zero(wrapKey);
     }
+    let payload: WalletPayload;
     try {
-      return openPayload(header, dataKey);
-    } finally {
+      payload = openPayload(header, dataKey);
+    } catch (error) {
+      // Nobody will receive this key.
       zero(dataKey);
+      throw error;
     }
+    if (!keepKey) zero(dataKey);
+    return { payload, dataKey };
   } finally {
     zero(secret);
   }
+}
+
+/**
+ * Opens the password form of a wallet backup and returns its payload. The header is checked before the
+ * password derives anything; both tags are verified; the payload is validated. A wrong password, a
+ * damaged byte, an unknown version, a parameter out of range or a malformed payload throws
+ * WalletContainerError and returns nothing. `file` is read, never altered. Every key buffer,
+ * the data key included, is zeroed before this returns or throws.
+ */
+export async function openWalletContainer(file: Uint8Array, password: string): Promise<WalletPayload> {
+  return (await openWithPassword(file, password, false)).payload;
+}
+
+/** How many bytes of a password-form file come before its payload nonce: magic, format version, file identifier, payload length, wrap count and the WRAP. */
+export const WRAP_HEADER_BYTES = WRAPPED.payloadNonce;
+
+/** What `openWalletContainerSession` returns: the wallet, and what writes the next file of that wallet under the wrap this file already has (§5.2 step 3). */
+export interface WalletContainerSession {
+  payload: WalletPayload;
+  /**
+   * 32 bytes. The data key the file's payload is sealed under. THE CALLER OWNS THIS BUFFER: it is
+   * NOT zeroed here, and the caller must zero it when its session ends.
+   */
+  dataKey: Uint8Array;
+  /** A copy of the file's first `WRAP_HEADER_BYTES` bytes. Public bytes: no secret is in them. The payload length in them is rewritten at every re-seal. */
+  wrapHeader: Uint8Array;
+}
+
+/**
+ * Opens the password form exactly as `openWalletContainer` does, and additionally hands back what
+ * lets the caller write the next file of this wallet with no password and no key derivation: the
+ * data key and the wrap header (§5.2 step 3), for `sealWalletPayloadUnderKey`.
+ *
+ * THE DATA KEY IS NOT ZEROED HERE. The caller owns that buffer from the moment this returns, and
+ * zeroes it when its session ends. When this throws, no key of this opening is left alive: the
+ * password bytes, the wrap key and the plaintext are wiped on every path, as always. `file` is
+ * read, never altered.
+ */
+export async function openWalletContainerSession(file: Uint8Array, password: string): Promise<WalletContainerSession> {
+  const opened = await openWithPassword(file, password, true);
+  return { payload: opened.payload, dataKey: opened.dataKey, wrapHeader: new Uint8Array(file.subarray(0, WRAP_HEADER_BYTES)) };
 }
 
 /**
@@ -905,6 +978,87 @@ export async function openWalletContainerWithKey(file: Uint8Array, dataKey: Uint
   } finally {
     zero(key);
   }
+}
+
+/**
+ * A wrap header is held to the checks a reader makes of a file's clear bytes, on a one-byte probe
+ * file built from it: a file written under it must be one this reader accepts.
+ */
+function checkWrapHeader(wrapHeader: Uint8Array): void {
+  if (!(wrapHeader instanceof Uint8Array) || wrapHeader.length !== WRAP_HEADER_BYTES) {
+    fail("CONTAINER_ARGUMENT", `the wrap header must be the ${WRAP_HEADER_BYTES} bytes of a password-form file that come before its payload nonce`);
+  }
+  const probe = concat(wrapHeader, new Uint8Array(TAIL_BYTES + 1));
+  probe.set(writeLe(1n, FIELD_BYTES.payloadLength), WRAPPED.payloadLength);
+  try {
+    parseHeader(probe);
+  } catch (error) {
+    if (!(error instanceof WalletContainerError)) throw error;
+    fail("CONTAINER_ARGUMENT", `the wrap header is not a password form's: ${error.message.replace(/^wallet container: /, "")}`);
+  }
+}
+
+/**
+ * Production. Writes the next file of a wallet whose data key and wrap header the caller holds
+ * (§5.2 step 3): a fresh payload nonce, the payload encrypted and tagged under the SAME data key,
+ * and the SAME wrap in front, so the file opens with the owner's password like any other.
+ *
+ *   file = wrapHeader (its payload length set to the new payload's) ‖ payload nonce ‖ payload tag ‖ ciphertext
+ *
+ * There is no password here and no key derivation. The caller's key and wrap header are read, never
+ * altered, never zeroed; the plaintext and the copy of the key made here are wiped. An invalid
+ * payload, a key of another length or a wrap header that is not a password form's is refused with
+ * WalletContainerError before anything is encrypted.
+ */
+export function sealWalletPayloadUnderKey(payload: WalletPayload, dataKey: Uint8Array, wrapHeader: Uint8Array): Uint8Array {
+  if (!(dataKey instanceof Uint8Array) || dataKey.length !== DEK_BYTES) fail("CONTAINER_ARGUMENT", `the data key must be ${DEK_BYTES} bytes`);
+  checkWrapHeader(wrapHeader);
+  const plaintext = walletPayloadBytes(payload);
+  const key = new Uint8Array(dataKey);
+  try {
+    const header = concat(wrapHeader, randomBytes(FIELD_BYTES.payloadNonce));
+    header.set(writeLe(BigInt(plaintext.length), FIELD_BYTES.payloadLength), WRAPPED.payloadLength);
+    // The same payload seal as every file: AES-256-GCM(DEK, payloadNonce, payload), associated data = every header byte before payloadTag.
+    const sealed = sealAesGcm(key, header.subarray(WRAPPED.payloadNonce), plaintext, header);
+    return concat(header, sealed.tag, sealed.ciphertext);
+  } finally {
+    zero(plaintext);
+    zero(key);
+  }
+}
+
+/**
+ * Opens the payload of a wallet file under a data key the caller already holds, whichever form the
+ * file is: the clear bytes are checked as every reader checks them, then the payload is decrypted,
+ * which authenticates every header byte too. No password and no derivation. This is how a caller
+ * proves a file it has just written under its own key. The caller's key is copied and the copy is
+ * wiped; `file` is never altered. A key that did not seal the file throws CONTAINER_DAMAGED, as
+ * does one changed byte anywhere.
+ */
+export function openWalletPayloadUnderKey(file: Uint8Array, dataKey: Uint8Array): WalletPayload {
+  const header = parseHeader(file);
+  if (!(dataKey instanceof Uint8Array) || dataKey.length !== DEK_BYTES) fail("CONTAINER_ARGUMENT", `the data key must be ${DEK_BYTES} bytes`);
+  const key = new Uint8Array(dataKey);
+  try {
+    return openPayload(header, key);
+  } finally {
+    zero(key);
+  }
+}
+
+/**
+ * The file identifier a file CLAIMS to carry: the 16 bytes of it in the clear, as a copy, or null
+ * where the bytes are too short to hold one or do not start with the magic. Nothing else is checked
+ * and nothing is derived. Those bytes are not authenticated: only opening the file proves what it is.
+ */
+export function walletContainerFileId(file: Uint8Array): Uint8Array | null {
+  if (!(file instanceof Uint8Array)) fail("CONTAINER_ARGUMENT", "a wallet backup is bytes (a Uint8Array)");
+  const end = PREFIX.fileId + FIELD_BYTES.fileId;
+  if (file.length < end) return null;
+  for (let i = 0; i < MAGIC.length; i++) {
+    if (file[i] !== MAGIC[i]) return null;
+  }
+  return new Uint8Array(file.subarray(PREFIX.fileId, end));
 }
 
 // ---- Files --------------------------------------------------------------------------------------------------------

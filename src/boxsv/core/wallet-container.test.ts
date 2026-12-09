@@ -7,10 +7,11 @@ import { PrivateKey } from "@bsv/sdk";
 import { canonicalJson, concat, fromHex, sha256, toHex, utf8, writeLe, ZERO20 } from "./bytes";
 import type { LedgerRecord } from "./ledger";
 import {
-  MAX_SCRYPT_N, MIN_SCRYPT_N, SCRYPT_COST, WalletContainerError,
-  atomicWrite, openWalletContainer, openWalletContainerWithKey, readWalletContainerInfo, sealWalletContainer,
+  MAX_SCRYPT_N, MIN_SCRYPT_N, SCRYPT_COST, WRAP_HEADER_BYTES, WalletContainerError,
+  atomicWrite, openWalletContainer, openWalletContainerSession, openWalletContainerWithKey, openWalletPayloadUnderKey,
+  readWalletContainerInfo, sealWalletContainer, sealWalletPayloadUnderKey, walletContainerFileId,
   validateWalletPayload, walletPayloadBytes,
-  type WalletBoxRecord, type WalletContainerErrorCode, type WalletPayload,
+  type SealOptions, type WalletBoxRecord, type WalletContainerErrorCode, type WalletContainerSession, type WalletPayload,
 } from "./wallet-container";
 import { fixtureHash, repoRoot } from "./test-support/fixtures";
 import { C1_DATA_KEY, C1_FILE_ID, C1_KDF_SALT, C1_PASSWORD, C1_PAYLOAD_NONCE, C1_WRAP_NONCE, c1Material, c1Payload, sealDeterministically } from "./test-support/wallet-container";
@@ -572,6 +573,36 @@ describe("sealing with the system random source", () => {
     expect(await openWalletContainer(b, C1_PASSWORD)).toEqual(c1Payload());
   });
 
+  test("the production seal may be told its file identifier, and nothing else: two seals under one identifier differ in bytes and both open", async () => {
+    const fileId = fromHex(C1_FILE_ID);
+    const a = await sealWalletContainer(c1Payload(), C1_PASSWORD, { fileId });
+    const b = await sealWalletContainer(c1Payload(), C1_PASSWORD, { fileId });
+    expect(a.length).toBe(C1_FILE_BYTES);
+    expect(b.length).toBe(C1_FILE_BYTES);
+    // the identifier given is the identifier carried
+    expect(readWalletContainerInfo(a).fileId).toBe(C1_FILE_ID);
+    expect(readWalletContainerInfo(b).fileId).toBe(C1_FILE_ID);
+    // everything else is new at every seal: KDF salt, wrap nonce, wrapped data key, payload nonce
+    for (const [from, to] of [[52, 68], [68, 80], [80, 112], [128, 140]] as const) {
+      expect(toHex(a.subarray(from, to))).not.toBe(toHex(b.subarray(from, to)));
+    }
+    expect(sha256Hex(a)).not.toBe(sha256Hex(b));
+    expect(await openWalletContainer(a, C1_PASSWORD)).toEqual(c1Payload());
+    expect(await openWalletContainer(b, C1_PASSWORD)).toEqual(c1Payload());
+    // the identifier is copied, not kept by reference
+    fileId.fill(0);
+    expect(readWalletContainerInfo(a).fileId).toBe(C1_FILE_ID);
+    // omitted, it is random, as it was before
+    expect(readWalletContainerInfo(await sealWalletContainer(c1Payload(), C1_PASSWORD)).fileId).not.toBe(C1_FILE_ID);
+    expect(readWalletContainerInfo(await sealWalletContainer(c1Payload(), C1_PASSWORD, {})).fileId).not.toBe(C1_FILE_ID);
+    // anything else is refused before a key is derived
+    const option = { fileId: new Uint8Array(15) } as unknown as SealOptions;
+    await refusal(sealWalletContainer(c1Payload(), C1_PASSWORD, option), "CONTAINER_ARGUMENT", /file identifier must be 16 bytes/, "a short file identifier");
+    await refusal(sealWalletContainer(c1Payload(), C1_PASSWORD, { fileId: C1_FILE_ID } as unknown as SealOptions), "CONTAINER_ARGUMENT", /file identifier must be 16 bytes/, "a file identifier that is text");
+    await refusal(sealWalletContainer(c1Payload(), C1_PASSWORD, { scryptN: MIN_SCRYPT_N } as unknown as SealOptions), "CONTAINER_ARGUMENT", /unknown seal option scryptN/, "an unknown option");
+    await refusal(sealWalletContainer(c1Payload(), C1_PASSWORD, null as unknown as SealOptions), "CONTAINER_ARGUMENT", /seal options must be an object/, "options that are not an object");
+  });
+
   test("about two megabytes of archived moves round-trip: 156 bytes of file per payload byte, nothing lost", async () => {
     const payload = samplePayload();
     const moves = Array.from({ length: 10 }, (_, i) => ({ keyId: fixtureHash(`large-key-${i}`), intentId: `intent-100${i}`, tx: transactionHex(100_039) }));
@@ -592,6 +623,205 @@ describe("sealing with the system random source", () => {
     expect(opened.archive).toHaveLength(12);
     expect(opened.ledger).toHaveLength(14);
     expect(canonicalJson(opened)).toBe(new TextDecoder().decode(plaintext));
+  });
+});
+
+// Every wallet file is one payload under a data key, behind one wrap. A session that keeps the key
+// and the wrap writes the next file of the wallet under them (specification §5.2 step 3): the
+// password is gone from memory after the opening, and nothing is derived again.
+describe("a session keeps the key: the next file of a wallet is written under the wrap a file already has (§5.2 step 3)", () => {
+  /** The 140 bytes of the header without the 12 of the payload nonce. */
+  const WRAP_BYTES = 128;
+  const openCheapSession = async (): Promise<WalletContainerSession> => {
+    const session = await openWalletContainerSession(await cheapFile(), C1_PASSWORD);
+    expect(toHex(session.dataKey)).toBe(C1_DATA_KEY);
+    return session;
+  };
+
+  test("the published example still reproduces byte for byte, through the seals that are unchanged", async () => {
+    const file = await exampleFile();
+    expect(file.length).toBe(C1_FILE_BYTES);
+    expect(sha256Hex(file)).toBe(C1_FILE_SHA256);
+    expect(await openWalletContainer(file, C1_PASSWORD)).toEqual(c1Payload());
+  });
+
+  test("opening the example hands back its data key and its wrap; another payload sealed under them keeps the wrap and opens with the password to exactly that payload", async () => {
+    const c1 = await exampleFile();
+    const session = await openWalletContainerSession(c1, C1_PASSWORD);
+    try {
+      expect(session.payload).toEqual(c1Payload());
+      expect(WRAP_HEADER_BYTES).toBe(WRAP_BYTES);
+      expect(session.dataKey.length).toBe(32);
+      expect(toHex(session.dataKey)).toBe(C1_DATA_KEY);
+      expect(session.wrapHeader.length).toBe(WRAP_BYTES);
+      // magic, format version, file identifier, payload length, wrap count, the wrap: the example's own bytes
+      expect(toHex(session.wrapHeader)).toBe(toHex(c1.subarray(0, WRAP_BYTES)));
+      // the header is a copy: the caller's file is not what the session holds
+      expect(session.wrapHeader.buffer).not.toBe(c1.buffer);
+
+      // another payload, as long as the example's
+      const other = { ...c1Payload(), revision: 1 };
+      expect(new TextDecoder().decode(walletPayloadBytes(other)).length).toBe(C1_PAYLOAD_TEXT.length);
+      const file = sealWalletPayloadUnderKey(other, session.dataKey, session.wrapHeader);
+      expect(file.length).toBe(C1_FILE_BYTES);
+      // the first 140 minus 12 bytes are the example's
+      expect(toHex(file.subarray(0, WRAP_BYTES))).toBe(toHex(c1.subarray(0, WRAP_BYTES)));
+      // the payload nonce is new, so what follows is a new seal and not a copy
+      expect(toHex(file.subarray(WRAP_BYTES, 140))).not.toBe(C1_PAYLOAD_NONCE);
+      expect(sha256Hex(file)).not.toBe(C1_FILE_SHA256);
+      expect(await openWalletContainer(file, C1_PASSWORD)).toEqual(other);
+      // the same public header as the file it came from
+      expect(readWalletContainerInfo(file)).toEqual(readWalletContainerInfo(c1));
+
+      // two seals of one payload differ in their nonce, and both open
+      const again = sealWalletPayloadUnderKey(other, session.dataKey, session.wrapHeader);
+      expect(toHex(file.subarray(WRAP_BYTES, 140))).not.toBe(toHex(again.subarray(WRAP_BYTES, 140)));
+      expect(await openWalletContainer(again, C1_PASSWORD)).toEqual(other);
+
+      // a payload of another length rewrites the length field, and nothing else of the wrap
+      const longer = { ...c1Payload(), revision: 10 };
+      const grown = sealWalletPayloadUnderKey(longer, session.dataKey, session.wrapHeader);
+      expect(grown.length).toBe(C1_FILE_BYTES + 1);
+      expect(toHex(grown.subarray(0, 26))).toBe(toHex(c1.subarray(0, 26)));
+      expect(toHex(grown.subarray(26, 34))).toBe("4901000000000000");
+      expect(toHex(grown.subarray(34, WRAP_BYTES))).toBe(toHex(c1.subarray(34, WRAP_BYTES)));
+      expect(await openWalletContainer(grown, C1_PASSWORD)).toEqual(longer);
+
+      // the file it all came from is as it was
+      expect(sha256Hex(c1)).toBe(C1_FILE_SHA256);
+      expect(await openWalletContainer(c1, C1_PASSWORD)).toEqual(c1Payload());
+    } finally {
+      session.dataKey.fill(0);
+    }
+  });
+
+  test("a file written under the session's key opens with the password, and with a wrong password or one changed byte it does not open at all", async () => {
+    const session = await openCheapSession();
+    try {
+      const file = sealWalletPayloadUnderKey(c1Payload(), session.dataKey, session.wrapHeader);
+      await refusal(openWalletContainer(file, WRONG), "CONTAINER_PASSWORD", /wrong password or damaged file/, "a wrong password on a re-sealed file");
+      // where the byte lies decides who refuses it: the identifier and the payload part fail the payload tag, the wrap fails the wrap
+      const regions: [number, WalletContainerErrorCode][] = [[10, "CONTAINER_DAMAGED"], [60, "CONTAINER_PASSWORD"], [100, "CONTAINER_PASSWORD"], [135, "CONTAINER_DAMAGED"], [141, "CONTAINER_DAMAGED"], [300, "CONTAINER_DAMAGED"]];
+      for (const [at, code] of regions) {
+        const changed = new Uint8Array(file);
+        changed[at] = changed[at]! ^ 0x01;
+        await refusal(openWalletContainer(changed, C1_PASSWORD), code, /./, `a changed byte at ${at} of a re-sealed file`);
+        // under the key every byte of the file is authenticated by the payload tag, the wrap included
+        refusalNow(() => openWalletPayloadUnderKey(changed, session.dataKey), "CONTAINER_DAMAGED", /./, `a changed byte at ${at} of a re-sealed file, under the key`);
+      }
+    } finally {
+      session.dataKey.fill(0);
+    }
+  });
+
+  test("a wrong data key cannot seal anything that opens under the wrap it is given", async () => {
+    const session = await openCheapSession();
+    try {
+      const wrong = new Uint8Array(session.dataKey);
+      wrong[0] = wrong[0]! ^ 0x80;
+      const file = sealWalletPayloadUnderKey(c1Payload(), wrong, session.wrapHeader);
+      // the wrap hands out the real key, which did not seal this payload
+      await refusal(openWalletContainer(file, C1_PASSWORD), "CONTAINER_DAMAGED", /does not authenticate/, "a payload sealed under a wrong data key");
+      refusalNow(() => openWalletPayloadUnderKey(file, session.dataKey), "CONTAINER_DAMAGED", /does not authenticate/, "the same file under the real key");
+      // it opens under the key that did seal it, and only under it
+      expect(openWalletPayloadUnderKey(file, wrong)).toEqual(c1Payload());
+    } finally {
+      session.dataKey.fill(0);
+    }
+  });
+
+  test("what is refused before anything is encrypted", async () => {
+    const session = await openCheapSession();
+    try {
+      refusalNow(() => sealWalletPayloadUnderKey(c1Payload(), new Uint8Array(31), session.wrapHeader), "CONTAINER_ARGUMENT", /data key must be 32 bytes/, "a short data key");
+      refusalNow(() => sealWalletPayloadUnderKey(c1Payload(), session.dataKey, new Uint8Array(WRAP_BYTES - 1)), "CONTAINER_ARGUMENT", /wrap header must be the 128 bytes/, "a short wrap header");
+      refusalNow(() => sealWalletPayloadUnderKey(c1Payload(), session.dataKey, new Uint8Array(WRAP_BYTES)), "CONTAINER_ARGUMENT", /wrap header is not a password form's: not a wallet backup/, "a wrap header of zero bytes");
+      const shareForm = new Uint8Array(session.wrapHeader);
+      shareForm[34] = 0;
+      refusalNow(() => sealWalletPayloadUnderKey(c1Payload(), session.dataKey, shareForm), "CONTAINER_ARGUMENT", /wrap header is not a password form's/, "a wrap header that says there is no wrap");
+      const outOfRange = new Uint8Array(session.wrapHeader);
+      outOfRange.set(writeLe(BigInt(MAX_SCRYPT_N * 2), 4), 40);
+      refusalNow(() => sealWalletPayloadUnderKey(c1Payload(), session.dataKey, outOfRange), "CONTAINER_ARGUMENT", /wrap header is not a password form's: the scrypt cost/, "a wrap header with a cost no reader accepts");
+      refusalNow(() => sealWalletPayloadUnderKey({ ...c1Payload(), revision: -1 }, session.dataKey, session.wrapHeader), "CONTAINER_PAYLOAD", /revision/, "a payload that is not valid");
+      const file = await cheapFile();
+      refusalNow(() => openWalletPayloadUnderKey(file, new Uint8Array(31)), "CONTAINER_ARGUMENT", /data key must be 32 bytes/, "a short data key for the opener");
+    } finally {
+      session.dataKey.fill(0);
+    }
+  });
+
+  test("neither new function reaches the deterministic seal or the material seal, and the re-seal derives nothing", () => {
+    for (const opening of [openWalletContainerSession, openWalletPayloadUnderKey]) {
+      expect(String(opening)).not.toMatch(/sealWalletContainerWithMaterial|sealDeterministically|randomMaterial/);
+    }
+    const reseal = String(sealWalletPayloadUnderKey);
+    expect(reseal).not.toMatch(/sealWalletContainerWithMaterial|sealDeterministically|randomMaterial/);
+    // no key is ever derived in it, and no password is in it
+    expect(reseal).not.toMatch(/deriveWrapKey|scrypt|password/);
+    expect(sealWalletPayloadUnderKey.length).toBe(3);
+    expect(String(openWalletPayloadUnderKey)).not.toMatch(/deriveWrapKey|scrypt|password/);
+  });
+
+  test("the session opener wipes everything but the data key, which it hands over intact; the re-seal wipes its plaintext and its copy of the key", async () => {
+    // The sizes of the buffers the library zeroes are recorded: every zeroing in it goes through Uint8Array.prototype.fill.
+    const zeroed: number[] = [];
+    const original = Uint8Array.prototype.fill;
+    Uint8Array.prototype.fill = function (this: Uint8Array, value: number): Uint8Array {
+      if (value === 0) zeroed.push(this.length);
+      return (original as (...args: unknown[]) => Uint8Array).call(this, value);
+    };
+    const lengths = (): number[] => zeroed.slice().sort((a, b) => a - b);
+    const password = utf8(C1_PASSWORD).length;
+    try {
+      const file = await cheapFile();
+      zeroed.length = 0;
+      const session = await openWalletContainerSession(file, C1_PASSWORD);
+      // the password bytes, the wrap key, the plaintext: the data key is not among them, and it is whole
+      expect(lengths()).toEqual([password, 32, 328]);
+      expect(toHex(session.dataKey)).toBe(C1_DATA_KEY);
+
+      zeroed.length = 0;
+      sealWalletPayloadUnderKey(c1Payload(), session.dataKey, session.wrapHeader);
+      // the plaintext, then the copy of the key (the sizes are sorted): the caller's key is untouched
+      expect(lengths()).toEqual([32, 328]);
+      expect(toHex(session.dataKey)).toBe(C1_DATA_KEY);
+
+      zeroed.length = 0;
+      openWalletPayloadUnderKey(file, session.dataKey);
+      // the copy of the key, then the plaintext
+      expect(lengths()).toEqual([32, 328]);
+      expect(toHex(session.dataKey)).toBe(C1_DATA_KEY);
+
+      // where the payload does not open, nobody receives the key that was unwrapped: it is wiped too
+      const changed = new Uint8Array(file);
+      changed[200] = changed[200]! ^ 0x01;
+      zeroed.length = 0;
+      await refusal(openWalletContainerSession(changed, C1_PASSWORD), "CONTAINER_DAMAGED", /does not authenticate/, "a file whose payload does not open");
+      expect(lengths()).toEqual([password, 32, 32, 328]);
+
+      zeroed.length = 0;
+      await refusal(openWalletContainerSession(file, WRONG), "CONTAINER_PASSWORD", /wrong password or damaged file/, "a wrong password at the session opener");
+      expect(lengths()).toEqual([utf8(WRONG).length, 32, 32]);
+    } finally {
+      Uint8Array.prototype.fill = original;
+    }
+  });
+
+  test("the file identifier in the clear says what a file claims to be, and nothing more", async () => {
+    const file = await cheapFile();
+    const claimed = walletContainerFileId(file);
+    if (claimed === null) throw new Error("the file claims no identifier");
+    expect(toHex(claimed)).toBe(C1_FILE_ID);
+    // a copy of its own
+    expect(claimed.buffer).not.toBe(file.buffer);
+    expect(walletContainerFileId(utf8("DOGFOODW"))).toBeNull();
+    expect(walletContainerFileId(new Uint8Array(40))).toBeNull();
+    expect(walletContainerFileId(new Uint8Array(5))).toBeNull();
+    // damaged elsewhere, the claim stands: it is a claim, not a proof
+    const changed = new Uint8Array(file);
+    changed[200] = changed[200]! ^ 0x01;
+    expect(toHex(walletContainerFileId(changed) ?? new Uint8Array())).toBe(C1_FILE_ID);
+    refusalNow(() => walletContainerFileId("DOGFOODW" as unknown as Uint8Array), "CONTAINER_ARGUMENT", /bytes \(a Uint8Array\)/, "text for bytes");
   });
 });
 
