@@ -20,6 +20,7 @@ Estimates are focused engineering days for one developer, not dates. Order is pr
 | b | Wallet setup, unlock, back up again, restore, start over ([pages in MAP](MAP.md)) | After (a). Lost-computer drill on the test network; a failed restore proof keeps no wallet; lock after idle | 4 |
 | c | BoxSV without per-key backups: receive ID, keys and backup; the per-key backup screens are retired | Drive covers receive → locate → move with the chain check scripted; no screen offers a per-key backup | 2 |
 | d | Rehearsal and independent security review | Re-mint the test-network collection under the new scheme; full restore drill; review by someone who took no part in the design | 3 |
+| e | Sending on the real network (D21, owner 2026-12-09): “Send this move” → “Send now” → “Sent. Waiting for confirmation”; one more look at the Box before the bytes leave | Drive covers sign → confirm → send → waiting with the sender scripted; nothing real is sent in tests; test-network rehearsal before the first real send, and that send waits for the owner | 2 |
 
 The wallet screens stay on hold until (a) and (b) land; Safety, Agents, Settings and the three Coming soon pages continue meanwhile.
 
