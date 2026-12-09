@@ -19,7 +19,7 @@ import type {
 } from "../shared/types";
 import { COLLECTION, loadCollectionTemplate } from "./collection";
 import { checkBeforeSign } from "./chain-gate";
-import { walkBoxHistory } from "./chain-walk";
+import { walkBoxHistory, type ChainWalk } from "./chain-walk";
 import type { FreshContext } from "./fresh-context";
 import { bindBoxToLine } from "./line-bind";
 import { WalletStore, WalletStoreError, type WalletBackupStatus, type WalletStatus } from "./wallet-store";
@@ -1827,6 +1827,12 @@ export class BoxsvService {
    * change the wallet does not hold yet (a mirror that failed or never finished before the last
    * lock), or a mirror this process knows it could not make. The device's files are the working
    * copies; the wallet is their mirror.
+   *
+   * Box records are a union, as the ledger is. A Box record the wallet holds and this device lacks
+   * is written to this device FIRST (adoptBoxes): so a device whose registry file is missing or
+   * damaged, and therefore holds no Box record, never mirrors an empty or a smaller Box list over
+   * the wallet's, and the pending moves and claim bytes in the wallet's records are not lost. A
+   * record this device holds for the same Box stays the device's, and is mirrored as before.
    */
   private async reconcileWithWallet(): Promise<void> {
     const status = this.withWallet((store) => store.status());
@@ -1845,6 +1851,9 @@ export class BoxsvService {
     const onDevice = new Set(device.map((record) => record.keyId));
     const missing = mirrored.ledger.filter((record) => !onDevice.has(record.keyId));
     if (missing.length > 0) this.materialiseLedger(missing, mirrored.archive);
+    // before any mirror: what only the wallet holds of the Box records is written to this device
+    const unheld = mirrored.registry.filter((record) => !this.registry.boxes.some((box) => box.boxId === record.boxId));
+    if (unheld.length > 0) this.adoptBoxes(unheld, mirrored.lines);
     const now = this.deviceLedger();
     const ledgerDiffers = !(now.length === mirrored.ledger.length && now.every((record, i) => sameLedgerRecord(record, mirrored.ledger[i]!)));
     const registryDiffers = !sameRegistry(this.registry.boxes, mirrored.registry);
@@ -1889,22 +1898,34 @@ export class BoxsvService {
 
   /** Wallet mode, at restore: writes what the wallet holds into the data directory's files: registry.json with the Box records and the wallet's keys, then the ledger with its archived bytes. */
   private materialiseWallet(payload: WalletPayload, written: string[]): void {
-    const at = this.now().toISOString();
-    const keys: StoredKey[] = [];
-    const keyOf = (keyId: string, line: number, keyIndex: number, label: string): StoredKey =>
-      ({ keyId, label: label || `line ${line}`, backup: null, createdAt: at, origin: "derived", line, keyIndex });
-    for (const line of payload.lines) {
-      keys.push(keyOf(line.receiveKeyId, line.index, 0, line.label));
-      line.keyIds.forEach((keyId, k) => keys.push(keyOf(keyId, line.index, k + 1, line.label)));
-    }
-    // the wallet's key list is rebuilt from its line map: a line record carries no time, so a restored key's createdAt is the time of the restore
-    const registry: RegistryFile = { version: 1, boxes: payload.registry.map(storedBoxFromRecord), keys };
+    // the wallet's key list is rebuilt from its line map (lineKeysOf): a line record carries no time, so a restored key's createdAt is the time of the restore
+    const registry: RegistryFile = { version: 1, boxes: payload.registry.map(storedBoxFromRecord), keys: lineKeysOf(payload.lines, this.now().toISOString()) };
     const registryPath = this.registryPath();
     // the file first: what this process holds is replaced only once it is on the disk
     atomicWrite(registryPath, JSON.stringify(registry, null, 2) + "\n");
     this.registry = registry;
     written.push(registryPath);
     written.push(...this.materialiseLedger(payload.ledger, payload.archive));
+  }
+
+  /**
+   * Wallet mode, at unlock: Box records the wallet holds and this device lacks are written to this
+   * device, before any mirror (reconcileWithWallet). The registry takes them, and the key list
+   * takes every key of the wallet's line map it does not list yet, as the restore rebuilds it. The
+   * file is written first; what this process holds follows only once it is on the disk. Nothing is
+   * mirrored here, and a Box this device holds a record of is not touched: that record is the
+   * working copy.
+   */
+  private adoptBoxes(records: readonly WalletBoxRecord[], lines: readonly LineRecord[]): void {
+    const keys = [...this.registry.keys];
+    for (const key of lineKeysOf(lines, this.now().toISOString())) {
+      if (!keys.some((held) => held.keyId === key.keyId)) keys.push(key);
+    }
+    const registry: RegistryFile = { version: 1, boxes: [...this.registry.boxes, ...records.map(storedBoxFromRecord)], keys };
+    const path = this.registryPath();
+    atomicWrite(path, JSON.stringify(registry, null, 2) + "\n");
+    this.registry = registry;
+    this.event("wallet.boxes-adopted", { boxes: records.map((record) => record.boxId).join(",") });
   }
 
   /**
@@ -1946,6 +1967,14 @@ export class BoxsvService {
    * owner of every Box record, and, where a reader is configured, the owner of every output of every
    * Box's history as the chain shows it (chain-walk.ts). A history that cannot be walked is a
    * refusal: the check is not skipped for a Box that could not be read.
+   *
+   * The walk is cut short only where this device's record accounts for the whole history of the Box
+   * back to its genesis (recordAccountsForWholeHistory): then every owner before the output the Box
+   * is at is in the record the store checks, and the walk reads that one output and stops. So a Box
+   * this wallet received and has not lost sight of costs one chain request. Any other Box is walked
+   * to its genesis: what this device never recorded is known only to the chain. And the chain must
+   * show, at the outpoint the record names, the Box the record names: another Box is a refusal, and
+   * nothing is issued.
    */
   private async forbiddenOwners(): Promise<string[]> {
     const forbidden = new Set<string>();
@@ -1955,15 +1984,34 @@ export class BoxsvService {
     }
     if (this.chainReader === undefined) return [...forbidden];
     for (const box of this.registry.boxes) {
-      let owners: string[];
+      let walk: ChainWalk;
       try {
-        owners = (await walkBoxHistory(this.chainReader, { txid: box.outpoint.txid, vout: box.outpoint.vout }, this.template)).owners;
+        walk = await walkBoxHistory(this.chainReader, { txid: box.outpoint.txid, vout: box.outpoint.vout }, this.template, this.recordAccountsForWholeHistory(box) ? { known: [box.outpoint.txid] } : undefined);
       } catch (error) {
         refuse("CHAIN", `receive IDs are not issued while the history of Box ${box.label || box.boxId} cannot be read from the chain (${chainMessage(error)}). Nothing was issued.`);
       }
-      for (const owner of owners) forbidden.add(owner);
+      if (walk.boxId !== box.boxId) {
+        refuse("CHAIN", `receive IDs are not issued while the chain shows another Box than this device recorded for Box ${box.label || box.boxId} at its outpoint (the chain shows ${walk.boxId}). Nothing was issued.`);
+      }
+      for (const owner of walk.owners) forbidden.add(owner);
     }
     return [...forbidden];
+  }
+
+  /**
+   * Wallet mode: whether this device's record of the Box accounts for every output the Box had,
+   * back to its genesis. It does when the owner sequence the record can build (ownerSequenceOf, the
+   * sequence locate binds by) holds one owner for every generation before the output the Box is at.
+   * Only then may the walk for a receive ID stop at that output. A record that begins after the
+   * genesis, or that is wrong, leaves the walk whole: the owners this device never recorded are
+   * known to the chain alone.
+   */
+  private recordAccountsForWholeHistory(box: StoredBox): boolean {
+    try {
+      return ownerSequenceOf(box, this.stateOf(box), box.outpoint.txid)[0]?.gen === 0n;
+    } catch {
+      return false;
+    }
   }
 
   /** Wallet mode: a derived key as the service hands it out: origin "derived", its line, and covered by the wallet backup. */
@@ -2436,6 +2484,23 @@ function canonical(value: unknown): string {
 function sameRegistry(device: readonly StoredBox[], wallet: readonly WalletBoxRecord[]): boolean {
   const ascending = (a: { boxId: string }, b: { boxId: string }): number => (a.boxId < b.boxId ? -1 : a.boxId > b.boxId ? 1 : 0);
   return canonical([...device].map(walletBoxRecord).sort(ascending)) === canonical([...wallet].sort(ascending));
+}
+
+/**
+ * Wallet mode: the wallet's keys as a device lists them, one for every key of the line map that was
+ * issued (at restore and when Box records are adopted at unlock). An excluded line was never issued
+ * by this wallet: its key is not a receive key, and is listed nowhere. A line record carries no time,
+ * so the keys take the time of the restore or of the unlock that wrote them.
+ */
+function lineKeysOf(lines: readonly LineRecord[], at: string): StoredKey[] {
+  const keys: StoredKey[] = [];
+  for (const line of lines) {
+    if (line.state === "excluded") continue;
+    const keyOf = (keyId: string, keyIndex: number): StoredKey => ({ keyId, label: line.label || `line ${line.index}`, backup: null, createdAt: at, origin: "derived", line: line.index, keyIndex });
+    keys.push(keyOf(line.receiveKeyId, 0));
+    line.keyIds.forEach((keyId, k) => keys.push(keyOf(keyId, k + 1)));
+  }
+  return keys;
 }
 
 function ledgerBlocker(state: LedgerState): string {
