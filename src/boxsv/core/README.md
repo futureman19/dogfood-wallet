@@ -26,7 +26,7 @@ build beyond that, funding, deployment or sale.
 | `build.ts` | the transaction with `@bsv/sdk`: nVersion 02000000, Box output rebuilt byte for byte, exact payout/exit outputs, fee input and change |
 | `ledger.ts` | durable one-time-key ledger: reserve before the secret is opened, archive before release, retrieve never re-sign |
 | `kdf.ts`, `shares.ts`, `backup.ts`, `backup-worker.ts` | encrypted backup of a Box's Lamport key, optional 2-of-3 Shamir shares, restore, clean-context restore proof |
-| `wallet-container.ts` | the wallet backup container (`.boxw`): one encrypted file for the whole wallet, sealed under a scrypt password key; strict header, tag and payload checks; atomic file write. A production seal may be told the wallet's 16-byte file identifier (the same in the device copy and in every backup); everything else stays random |
+| `wallet-container.ts` | the wallet backup container (`.boxw`): one encrypted file for the whole wallet, sealed under a scrypt password key; strict header, tag and payload checks; atomic file write. A production seal may be told the wallet's 16-byte file identifier (the same in the device copy and in every backup); everything else stays random. A session opener hands the data key and the wrap header to the caller, and the next file of the wallet is written under them with no password and no derivation |
 | `coa.ts` | Certificate of Authenticity: canonical JSON, issuer signature pinned to the compiled identity, 1Sat ordinal inscription scripts (build and verify) |
 | `chain.ts` | the pure watch state machine over an injected `ChainReader`: `pending` -> `seen` -> `confirmed` -> `applied`, with the terminal failures `raced`, `evicted`, `malformed`, `wrong-successor`; chain bytes count only if they hash to the id they claim |
 | `../woc.ts` (outside the core) | the WhatsOnChain adapter that implements `ChainReader`: pure URL/request builders and response parsers, one hardened request path |
@@ -35,6 +35,7 @@ build beyond that, funding, deployment or sale.
 Entry points: `planMove` / `verifyPlan` (plan.ts), `executeGenesis`, `executeOwnerMove`, `executeClaim`
 (build.ts), `KeyLedger.open` (ledger.ts), `createBackup`, `createSharedBackup`, `restoreFromText`,
 `proveBackup`, `proveBackupInFreshContext` (backup.ts), `sealWalletContainer`, `openWalletContainer`,
+`openWalletContainerSession`, `sealWalletPayloadUnderKey`, `openWalletPayloadUnderKey`,
 `readWalletContainerInfo` (wallet-container.ts), `issueCoa`, `verifyCoa`, `coaOutputs`,
 `verifyCoaInscription` (coa.ts), `startWatch`, `watchSpend`, `parseChainTransaction` (chain.ts),
 `deriveBoxKey`, `deriveKeyId`, `matchBoxLine` (derive.ts).
@@ -332,6 +333,14 @@ WRAP   = wrapKind u8 ‖ kdfId u32le ‖ scryptN u32le ‖ scryptR u32le ‖ scr
   public header without a password; `atomicWrite` writes through a temporary file, fsync and rename.
 - `wallet-container.test.ts` reproduces the published example byte for byte. The deterministic seal
   it needs is reached through `test-support/wallet-container.ts` only.
+- `openWalletContainerSession` opens the password form and hands the data key to the caller, which
+  owns that buffer from then on and zeroes it itself; every other key buffer is wiped as always.
+  `sealWalletPayloadUnderKey` writes the next file of the same wallet under that key and the same
+  wrap (spec §5.2 step 3): a fresh payload nonce, the payload length rewritten, no password and no
+  key derivation, so the file opens with the owner's password like any other. `openWalletPayloadUnderKey`
+  opens a wallet file under a data key the caller already holds, which is how a caller proves a file
+  it has just written under its own key. `walletContainerFileId` reads the file identifier a file
+  claims to carry, in the clear, and nothing else.
 
 ## Certificate of Authenticity (`coa.ts`)
 
