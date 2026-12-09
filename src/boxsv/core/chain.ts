@@ -31,6 +31,11 @@ import { INT64_MAX, parseBoxScript, recogniseBox, type BoxState, type BoxTemplat
 // Nothing here signs, broadcasts or stores. `broadcast` is on the reader for the shell that the owner
 // switched on; the watch never calls it.
 
+/**
+ * How a chain request failed. "BROADCAST_REJECTED" is a PROVEN refusal: nothing was sent, or the server
+ * refused the request itself. "BROADCAST_UNCLEAR" is every other outcome of a send: the transaction may
+ * or may not have been accepted, so it is never sent again.
+ */
 export type ChainErrorCode = "ARGUMENT" | "READ" | "BROADCAST_REJECTED" | "BROADCAST_UNCLEAR";
 
 export class ChainError extends Error {
