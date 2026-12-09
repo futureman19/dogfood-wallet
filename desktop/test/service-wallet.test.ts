@@ -11,7 +11,7 @@ import { parseBoxScript, successorScript, successorState } from "../../src/boxsv
 import { planMove, verifyPlan } from "../../src/boxsv/core/plan";
 import { feeUtxo } from "../../src/boxsv/core/test-support/chain";
 import { artifactText, fixtureHash, loadPinnedTemplate, testKey } from "../../src/boxsv/core/test-support/fixtures";
-import { UNSPENT, ScriptedReader, inBlock, spentBy } from "../../src/boxsv/core/test-support/scripted-reader";
+import { ABSENT, MEMPOOL, UNSPENT, ScriptedReader, inBlock, spentBy } from "../../src/boxsv/core/test-support/scripted-reader";
 import { sealDeterministically } from "../../src/boxsv/core/test-support/wallet-container";
 import { MIN_SCRYPT_N, openWalletContainer, WalletContainerError, type ArchiveEntry, type WalletBoxRecord, type WalletPayload } from "../../src/boxsv/core/wallet-container";
 import { BoxsvRefused, BoxsvService, type WalletBoxDto } from "../src/main/service";
@@ -1019,6 +1019,139 @@ describe("wallet mode: a claim puts a listed Box on a receive key of this wallet
     expect(refused?.message).toMatch(/key line 1, which already holds another Box of this wallet \(arrival\)/);
     expectNothingSigned(w, otherId);
     expect(w.store.records().lines[1]).toMatchObject({ boxId: arrivalId, startGen: 0, state: "bound" });
+  }, 60_000);
+});
+
+// ---- a move this app sent: the watch --------------------------------------------------------------------
+
+describe("wallet mode: a move this app sent is followed one owner-requested step at a time (applyAfterConfirmation)", () => {
+  const W = { name: "watch", boxId: fixtureHash("boxsv-desktop-wallet-watch-box") };
+  let w: World;
+  let receive: { keyId: string };
+  let genesis: Held;
+  let signed: { txid: string; txHex: string };
+
+  /** A held Box with a signed, exported seal, sent by this app to the SCRIPTED chain (nothing leaves the process): from here the move can be followed. */
+  async function sentWorld(): Promise<void> {
+    w = world(W.name);
+    await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    await w.service.unlockWallet(PASSWORD);
+    receive = await w.service.prepareReceive({ label: "watched" });
+    genesis = await mint(W.boxId, receive.keyId);
+    onChain(w.reader, genesis);
+    expect(w.service.importBox({ parentTxHex: genesis.txHex, vout: 0 })).toMatchObject({ holder: "self" });
+    const plan = await w.service.planAction({ boxId: W.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    signed = await w.service.signAction({ planId: plan.planId, fee: fee() });
+    await w.service.exportSigned(W.boxId, exporter(w.files, "seal"));
+    w.service.setAllowBroadcast(true);
+    w.reader.broadcastAnswer = { txid: signed.txid };
+    const sent = await w.service.broadcastSigned(W.boxId);
+    expect(sent).toMatchObject({ outcome: "accepted", broadcastAt: CLOCK().toISOString() });
+    // the call returned with the wallet holding the watch record already
+    expect(w.service.walletStatus()).toMatchObject({ unlocked: true, mirrorBehind: false, mirrorMessage: null });
+    expect((await openWalletContainer(deviceBytes(w), PASSWORD)).registry).toEqual(deviceRegistry(w));
+    expect(w.reader.broadcasts).toEqual([signed.txHex]);
+    w.reader.calls.length = 0;
+  }
+
+  test("the wallet is checked at the start: locked, WALLET_LOCKED, and the chain is not asked", async () => {
+    await sentWorld();
+    w.service.lockWallet();
+    const locked = await refusal(() => w.service.applyAfterConfirmation(W.boxId));
+    expect(locked?.code).toBe("WALLET_LOCKED");
+    expect(w.reader.calls).toEqual([]);
+    // the record is where it was
+    expect(w.service.boxDetail(W.boxId)).toMatchObject({
+      outpoint: { txid: genesis.txid, vout: 0 }, currentKeyId: receive.keyId,
+      line: { kind: "held", line: 0, keyIndex: 0, startGen: "0" }, pending: { watch: { status: "pending", steps: 0 } },
+    });
+    await w.service.unlockWallet(PASSWORD);
+  }, 60_000);
+
+  test("waiting, seen, short of the confirmations, then applied: the record advances to the next key of its line, and the wallet carries it when the call returns", async () => {
+    const outpoint = `${genesis.txid}:0`;
+    // nothing on the chain yet
+    w.reader.status.set(signed.txid, ABSENT);
+    let box = await w.service.applyAfterConfirmation(W.boxId) as WalletBoxDto;
+    expect(box.pending!.watch).toMatchObject({ status: "pending", terminal: false, steps: 1 });
+    expect(box.line).toMatchObject({ kind: "held", keyIndex: 0 });
+    // seen: the outpoint is spent by the signed transaction, not in a block yet
+    w.reader.spent.set(outpoint, spentBy(signed.txid));
+    w.reader.status.set(signed.txid, MEMPOOL);
+    box = await w.service.applyAfterConfirmation(W.boxId) as WalletBoxDto;
+    expect(box.pending!.watch).toMatchObject({ status: "seen", terminal: false, steps: 2 });
+    expect(box.outpoint.txid).toBe(genesis.txid);
+    // in a block, short of the confirmations needed
+    w.reader.status.set(signed.txid, inBlock(MIN_CONFIRMATIONS - 1));
+    box = await w.service.applyAfterConfirmation(W.boxId) as WalletBoxDto;
+    expect(box.pending!.watch).toMatchObject({ status: "seen", terminal: false, steps: 3, confirmations: MIN_CONFIRMATIONS - 1 });
+    expect(box.outpoint.txid).toBe(genesis.txid);
+    // enough confirmations, and the transaction carries the planned successor: applied
+    w.reader.status.set(signed.txid, inBlock(MIN_CONFIRMATIONS));
+    w.reader.hex.set(signed.txid, signed.txHex);
+    const before = w.reader.calls.length;
+    box = await w.service.applyAfterConfirmation(W.boxId) as WalletBoxDto;
+    expect(w.reader.calls.slice(before)).toEqual([`spent ${outpoint}`, `status ${signed.txid}`, `hex ${signed.txid}`]);
+    expect(box.pending).toBeNull();
+    // the record is on the next key of its line: key index 1, the start generation stays
+    const next = keyIdOf(w, 0, 1);
+    expect(box).toMatchObject({ holder: "self", backupVerified: true, currentKeyId: next, outpoint: { txid: signed.txid, vout: 0 } });
+    expect(box.line).toMatchObject({ kind: "held", line: 0, keyIndex: 1, startGen: "0" });
+    expect(box.state).toMatchObject({ phase: "SEALED", sealNo: "1", gen: "1", owner: next });
+    expect(box.history).toHaveLength(1);
+    expect(box.history[0]).toMatchObject({ action: "seal", txid: signed.txid, fromTxid: genesis.txid, fromVout: 0, toKeyId: next, via: "chain", signingKey: receive.keyId });
+    // the call returns with the wallet level with the device, and the wallet FILE carries the advanced record
+    // (read straight from the file: an unlock would mirror first and prove nothing)
+    expect(w.service.walletStatus()).toMatchObject({ unlocked: true, mirrorBehind: false, mirrorMessage: null });
+    const carried = await openWalletContainer(deviceBytes(w), PASSWORD);
+    expect(carried.registry).toEqual(deviceRegistry(w));
+    expect(carried.ledger).toEqual(deviceLedger(w));
+    expect(carried.archive).toEqual(deviceArchive(w));
+    expect(carried.lines).toEqual([{ boxId: W.boxId, index: 0, keyIds: [], label: "watched", receiveKeyId: receive.keyId, startGen: 0, state: "bound" }]);
+    // nothing left to follow
+    expect((await refusal(() => w.service.applyAfterConfirmation(W.boxId)))?.code).toBe("STATE");
+    expect((await refusal(() => w.service.applyConfirmedMove(W.boxId)))?.code).toBe("STATE");
+    await expectMirror(w);
+  }, 60_000);
+
+  test("the mirror is AWAITED: a record that cannot be mirrored is said by the call that moved it, after the record moved", async () => {
+    // a second move (open), signed behind the chain check, exported and sent
+    w.reader.spent.set(`${signed.txid}:0`, UNSPENT);
+    const plan = await w.service.planAction({ boxId: W.boxId, action: "open", fee: fee() });
+    expect(plan.targetKeyId).toBe(keyIdOf(w, 0, 2));
+    const second = await w.service.signAction({ planId: plan.planId, fee: fee() });
+    await w.service.exportSigned(W.boxId, exporter(w.files, "open"));
+    w.reader.broadcastAnswer = { txid: second.txid };
+    expect((await w.service.broadcastSigned(W.boxId)).outcome).toBe("accepted");
+    // the chain confirms it
+    w.reader.spent.set(`${signed.txid}:0`, spentBy(second.txid));
+    w.reader.status.set(second.txid, inBlock(MIN_CONFIRMATIONS));
+    w.reader.hex.set(second.txid, second.txHex);
+    // the archived bytes of the first move's key are damaged on this device: the record's mirror cannot be made
+    const record = deviceLedger(w).find((one) => one.keyId === receive.keyId)!;
+    const bytesPath = join(keysDir(w), record.bytes!.file);
+    const good = new Uint8Array(readFileSync(bytesPath));
+    const damaged = new Uint8Array(good);
+    damaged[damaged.length - 1] ^= 0xff;
+    writeFileSync(bytesPath, damaged);
+    expect(w.service.walletStatus()).toMatchObject({ mirrorBehind: false, mirrorMessage: null });
+    // the call moved the record on the device and waited for the mirror: the mirror failed, and the call says so
+    const refused = await refusal(() => w.service.applyAfterConfirmation(W.boxId));
+    expect(refused?.code).toBe("WALLET");
+    expect(refused?.message).toMatch(/do not match the ledger.*This device is ahead of the wallet\./);
+    expect(w.service.walletStatus()).toMatchObject({ unlocked: true, mirrorBehind: true, mirrorMessage: refused?.message });
+    const last = keyIdOf(w, 0, 2);
+    expect(w.service.boxDetail(W.boxId)).toMatchObject({ pending: null, currentKeyId: last, line: { kind: "held", keyIndex: 2, startGen: "0" } });
+    expect(w.service.boxDetail(W.boxId).history).toHaveLength(2);
+    // the device moved, the wallet did not: it still shows the move as waiting
+    const carried = await openWalletContainer(deviceBytes(w), PASSWORD);
+    expect(carried.registry[0]!.pending).not.toBeNull();
+    expect(deviceRegistry(w)[0]!.pending).toBeNull();
+    // the cause gone: the next unlock adopts what the device holds, and the wallet is as the device is
+    writeFileSync(bytesPath, good);
+    expect(await w.service.unlockWallet(PASSWORD)).toMatchObject({ unlocked: true, mirrorBehind: false, mirrorMessage: null });
+    const payload = await expectMirror(w);
+    expect(payload.registry[0]!.pending).toBeNull();
   }, 60_000);
 });
 

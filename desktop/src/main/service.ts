@@ -1386,6 +1386,11 @@ export class BoxsvService {
       this.save();
       return { boxId: box.boxId, txid: pending.txid, outcome, note, broadcastAt: at.toISOString(), watch: watchDto(pending.watch!) };
     };
+    // wallet mode: the watch record is a change on this device; the call returns once the wallet holds it
+    const settled = async (result: BroadcastDto): Promise<BroadcastDto> => {
+      if (this.wallet !== null) await this.mirrorSettled();
+      return result;
+    };
     let answer: { txid: string } | undefined;
     try {
       answer = await reader.broadcast(txHex);
@@ -1401,15 +1406,15 @@ export class BoxsvService {
       }
       const result = started("unclear", `The outcome is unclear (${detail}). The transaction may or may not have been accepted. This wallet will not send it again: use "Check the chain" to see whether it arrives.`);
       this.event("move.broadcast-unclear", { boxId, txid: pending.txid, network: this.chainNetwork });
-      return result;
+      return settled(result);
     }
     if (typeof answer?.txid !== "string" || answer.txid !== pending.txid) {
       const result = started("unclear", `The outcome is unclear: the node did not name the transaction that was sent. The transaction may or may not have been accepted. This wallet will not send it again: use "Check the chain" to see whether it arrives.`);
       this.event("move.broadcast-unclear", { boxId, txid: pending.txid, network: this.chainNetwork });
-      return result;
+      return settled(result);
     }
     this.event("move.broadcast", { boxId, txid: pending.txid, network: this.chainNetwork });
-    return started("accepted", `The node accepted the transaction (${pending.txid}). It is NOT confirmed yet: use "Check the chain" to follow it until it is applied.`);
+    return settled(started("accepted", `The node accepted the transaction (${pending.txid}). It is NOT confirmed yet: use "Check the chain" to follow it until it is applied.`));
   }
 
   /**
