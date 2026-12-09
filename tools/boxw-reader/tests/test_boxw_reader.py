@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import struct
 import subprocess
 import sys
@@ -12,6 +13,8 @@ from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 READER = Path(__file__).resolve().parents[1] / "boxw_reader.py"
+REPO_ROOT = Path(__file__).resolve().parents[3]
+FIXTURE_PASSWORD = "boxw-reader-fixture-password"
 C1_PASSWORD = "correct horse battery staple"
 C1_PAYLOAD = b'{"archive":[],"boxSeed":"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f","bsv":{"address":"1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH","wif":"KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn"},"createdAt":"2026-12-08T00:00:00.000Z","ledger":[],"lines":[],"nextLine":0,"payloadVersion":1,"registry":[],"revision":0}'
 C1_SEED_HEX = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
@@ -59,6 +62,21 @@ class ReaderTests(unittest.TestCase):
         cls.c1 = make_c1()
         cls.c1_path = cls.root / "c1.boxw"
         cls.c1_path.write_bytes(cls.c1)
+        cls.fixture_root = cls.root / "production-fixtures"
+        environment = os.environ.copy()
+        environment["BOXW_FIXTURE_DIR"] = str(cls.fixture_root)
+        generated = subprocess.run(
+            ["bun", "tools/boxw-reader/make_fixtures.ts"],
+            cwd=REPO_ROOT,
+            env=environment,
+            text=True,
+            capture_output=True,
+            timeout=120,
+            check=False,
+        )
+        if generated.returncode != 0:
+            raise RuntimeError("production fixture generation failed")
+        cls.fixtures = json.loads((cls.fixture_root / "manifest.json").read_text(encoding="utf-8"))
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -74,6 +92,7 @@ class ReaderTests(unittest.TestCase):
             check=False,
         )
         output = result.stdout + result.stderr
+        self.assertNotIn(password, output)
         self.assertNotIn(C1_PASSWORD, output)
         self.assertNotIn(C1_SEED_HEX, output)
         self.assertNotIn(C1_WIF, output)
@@ -111,6 +130,15 @@ class ReaderTests(unittest.TestCase):
                 "payloadSha256": C1_PAYLOAD_SHA256,
             },
         )
+
+    def test_every_production_fixture(self) -> None:
+        self.assertEqual(len(self.fixtures), 2)
+        for fixture in self.fixtures:
+            with self.subTest(fixture=fixture["file"]):
+                result = self.run_reader(self.fixture_root / fixture["file"], FIXTURE_PASSWORD)
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stderr, "")
+                self.assertEqual(json.loads(result.stdout), fixture["expected"])
 
     def test_wrong_password(self) -> None:
         self.assert_refused(self.c1_path, "wrong password or damaged file", C1_PASSWORD + "x")
