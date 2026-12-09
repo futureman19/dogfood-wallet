@@ -47,7 +47,7 @@ desktop/
   src/renderer/     React (no framework, no assets): FirstRun, Boxes, BoxDetail, ActionFlow, BackupFlow/Receive, Ledger, Settings
   test/service.test.ts  the service under plain Bun with a temp data dir and the core's fixture helpers
   test/wallet-store.test.ts       the wallet store under plain Bun, in temp dirs only
-  test/wallet-store-gate.test.ts  source gate: only test files can reach the store's speed-for-tests option
+  test/wallet-store-gate.test.ts  source gate: only test files can reach the store's speed-for-tests option, and the open session keeps no password
   test/chain.test.ts    the chain layer in the service over a SCRIPTED reader: import by id, the broadcast
                         switch, broadcast once, the watch step by step, raced and evicted. Offline
   test/smoke.test.ts    the launch smoke test (opt-in: BOXSV_SMOKE=1 after `bun run build`)
@@ -92,15 +92,24 @@ use it yet, so nothing in this section changes what the app does today; wiring i
   `wallet-store.json`, a PUBLIC record with no secret in it (where the last backup was saved and at
   which revision, the idle lock, and the revision of the last wallet file this device wrote).
 - A wallet is set up only when its backup is proven: the file is read back from disk, must equal the
-  device copy, must open with the password and must carry the wallet just made. Any failure leaves
-  no wallet behind.
+  device copy, must open with the password and must carry the wallet just made. A restore is adopted
+  only after the device copy it wrote is proven the same way. Any failure leaves no wallet behind.
+- The owner's password is not kept after an opening. The store keeps the file's data key, as 32
+  bytes it zeroes at lock, and the file's wrap header, and writes every later file of the wallet under
+  them (a fresh payload nonce, the same wrap): a change or a backup derives no key, and every file
+  still opens with the owner's password.
 - A receive ID, a ledger record or a Box record is written into the wallet file before the call
   returns. A device copy older than what this device last wrote is refused at unlock.
-- At lock the seed and the key are zeroed. The owner's password is kept while the wallet is unlocked,
-  because every re-seal is a seal under that password.
+- A backup (`backupAgain`) is proven before it takes its name: written under a temporary name, read
+  back, opened as this wallet, then renamed over the target in one step. It replaces an existing file
+  only where that file is this wallet's own backup, and never one that is ahead of this computer.
+- `erase()` removes the wallet file and the public record from this computer, only while unlocked,
+  and touches no backup anywhere.
 - One error class, `WalletStoreError`, with a code; the container's own errors are mapped, never
   leaked. Refusals the service will show: `WRONG_PASSWORD`, `PASSWORD_TOO_SHORT`, `PROOF_FAILED`,
-  `STALE_CONTAINER`, `SHARE_FORM_NOT_BUILT`, `LOCKED`, `WALLET_EXISTS`, `WALLET_NONE`.
+  `STALE_CONTAINER`, `SHARE_FORM_NOT_BUILT`, `BACKUP_NOT_SAVED` (the new backup did not prove out and
+  never took the target's name), `RECORD_BEHIND` (the wallet file or the backup is saved and the public
+  record could not follow), `LOCKED`, `WALLET_EXISTS`, `WALLET_NONE`.
 - The tests run it at the container's floor scrypt cost through one option, `testOnly`, which no file
   outside the tests may pass: `test/wallet-store-gate.test.ts` reads the sources and fails otherwise.
 

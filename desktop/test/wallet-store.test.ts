@@ -13,7 +13,7 @@ import type { LedgerRecord } from "../../src/boxsv/core/ledger";
 import { fixtureHash } from "../../src/boxsv/core/test-support/fixtures";
 import { C1_DATA_KEY, C1_FILE_ID, C1_PAYLOAD_NONCE, sealDeterministically } from "../../src/boxsv/core/test-support/wallet-container";
 import {
-  MIN_SCRYPT_N, SCRYPT_COST, WalletContainerError, openWalletContainer, readWalletContainerInfo,
+  MIN_SCRYPT_N, SCRYPT_COST, WRAP_HEADER_BYTES, WalletContainerError, openWalletContainer, openWalletContainerSession, readWalletContainerInfo,
   type WalletBoxRecord, type WalletPayload,
 } from "../../src/boxsv/core/wallet-container";
 import { WalletStore, WalletStoreError, idleLockMs, type LockMinutes, type WalletSealer, type WalletStoreErrorCode, type WalletStoreTestOptions, type WalletUpdate } from "../src/main/wallet-store";
@@ -25,7 +25,9 @@ import { WalletStore, WalletStoreError, idleLockMs, type LockMinutes, type Walle
 // printed with its secrets taken out (`publicView`).
 //
 // The tests run the container's floor scrypt cost and a short idle interval through the store's test
-// option; wallet-store-gate.test.ts fails if any file but the tests can reach that option.
+// option; wallet-store-gate.test.ts fails if any file but the tests can reach that option. The floor
+// cost is paid for the first seal of a wallet and for every opening with a password; a change or a
+// backup derives no key at all (specification §5.2 step 3), and a test below holds the store to it.
 
 const DESKTOP = resolve(import.meta.dir, "..");
 const TEMP_PREFIX = "boxsv-wallet-store-";
@@ -84,6 +86,11 @@ function publicView(payload: WalletPayload): Record<string, unknown> {
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, i) => byte === b[i]);
+}
+
+/** The wrap of a wallet file: its clear bytes before the payload nonce, the payload length left out, because it changes with every payload. */
+function wrapOf(file: Uint8Array): Uint8Array {
+  return concat(file.subarray(0, 26), file.subarray(34, WRAP_HEADER_BYTES));
 }
 
 /** True where `needle` stands in `haystack` somewhere. */
@@ -218,6 +225,9 @@ function expectNoSecret(text: string, secrets: ReturnType<typeof secretsOf>, wha
     if (text.includes(secret)) throw new Error(`${what} contains the ${name}`);
   }
 }
+
+/** The bytes of the password, which every opening with a password makes and zeroes: a derivation leaves this length behind. */
+const PASSWORD_BYTES = Buffer.byteLength(PASSPHRASE, "utf8");
 
 /** Records the sizes of the buffers that are zeroed while it is on. */
 function watchZeroing(): { lengths: number[]; stop: () => void } {
@@ -390,7 +400,14 @@ describe("unlock and lock", () => {
     store.lock();
     writeFileSync(join(dataDir, DEVICE), older);
     const reopened = openStore(dataDir);
-    await refusal(reopened.unlock(PASSPHRASE), "STALE_CONTAINER", /older than the changes this computer made.*revision 0.*last wrote revision 1/s, "a stale device copy");
+    const watched = watchZeroing();
+    try {
+      await refusal(reopened.unlock(PASSPHRASE), "STALE_CONTAINER", /older than the changes this computer made.*revision 0.*last wrote revision 1/s, "a stale device copy");
+      // the key the stale file was unwrapped to is nobody's: it is zeroed with the wrap key
+      expect(watched.lengths.filter((length) => length === 32).length).toBeGreaterThanOrEqual(2);
+    } finally {
+      watched.stop();
+    }
     expect(reopened.status().unlocked).toBe(false);
     // nothing was written: the stale file and the record are as they were
     expect(sameBytes(deviceBytes(dataDir), older)).toBe(true);
@@ -466,16 +483,35 @@ describe("unlock and lock", () => {
     refusalNow(() => openStore(temp()).setLockAfterMinutes(60), "WALLET_NONE", /no wallet on this computer/i, "the idle lock without a wallet");
   });
 
-  test("lock zeroes the seed and the key: two buffers of 32 bytes, and nothing else", async () => {
-    const { store } = await wallet();
-    const watched = watchZeroing();
+  test("lock zeroes the seed, the key and the data key: three buffers of 32 bytes, one of them the file's data key, and nothing else", async () => {
+    const { store, dataDir } = await wallet();
+    // what an independent opening says the file is sealed under
+    const session = await openWalletContainerSession(deviceBytes(dataDir), PASSPHRASE);
+    const dataKey = toHex(session.dataKey);
+    zero(session.dataKey);
+    // the 32-byte buffers are read as they are zeroed, and only ever compared
+    const wiped: string[] = [];
+    const lengths: number[] = [];
+    const original = Uint8Array.prototype.fill;
+    Uint8Array.prototype.fill = function (this: Uint8Array, value: number): Uint8Array {
+      if (value === 0) {
+        lengths.push(this.length);
+        if (this.length === 32) wiped.push(toHex(this));
+      }
+      return (original as (...args: unknown[]) => Uint8Array).call(this, value);
+    };
     try {
       store.lock();
-      expect(watched.lengths).toEqual([32, 32]);
+      expect(lengths).toEqual([32, 32, 32]);
+      expect(wiped).toHaveLength(3);
+      expect(wiped.includes(dataKey)).toBe(true);
+      // three different keys: the box seed, the BSV key and the data key
+      expect(new Set(wiped).size).toBe(3);
+      // a second lock has nothing left to zero
       store.lock();
-      expect(watched.lengths).toEqual([32, 32]);
+      expect(lengths).toEqual([32, 32, 32]);
     } finally {
-      watched.stop();
+      Uint8Array.prototype.fill = original;
     }
   });
 
@@ -583,13 +619,16 @@ describe("receiveId", () => {
 describe("update and backupAgain", () => {
   test("an update raises the revision and changes the file; backupAgain brings the backup level", async () => {
     const { store, dataDir, backups } = await wallet();
-    const before = toHex(deviceBytes(dataDir));
-    const fileId = readWalletContainerInfo(deviceBytes(dataDir)).fileId;
+    const device = deviceBytes(dataDir);
+    const before = toHex(device);
+    const fileId = readWalletContainerInfo(device).fileId;
     const registry = [boxRecord(1)];
     await store.update({ registry });
     const after = deviceBytes(dataDir);
     expect(toHex(after) === before).toBe(false);
     expect(readWalletContainerInfo(after).fileId).toBe(fileId);
+    // the same wrap as the file it replaces, so it opens with the owner's password like any file of this wallet
+    expect(sameBytes(wrapOf(after), wrapOf(device))).toBe(true);
     const opened = await openWalletContainer(after, PASSPHRASE);
     expect(publicView(opened)).toMatchObject({ revision: 1, nextLine: 0, lines: [], ledger: [], archive: [] });
     expect(opened.registry).toEqual(registry);
@@ -610,6 +649,7 @@ describe("update and backupAgain", () => {
     const freshBytes = new Uint8Array(readFileSync(fresh));
     expect(sameBytes(freshBytes, deviceBytes(dataDir))).toBe(false);
     expect(readWalletContainerInfo(freshBytes).fileId).toBe(fileId);
+    expect(sameBytes(wrapOf(freshBytes), wrapOf(deviceBytes(dataDir)))).toBe(true);
     expect((await openWalletContainer(freshBytes, PASSPHRASE)).revision).toBe(2);
     expect(store.status()).toMatchObject({ backup: { path: resolve(fresh), savedAt: NOW, changesBehind: 0 } });
     expect(recordOf(dataDir)).toEqual({ version: 1, backupPath: resolve(fresh), backupRevision: 2, backupSavedAt: NOW, lockAfterMinutes: 15, lastRevision: 2 });
@@ -623,13 +663,35 @@ describe("update and backupAgain", () => {
     expect(existsSync(join(backups, "locked.boxw"))).toBe(false);
   });
 
-  test("a backup never replaces a file that is already there", async () => {
-    const { store, backups } = await wallet();
-    await refusal(store.backupAgain(join(backups, "dogfood-wallet-backup-20261209.boxw")), "ARGUMENT", /a file is already at .*never replaces/, "the first backup's own path");
-    await refusal(store.backupAgain("relative.boxw"), "ARGUMENT", /absolute path/, "a relative path");
-    // the backup of another wallet is never read as this one's
-    const { store: other, backup: foreign } = await wallet();
-    await refusal(store.backupAgain(foreign), "ARGUMENT", /a file is already at/, "another wallet's backup");
+  test("a change and a backup derive no key: the password's bytes are never made after the opening", async () => {
+    const { store, dataDir, backups } = await wallet();
+    const watched = watchZeroing();
+    try {
+      await store.receiveId();
+      await store.update({ registry: [boxRecord(1)] });
+      await store.backupAgain(join(backups, "no-derivation.boxw"));
+      // an opening with a password makes the password's bytes and zeroes them; none of the three did
+      expect(watched.lengths).not.toContain(PASSWORD_BYTES);
+      watched.lengths.length = 0;
+      await openWalletContainer(deviceBytes(dataDir), PASSPHRASE);
+      expect(watched.lengths).toContain(PASSWORD_BYTES);
+    } finally {
+      watched.stop();
+    }
+  });
+
+  test("a change is on disk before any other code runs: there is no moment where it is half written", async () => {
+    const { store, dataDir } = await wallet();
+    let seen: unknown = null;
+    const pending = store.update({ registry: [boxRecord(1)] });
+    queueMicrotask(() => {
+      // runs after the change, which never yields between its checks and its writes
+      seen = recordOf(dataDir).lastRevision;
+      store.lock();
+    });
+    await pending;
+    expect(seen).toBe(1);
+    expect((await openOnes(dataDir)).revision).toBe(1);
   });
 
   test("an update that is not valid is refused before the file is touched", async () => {
@@ -653,61 +715,196 @@ describe("update and backupAgain", () => {
     await refusal(store.update({ registry: [] }), "LOCKED", /locked/, "an update while locked");
   });
 
-  test("a lock during an update writes nothing", async () => {
-    // the seal of the update waits at a gate until the test has locked the wallet
-    const gate: { held: Promise<void> | null; open: () => void } = { held: null, open: () => undefined };
-    const { store, dataDir } = await wallet({
-      seal: async (payload, password, fileId) => {
-        if (gate.held !== null) await gate.held;
-        return floorSeal(payload, password, fileId);
-      },
-    });
+  test("a lock that arrives before a queued change runs leaves the wallet untouched", async () => {
+    const { store, dataDir } = await wallet();
     const before = toHex(deviceBytes(dataDir));
+    const never = join(temp(), "never.boxw");
+    const queued: [Promise<unknown>, string][] = [
+      [store.update({ registry: [boxRecord(1)] }), "an update"],
+      [store.receiveId(), "a receive ID"],
+      [store.backupAgain(never), "a backup"],
+    ];
     store.lock();
-    await store.unlock(PASSPHRASE);
-    gate.held = new Promise<void>((done) => {
-      gate.open = done;
-    });
-    const pending = store.update({ registry: [boxRecord(1)] });
-    await sleep(50);
-    store.lock();
-    gate.open();
-    await refusal(pending, "LOCKED", /locked while/, "an update interrupted by a lock");
+    for (const [pending, what] of queued) await refusal(pending, "LOCKED", /locked/, `${what} queued before a lock`);
     expect(toHex(deviceBytes(dataDir))).toBe(before);
     expect(recordOf(dataDir).lastRevision).toBe(0);
-    expect(readdirSync(dataDir).sort()).toEqual([DEVICE, RECORD].sort());
+    expect(existsSync(never)).toBe(false);
   });
 
-  test("an idle lock changed while a file is being sealed is kept by the record that follows", async () => {
-    const gate: { held: Promise<void> | null; open: () => void } = { held: null, open: () => undefined };
-    const { store, dataDir } = await wallet({
-      seal: async (payload, password, fileId) => {
-        if (gate.held !== null) await gate.held;
-        return floorSeal(payload, password, fileId);
-      },
-    });
-    gate.held = new Promise<void>((done) => {
-      gate.open = done;
-    });
-    const pending = store.update({ registry: [boxRecord(1)] });
-    await sleep(50);
+  test("the record a change writes carries the idle lock as it is set at that moment", async () => {
+    const { store, dataDir } = await wallet();
     store.setLockAfterMinutes(60);
-    gate.open();
-    await pending;
+    await store.update({ registry: [boxRecord(1)] });
     expect(recordOf(dataDir)).toMatchObject({ lockAfterMinutes: 60, lastRevision: 1 });
     expect(store.status().lockAfterMinutes).toBe(60);
   });
 
-  test("when the public record cannot be written after a change, the call throws IO and the wallet file holds the change", async () => {
-    const { store, dataDir } = await wallet();
+  test("when the public record cannot be written after a change, the call throws RECORD_BEHIND: the wallet is saved and the note file is behind", async () => {
+    const { store, dataDir, backups } = await wallet();
     rmSync(join(dataDir, RECORD));
     mkdirSync(join(dataDir, RECORD));
-    await refusal(store.update({ registry: [boxRecord(1)] }), "IO", /public record .* could not be written/, "a record that cannot be written");
+    await refusal(store.update({ registry: [boxRecord(1)] }), "RECORD_BEHIND", /The wallet is saved.*note file is behind.*public record .* could not be written/s, "an update whose record cannot be written");
+    // the wallet file is the record: the change is on disk and opens
     expect((await openOnes(dataDir)).revision).toBe(1);
     expect(store.status().backup?.changesBehind).toBe(1);
+    // a receive ID is written too: its ID is not handed out, and the line is spent
+    await refusal(store.receiveId(), "RECORD_BEHIND", /note file is behind/, "a receive ID whose record cannot be written");
+    expect(publicView(await openOnes(dataDir))).toMatchObject({ revision: 2, nextLine: 1, lines: [{ index: 0, state: "issued" }] });
+    // a backup is saved and proven all the same; only the record that names it is missing
+    const saved = join(backups, "saved-but-unrecorded.boxw");
+    await refusal(store.backupAgain(saved), "RECORD_BEHIND", /The backup is saved at .*note file is behind/s, "a backup whose record cannot be written");
+    expect((await openWalletContainer(new Uint8Array(readFileSync(saved)), PASSPHRASE)).revision).toBe(2);
+    // the next change that can write the record puts it level with the wallet file
     rmdirSync(join(dataDir, RECORD));
     await store.update({ registry: [boxRecord(2)] });
-    expect(recordOf(dataDir)).toMatchObject({ lastRevision: 2, backupRevision: 0 });
+    expect(recordOf(dataDir)).toMatchObject({ lastRevision: 3, backupRevision: 0 });
+    expect(store.status().backup?.changesBehind).toBe(3);
+  });
+
+  test("a change whose wallet file cannot be written is IO, and nothing of it is kept", async () => {
+    const { store, dataDir } = await wallet();
+    const good = deviceBytes(dataDir);
+    const recordBefore = readFileSync(join(dataDir, RECORD), "utf8");
+    const devicePath = join(dataDir, DEVICE);
+    unlinkSync(devicePath);
+    mkdirSync(devicePath);
+    await refusal(store.update({ registry: [boxRecord(1)] }), "IO", /wallet file .* could not be written\. Nothing was changed/, "an update over a wallet file that cannot be written");
+    expect(readFileSync(join(dataDir, RECORD), "utf8")).toBe(recordBefore);
+    expect(store.status().backup?.changesBehind).toBe(0);
+    rmdirSync(devicePath);
+    writeFileSync(devicePath, good);
+    await store.update({ registry: [boxRecord(1)] });
+    expect((await openOnes(dataDir)).revision).toBe(1);
+  });
+});
+
+// ---- what backupAgain may replace -------------------------------------------------------------------------------
+
+describe("a backup replaces only this wallet's own backup, and only with a file that has been proven", () => {
+  const FIRST = "dogfood-wallet-backup-20261209.boxw";
+  /** Damages the file the store has just written and is about to prove. */
+  const damage = (path: string): void => {
+    const bytes = new Uint8Array(readFileSync(path));
+    bytes[bytes.length - 1] ^= 1;
+    writeFileSync(path, bytes);
+  };
+
+  test("a second backup over the previous one succeeds: the new file opens with the password and nothing temporary is left", async () => {
+    const { store, dataDir, backups, backup } = await wallet();
+    await store.receiveId("before the second backup");
+    await store.update({ registry: [boxRecord(1)] });
+    const old = new Uint8Array(readFileSync(backup));
+    expect(await store.backupAgain(backup)).toEqual({ savedAt: NOW, path: resolve(backup), changesBehind: 0 });
+    const now = new Uint8Array(readFileSync(backup));
+    expect(sameBytes(now, old)).toBe(false);
+    const opened = await openWalletContainer(now, PASSPHRASE);
+    expect(publicView(opened)).toMatchObject({ revision: 2, nextLine: 1 });
+    expect(readWalletContainerInfo(now).fileId).toBe(readWalletContainerInfo(old).fileId);
+    expect(sameBytes(wrapOf(now), wrapOf(old))).toBe(true);
+    expect(recordOf(dataDir)).toEqual({ version: 1, backupPath: resolve(backup), backupRevision: 2, backupSavedAt: NOW, lockAfterMinutes: 15, lastRevision: 2 });
+    // the folder holds that one backup and nothing else: no temporary file was left beside it
+    expect(readdirSync(backups)).toEqual([FIRST]);
+    // relative paths and the wallet's own two files are refused as before
+    await refusal(store.backupAgain("relative.boxw"), "ARGUMENT", /absolute path/, "a relative path");
+    await refusal(store.backupAgain(join(dataDir, DEVICE)), "ARGUMENT", /must not be one of this wallet's own files/, "the device copy's own path");
+    await refusal(store.backupAgain(join(dataDir, RECORD)), "ARGUMENT", /must not be one of this wallet's own files/, "the public record's own path");
+  });
+
+  test("a copy of this wallet's backup under another name is replaced as well, and so is a damaged file at the path on record", async () => {
+    const { store, backups, backup } = await wallet();
+    const copy = join(backups, "a copy of the first backup.boxw");
+    writeFileSync(copy, readFileSync(backup));
+    await store.receiveId();
+    await store.backupAgain(copy);
+    expect((await openWalletContainer(new Uint8Array(readFileSync(copy)), PASSPHRASE)).revision).toBe(1);
+    // the path this device recorded is its own, whatever has become of the file there
+    await store.backupAgain(backup);
+    writeFileSync(backup, utf8("damaged beyond recognition: not one byte of the magic is left here"));
+    await store.backupAgain(backup);
+    expect((await openWalletContainer(new Uint8Array(readFileSync(backup)), PASSPHRASE)).revision).toBe(1);
+    expect(readdirSync(backups).sort()).toEqual([FIRST, "a copy of the first backup.boxw"].sort());
+  });
+
+  test("a corrupted write leaves the previous backup byte-identical and throws BACKUP_NOT_SAVED", async () => {
+    let corrupt = false;
+    const { store, dataDir, backups, backup } = await wallet({ afterBackupWritten: (path) => void (corrupt ? damage(path) : undefined) });
+    await store.receiveId();
+    const before = new Uint8Array(readFileSync(backup));
+    const recordBefore = readFileSync(join(dataDir, RECORD), "utf8");
+    corrupt = true;
+    await refusal(store.backupAgain(backup), "BACKUP_NOT_SAVED", /The backup was not saved: .*did not read back as it was written.*The previous backup was not touched/s, "a corrupted write");
+    expect(sameBytes(new Uint8Array(readFileSync(backup)), before)).toBe(true);
+    expect(readFileSync(join(dataDir, RECORD), "utf8")).toBe(recordBefore);
+    // the temporary file is gone, and the wallet on this computer is untouched
+    expect(readdirSync(backups)).toEqual([FIRST]);
+    expect(store.status().backup?.changesBehind).toBe(1);
+    expect((await openOnes(dataDir)).nextLine).toBe(1);
+    // the next attempt is an ordinary one
+    corrupt = false;
+    await store.backupAgain(backup);
+    expect((await openWalletContainer(new Uint8Array(readFileSync(backup)), PASSPHRASE)).revision).toBe(1);
+    expect(readdirSync(backups)).toEqual([FIRST]);
+  });
+
+  test("a folder that cannot be written is BACKUP_NOT_SAVED too, and nothing changes elsewhere", async () => {
+    const { store, backups, backup } = await wallet();
+    const before = new Uint8Array(readFileSync(backup));
+    const blocker = join(backups, "not-a-folder");
+    writeFileSync(blocker, "a file where a folder should be");
+    await refusal(store.backupAgain(join(blocker, "wallet.boxw")), "BACKUP_NOT_SAVED", /The backup was not saved: .*The previous backup was not touched/s, "a backup path under a file");
+    expect(sameBytes(new Uint8Array(readFileSync(backup)), before)).toBe(true);
+    expect(readdirSync(backups).sort()).toEqual([FIRST, "not-a-folder"].sort());
+  });
+
+  test("a file that is not this wallet's is refused before anything is written, and left exactly as it is", async () => {
+    const { store, backups } = await wallet();
+    const notes = join(backups, "notes.txt");
+    writeFileSync(notes, "the owner's notes, not a backup");
+    await refusal(store.backupAgain(notes), "ARGUMENT", /another file is already at .* replaces only a backup of this wallet/, "a file that is no backup");
+    expect(readFileSync(notes, "utf8")).toBe("the owner's notes, not a backup");
+    // another wallet's backup carries another file identifier: it is never read as this wallet's
+    const { backup: foreign } = await wallet();
+    const foreignBytes = new Uint8Array(readFileSync(foreign));
+    await refusal(store.backupAgain(foreign), "ARGUMENT", /another file is already at .* replaces only a backup of this wallet/, "another wallet's backup");
+    expect(sameBytes(new Uint8Array(readFileSync(foreign)), foreignBytes)).toBe(true);
+    // a file that starts like a wallet backup but is too short to carry an identifier
+    const stump = join(backups, "stump.boxw");
+    writeFileSync(stump, utf8("DOGFOODW"));
+    await refusal(store.backupAgain(stump), "ARGUMENT", /another file is already at/, "a file too short to be a backup");
+    expect(readFileSync(stump, "utf8")).toBe("DOGFOODW");
+    expect(readdirSync(backups).sort()).toEqual([FIRST, "notes.txt", "stump.boxw"].sort());
+    // and of course a backup may still be written to a free name
+    await store.backupAgain(join(backups, "free.boxw"));
+    expect(readdirSync(backups).sort()).toEqual([FIRST, "free.boxw", "notes.txt", "stump.boxw"].sort());
+  });
+
+  test("a backup of this wallet that is AHEAD of the wallet on this computer is not replaced", async () => {
+    const { store, backups, backup } = await wallet();
+    for (let i = 0; i < 3; i++) await store.receiveId();
+    const newer = join(backups, "newer.boxw");
+    await store.backupAgain(newer);
+    const newerBytes = new Uint8Array(readFileSync(newer));
+    store.close();
+    // a new computer restores the OLDER backup, then is asked to save over the newer one
+    const other = openStore(temp());
+    await other.restoreFrom(backup, PASSPHRASE);
+    await refusal(other.backupAgain(newer), "ARGUMENT", /is 3 changes ahead of the wallet on this computer.*It is not replaced\. Restore from it/s, "a backup that is ahead");
+    expect(sameBytes(new Uint8Array(readFileSync(newer)), newerBytes)).toBe(true);
+    expect(readdirSync(backups).sort()).toEqual([FIRST, "newer.boxw"].sort());
+    // a wallet that is level with that backup may replace it
+    for (let i = 0; i < 3; i++) await other.receiveId();
+    await other.backupAgain(newer);
+    expect((await openWalletContainer(new Uint8Array(readFileSync(newer)), PASSPHRASE)).revision).toBe(3);
+  });
+
+  test("setup keeps refusing a path that is already taken", async () => {
+    const dataDir = temp();
+    const store = openStore(dataDir);
+    const taken = join(temp(), "taken.boxw");
+    writeFileSync(taken, "an older backup, whoever made it");
+    await refusal(store.create(PASSPHRASE, taken), "ARGUMENT", /a file is already at .*never replaces/, "an occupied backup path at setup");
+    expect(readFileSync(taken, "utf8")).toBe("an older backup, whoever made it");
+    expect(readdirSync(dataDir)).toEqual([]);
   });
 });
 
@@ -732,8 +929,10 @@ describe("restoreFrom", () => {
     const handed = await store2.restoreFrom(backup, PASSPHRASE);
     const device2 = deviceBytes(dataDir2);
     expect(readWalletContainerInfo(device2).fileId).toBe(readWalletContainerInfo(backupBytes).fileId);
-    // the device copy is a fresh seal, not a copy of the bytes
+    // the device copy is a new seal under the backup's own wrap: other bytes, because the payload nonce is new,
+    // and the same wrap, so the file opens with the owner's password like the backup does
     expect(sameBytes(device2, backupBytes)).toBe(false);
+    expect(sameBytes(wrapOf(device2), wrapOf(backupBytes))).toBe(true);
     const reopened = await openWalletContainer(device2, PASSPHRASE);
     expect(publicView(reopened)).toEqual(publicView(handed));
     expect(reopened.bsv.address).toBe(address);
@@ -792,6 +991,44 @@ describe("restoreFrom", () => {
     await refusal(third.restoreFrom(backup, PASSPHRASE), "IO", /public record .* could not be written/, "a record that cannot be written");
     expect(existsSync(join(blocked, DEVICE))).toBe(false);
     refusalNow(() => third.withSeed(() => 1), "LOCKED", /locked/, "the seed after a failed restore");
+  });
+
+  test("the device copy a restore writes is proven before the wallet is adopted: one that does not prove out leaves no wallet", async () => {
+    const { backup } = await wallet();
+    const dataDir = temp();
+    const store = openStore(dataDir, {
+      afterDeviceWritten: (path) => {
+        const bytes = new Uint8Array(readFileSync(path));
+        bytes[bytes.length - 1] ^= 1;
+        writeFileSync(path, bytes);
+      },
+    });
+    await refusal(store.restoreFrom(backup, PASSPHRASE), "PROOF_FAILED", /The backup did not restore: .*did not read back as it was written.*No wallet was kept on this computer/s, "a device copy changed after it was written");
+    expect(readdirSync(dataDir)).toEqual([]);
+    expect(store.status().exists).toBe(false);
+    refusalNow(() => store.withSeed(() => 1), "LOCKED", /locked/, "the seed after a failed proof");
+    // the same directory takes the wallet on the next attempt
+    expect((await openStore(dataDir).restoreFrom(backup, PASSPHRASE)).revision).toBe(0);
+    expect(readdirSync(dataDir).sort()).toEqual([DEVICE, RECORD].sort());
+  });
+
+  test("a lock that arrives while the device copy is being proven keeps no wallet", async () => {
+    const { backup } = await wallet();
+    const dataDir = temp();
+    const store = openStore(dataDir, { afterDeviceWritten: () => store.lock() });
+    await refusal(store.restoreFrom(backup, PASSPHRASE), "LOCKED", /locked while/, "a lock during the proof of the device copy");
+    expect(readdirSync(dataDir)).toEqual([]);
+    expect(store.status()).toMatchObject({ exists: false, unlocked: false });
+    // a record that was there before the restore is not the restore's to remove: here the record of a
+    // wallet whose file was taken away
+    const { store: earlier, dataDir: orphan } = await wallet();
+    earlier.close();
+    unlinkSync(join(orphan, DEVICE));
+    const recordBefore = readFileSync(join(orphan, RECORD), "utf8");
+    const kept = openStore(orphan, { afterDeviceWritten: () => kept.lock() });
+    await refusal(kept.restoreFrom(backup, PASSPHRASE), "LOCKED", /locked while/, "a lock during the proof, with a record present");
+    expect(readFileSync(join(orphan, RECORD), "utf8")).toBe(recordBefore);
+    expect(existsSync(join(orphan, DEVICE))).toBe(false);
   });
 });
 
@@ -894,6 +1131,11 @@ describe("hygiene", () => {
     const fresh = join(temp(), "again.boxw");
     await store.backupAgain(fresh);
     const secrets = secretsOf(await openOnes(dataDir), PASSPHRASE);
+    // the data key is a secret too: what every file of this wallet is sealed under
+    const session = await openWalletContainerSession(deviceBytes(dataDir), PASSPHRASE);
+    secrets.raw.push({ name: "data key", bytes: new Uint8Array(session.dataKey) });
+    secrets.text.push({ name: "data key as lower-case hex", text: toHex(session.dataKey) });
+    zero(session.dataKey);
     const files = [...allFiles(dataDir), backup, fresh];
     expect(files.length).toBe(4);
     for (const path of files) {
@@ -925,6 +1167,84 @@ describe("hygiene", () => {
     expectNoSecret(errors.join("\n"), secrets, "the refusals");
     store.close();
     expect(inspect(store)).toBe("WalletStore { locked }");
+  });
+});
+
+// ---- erase -------------------------------------------------------------------------------------------------------
+
+describe("erase", () => {
+  test("is refused while locked, and then touches nothing", async () => {
+    const { store, dataDir, backup } = await wallet();
+    store.lock();
+    refusalNow(() => store.erase(), "LOCKED", /locked/, "erase while locked");
+    expect(existsSync(join(dataDir, DEVICE))).toBe(true);
+    expect(existsSync(join(dataDir, RECORD))).toBe(true);
+    expect(existsSync(backup)).toBe(true);
+    // there is no wallet to erase on an empty data directory either
+    refusalNow(() => openStore(temp()).erase(), "LOCKED", /locked/, "erase without a wallet");
+  });
+
+  test("a clean erase leaves no wallet on this computer, tells the listener once, and leaves every backup exactly as it was", async () => {
+    const { store, dataDir, backups, backup } = await wallet();
+    await store.receiveId("issued before the erase");
+    const later = join(backups, "later.boxw");
+    await store.backupAgain(later);
+    // a backup inside the data directory, under a name of its own, is a backup like any other
+    const inside = join(dataDir, "copies", "inside.boxw");
+    await store.backupAgain(inside);
+    const kept: [string, Uint8Array, number][] = [
+      [backup, new Uint8Array(readFileSync(backup)), 0],
+      [later, new Uint8Array(readFileSync(later)), 1],
+      [inside, new Uint8Array(readFileSync(inside)), 1],
+    ];
+    let told = 0;
+    store.setLockListener(() => {
+      told++;
+    });
+    expect(store.erase()).toEqual([]);
+    expect(told).toBe(1);
+    expect(store.status()).toEqual({ exists: false, unlocked: false, address: null, backup: null, lockAfterMinutes: 15 });
+    expect(existsSync(join(dataDir, DEVICE))).toBe(false);
+    expect(existsSync(join(dataDir, RECORD))).toBe(false);
+    expect(readdirSync(dataDir)).toEqual(["copies"]);
+    // no wallet is left: not to unlock, not to use
+    await refusal(store.unlock(PASSPHRASE), "WALLET_NONE", /no wallet on this computer/i, "unlock after an erase");
+    refusalNow(() => store.withSeed(() => 1), "LOCKED", /locked/, "the seed after an erase");
+    refusalNow(() => store.erase(), "LOCKED", /locked/, "a second erase");
+    // every backup elsewhere is as it was, and still opens
+    for (const [path, bytes, revision] of kept) {
+      expect(sameBytes(new Uint8Array(readFileSync(path)), bytes)).toBe(true);
+      expect((await openWalletContainer(bytes, PASSPHRASE)).revision).toBe(revision);
+    }
+    // the same directory takes a new wallet
+    const fresh = await store.create(PASSPHRASE, join(temp(), "after-the-erase.boxw"));
+    expect(fresh.unlocked).toBe(true);
+    expect(recordOf(dataDir).lastRevision).toBe(0);
+    expect(readdirSync(dataDir).sort()).toEqual(["copies", DEVICE, RECORD].sort());
+  });
+
+  test("a file that cannot be removed is named in an IO refusal, and the wallet is not called gone", async () => {
+    const { store, dataDir } = await wallet();
+    // a full directory where the wallet file was: its name cannot be unlinked
+    const devicePath = join(dataDir, DEVICE);
+    unlinkSync(devicePath);
+    mkdirSync(join(devicePath, "held"), { recursive: true });
+    const error = refusalNow(() => store.erase(), "IO", /could not be fully removed from this computer.*still there: .*wallet\.boxw/s, "an erase over a name it cannot remove");
+    // the public record could be removed, and was: it names no wallet that is there
+    expect(error.message.includes(RECORD)).toBe(false);
+    expect(existsSync(join(dataDir, RECORD))).toBe(false);
+    expect(store.status()).toMatchObject({ exists: true, unlocked: false, backup: null });
+    // once the name is free the wallet is gone from this computer
+    rmSync(devicePath, { recursive: true, force: true });
+    expect(store.status().exists).toBe(false);
+  });
+
+  test("a backup can never be one of the two files an erase removes", async () => {
+    const { store, dataDir } = await wallet();
+    for (const own of [DEVICE, RECORD]) {
+      await refusal(store.backupAgain(join(dataDir, own)), "ARGUMENT", /must not be one of this wallet's own files/, `a backup at the ${own} path`);
+    }
+    expect(readdirSync(dataDir).sort()).toEqual([DEVICE, RECORD].sort());
   });
 });
 

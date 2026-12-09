@@ -98,6 +98,22 @@ describe("the wallet store's speed for tests", () => {
     expect(imported).toContain("@bsv/sdk");
   });
 
+  test("the session keeps no password: after an opening the store holds the file's data key, as bytes, and nothing else to write with", () => {
+    const store = all.find((source) => source.file === STORE);
+    if (store === undefined) throw new Error(`${STORE} is missing`);
+    // the shape of what the store holds while unlocked, as the module declares it, its comments left out
+    const declared = store.text.match(/(?:^|\n)interface Session \{[\s\S]*?\n\}/);
+    if (declared === null) throw new Error("the store declares no Session interface");
+    const session = declared[0].replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(session).toMatch(/\bdataKey: Uint8Array;/);
+    expect(session).toMatch(/\bwrapHeader: Uint8Array;/);
+    expect(session).not.toMatch(/password/);
+    // a password is an argument of an opening or of setup only: it is never stored in a field of the store
+    const fields = store.text.match(/(?:^|\n)  (?:readonly )?#\w+[:=][^\n]*/g) ?? [];
+    expect(fields.length).toBeGreaterThan(10);
+    expect(fields.filter((field) => /password/i.test(field))).toEqual([]);
+  });
+
   test("the gate reports a wrong placement, and where it is", () => {
     const wrong: [Source, RegExp][] = [
       [{ file: "desktop/src/main/service.ts", text: "const store = WalletStore.open({ dataDir, testOnly: { seal } });" }, /^desktop\/src\/main\/service\.ts:1: names the wallet store's test option/],
