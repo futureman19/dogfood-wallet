@@ -464,6 +464,27 @@ export interface WalletStatus {
   /** The last backup on record, or null when there is none. */
   backup: WalletBackupStatus | null;
   lockAfterMinutes: LockMinutes;
+  /**
+   * Whether the public record (wallet-store.json) exists on this device. The service needs it at
+   * unlock: a key ledger that is not empty and no record at all means the origin of that ledger is
+   * unknown (design/issue42/derived-keys-spec.md, 7.2 step 3).
+   */
+  publicRecordExists: boolean;
+}
+
+/**
+ * What the wallet holds for the service's own files, and its key lines: copies of public data only.
+ * The seed, the BSV key and the data key are never among them.
+ */
+export interface WalletRecords {
+  /** The key counter: highest issued index + 1. */
+  nextLine: number;
+  /** The Box-to-line map, ascending by index, as the wallet holds it. */
+  lines: LineRecord[];
+  /** The ledger records the wallet mirrors, ascending by keyId. */
+  ledger: LedgerRecord[];
+  /** The signed bytes the wallet mirrors, ascending by id. */
+  archive: ArchiveEntry[];
 }
 
 /**
@@ -1381,7 +1402,24 @@ export class WalletStore {
     return withCopy(fn as (bytes: Uint8Array) => T, this.#openSession().key, "withBsvKey");
   }
 
-  /** What anyone may know: whether a wallet is here and open, its address while open, the backup on record and the idle lock. */
+  /**
+   * Read-only copies of what the wallet holds for the service: the key counter, the line map, and the
+   * ledger records and archived bytes the service mirrors into the wallet. Only while unlocked
+   * (LOCKED otherwise). Nothing here is secret, and nothing returned changes the wallet: the service
+   * reads the lines and the counter to bind a Box to a key line, and the mirrored ledger to bring the
+   * device and the wallet to agree at unlock.
+   */
+  records(): WalletRecords {
+    const session = this.#openSession();
+    return {
+      nextLine: session.payload.nextLine,
+      lines: structuredClone(session.payload.lines),
+      ledger: structuredClone(session.payload.ledger),
+      archive: structuredClone(session.payload.archive),
+    };
+  }
+
+  /** What anyone may know: whether a wallet is here and open, its address while open, the backup on record, the idle lock, and whether the public record exists. */
   status(): WalletStatus {
     const session = this.#session;
     const record = this.#record();
@@ -1399,6 +1437,7 @@ export class WalletStore {
       address: session?.payload.bsv.address ?? null,
       backup,
       lockAfterMinutes: this.#lockMinutes(),
+      publicRecordExists: record !== null,
     };
   }
 

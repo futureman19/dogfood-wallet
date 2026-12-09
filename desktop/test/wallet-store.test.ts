@@ -16,7 +16,7 @@ import {
   MIN_SCRYPT_N, SCRYPT_COST, WRAP_HEADER_BYTES, WalletContainerError, openWalletContainer, openWalletContainerSession, readWalletContainerInfo,
   type WalletBoxRecord, type WalletPayload,
 } from "../../src/boxsv/core/wallet-container";
-import { WalletStore, WalletStoreError, idleLockMs, type LockMinutes, type WalletSealer, type WalletStoreErrorCode, type WalletStoreTestOptions, type WalletUpdate } from "../src/main/wallet-store";
+import { WalletStore, WalletStoreError, idleLockMs, type LockMinutes, type WalletRecords, type WalletSealer, type WalletStoreErrorCode, type WalletStoreTestOptions, type WalletUpdate } from "../src/main/wallet-store";
 
 // The wallet store of the desktop app (decision D20; derived-keys-spec.md sections 4, 5 and 7). Every
 // wallet here is made in a temporary directory from fresh random keys and thrown away: nothing is
@@ -266,7 +266,7 @@ describe("setup", () => {
     const dataDir = temp();
     const backups = temp();
     const store = openStore(dataDir);
-    expect(store.status()).toEqual({ exists: false, unlocked: false, address: null, backup: null, lockAfterMinutes: 15 });
+    expect(store.status()).toEqual({ exists: false, unlocked: false, address: null, backup: null, lockAfterMinutes: 15, publicRecordExists: false });
     const backup = join(backups, "dogfood-wallet-backup-20261209.boxw");
     const status = await store.create(PASSPHRASE, backup);
     const device = deviceBytes(dataDir);
@@ -277,7 +277,7 @@ describe("setup", () => {
       kdf: { name: "scrypt", n: MIN_SCRYPT_N, r: SCRYPT_COST.r, p: SCRYPT_COST.p },
     });
     const opened = await openWalletContainer(saved, PASSPHRASE);
-    expect(status).toEqual({ exists: true, unlocked: true, address: opened.bsv.address, backup: { savedAt: NOW, path: resolve(backup), changesBehind: 0 }, lockAfterMinutes: 15 });
+    expect(status).toEqual({ exists: true, unlocked: true, address: opened.bsv.address, backup: { savedAt: NOW, path: resolve(backup), changesBehind: 0 }, lockAfterMinutes: 15, publicRecordExists: true });
     expect(publicView(opened)).toEqual({
       archive: [], boxSeed: "<taken out>", bsv: { address: opened.bsv.address }, createdAt: NOW, ledger: [], lines: [], nextLine: 0, payloadVersion: 1, registry: [], revision: 0,
     });
@@ -344,7 +344,7 @@ describe("unlock and lock", () => {
     const before = toHex(deviceBytes(dataDir));
     const recordBefore = readFileSync(join(dataDir, RECORD), "utf8");
     store.lock();
-    expect(store.status()).toEqual({ exists: true, unlocked: false, address: null, backup: { savedAt: NOW, path: expect.any(String), changesBehind: 0 }, lockAfterMinutes: 15 });
+    expect(store.status()).toEqual({ exists: true, unlocked: false, address: null, backup: { savedAt: NOW, path: expect.any(String), changesBehind: 0 }, lockAfterMinutes: 15, publicRecordExists: true });
     await refusal(store.unlock(WRONG), "WRONG_PASSWORD", /Wrong password, or the wallet file on this computer is damaged/, "a wrong password");
     expect(toHex(deviceBytes(dataDir))).toBe(before);
     expect(readFileSync(join(dataDir, RECORD), "utf8")).toBe(recordBefore);
@@ -942,7 +942,7 @@ describe("restoreFrom", () => {
       { boxId: null, index: 1, keyIds: [], label: "", receiveKeyId: keyIdByHand(seed, 1), startGen: null, state: "issued" },
     ]);
     expect(publicView(reopened)).toMatchObject({ nextLine: 2, revision: 3, registry: [boxRecord(3)] });
-    expect(store2.status()).toEqual({ exists: true, unlocked: true, address, backup: { savedAt: NOW, path: resolve(backup), changesBehind: 0 }, lockAfterMinutes: 15 });
+    expect(store2.status()).toEqual({ exists: true, unlocked: true, address, backup: { savedAt: NOW, path: resolve(backup), changesBehind: 0 }, lockAfterMinutes: 15, publicRecordExists: true });
     const next = await store2.receiveId("after the restore");
     expect(next.line).toBe(2);
     expect(sameBytes(utf8(next.keyId), utf8(keyIdByHand(seed, 2)))).toBe(true);
@@ -1203,7 +1203,7 @@ describe("erase", () => {
     });
     expect(store.erase()).toEqual([]);
     expect(told).toBe(1);
-    expect(store.status()).toEqual({ exists: false, unlocked: false, address: null, backup: null, lockAfterMinutes: 15 });
+    expect(store.status()).toEqual({ exists: false, unlocked: false, address: null, backup: null, lockAfterMinutes: 15, publicRecordExists: false });
     expect(existsSync(join(dataDir, DEVICE))).toBe(false);
     expect(existsSync(join(dataDir, RECORD))).toBe(false);
     expect(readdirSync(dataDir)).toEqual(["copies"]);
@@ -1265,7 +1265,7 @@ describe("a setup that fails leaves nothing behind", () => {
     await refusal(store.create(PASSPHRASE, backup), "PROOF_FAILED", /The backup did not restore: .*did not read back as it was written.*No wallet was kept/s, "a backup changed after it was written");
     expect(readdirSync(dataDir)).toEqual([]);
     expect(readdirSync(backups)).toEqual([]);
-    expect(store.status()).toEqual({ exists: false, unlocked: false, address: null, backup: null, lockAfterMinutes: 15 });
+    expect(store.status()).toEqual({ exists: false, unlocked: false, address: null, backup: null, lockAfterMinutes: 15, publicRecordExists: false });
     refusalNow(() => store.withSeed(() => 1), "LOCKED", /locked/, "the seed after a failed setup");
     // the data directory is usable again
     const again = openStore(dataDir);
@@ -1340,6 +1340,65 @@ describe("a setup that fails leaves nothing behind", () => {
     await refusal(store.create(PASSPHRASE, backup), "LOCKED", /locked while/, "a lock during the proof");
     expect(readdirSync(dataDir)).toEqual([]);
     expect(existsSync(backup)).toBe(false);
+  });
+});
+
+// ---- what the service reads -------------------------------------------------------------------------------------
+
+describe("what the service reads from the store", () => {
+  test("status says whether the public record exists: none before setup and after an erase, one after setup, a lock and a restore", async () => {
+    const dataDir = temp();
+    const store = openStore(dataDir);
+    expect(store.status().publicRecordExists).toBe(false);
+    const backup = join(temp(), "w.boxw");
+    expect((await store.create(PASSPHRASE, backup)).publicRecordExists).toBe(true);
+    store.lock();
+    expect(store.status().publicRecordExists).toBe(true);
+    // the record removed behind the wallet file's back: a store opened after that says there is none
+    unlinkSync(join(dataDir, RECORD));
+    expect(store.status().publicRecordExists).toBe(true);
+    const reopened = openStore(dataDir);
+    expect(reopened.status().publicRecordExists).toBe(false);
+    expect((await reopened.unlock(PASSPHRASE)).publicRecordExists).toBe(false);
+    reopened.erase();
+    expect(reopened.status().publicRecordExists).toBe(false);
+    // a restored wallet has its record
+    const other = temp();
+    const restored = openStore(other);
+    await restored.restoreFrom(backup, PASSPHRASE);
+    expect(restored.status().publicRecordExists).toBe(true);
+  });
+
+  test("records hands out the key counter, the line map and the mirrored lists, as copies, only while unlocked", async () => {
+    const { store, dataDir } = await wallet();
+    store.lock();
+    refusalNow(() => store.records(), "LOCKED", /locked/, "records while locked");
+    await store.unlock(PASSPHRASE);
+    expect(store.records()).toEqual({ nextLine: 0, lines: [], ledger: [], archive: [] });
+    const id = await store.receiveId("first");
+    const move = signedMove(1);
+    await store.update({ registry: [boxRecord(1)], ledger: [move.ledger], archive: [move.archive] });
+    const records = store.records();
+    const expected: WalletRecords = {
+      nextLine: 1,
+      lines: [{ boxId: null, index: 0, keyIds: [], label: "first", receiveKeyId: id.keyId, startGen: null, state: "issued" }],
+      ledger: [move.ledger],
+      archive: [move.archive],
+    };
+    expect(records).toEqual(expected);
+    // nothing secret is among them
+    const opened = await openOnes(dataDir);
+    const shown = JSON.stringify(records);
+    expect(shown.includes(opened.boxSeed)).toBe(false);
+    expect(shown.includes(opened.bsv.wif)).toBe(false);
+    expect(shown.includes(toHex(fromHex(opened.boxSeed)))).toBe(false);
+    // copies: what the caller does with them does not reach the wallet
+    records.lines.push({ boxId: null, index: 9, keyIds: [], label: "changed", receiveKeyId: "00".repeat(32), startGen: null, state: "issued" });
+    records.ledger.length = 0;
+    records.archive[0]!.tx = "00";
+    records.nextLine = 99;
+    expect(store.records()).toEqual(expected);
+    expect((await openOnes(dataDir)).ledger).toEqual([move.ledger]);
   });
 });
 
