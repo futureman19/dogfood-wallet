@@ -299,6 +299,7 @@ function steps(): DriveStep[] {
     { text: "Signed move" },
     { shot: "detail-pending" },
     { click: "Where is my move?" }, { text: "Signed and exported, not broadcast by this app." },
+    { text: 'I sent the signed file with another tool and it confirmed — apply it here' }, { text: 'This records what you say happened. This wallet did not see it on the chain.' },
     { notext: "Check the chain" }, { shot: "status-exported" }, { click: "Back to the Box" },
     { click: "Ledger" },
     { text: "released" },

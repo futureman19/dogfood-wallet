@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { startWatch } from '../../src/boxsv/core/chain';
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { assertDriveJourney, launchDrive, prepareDriveJourney, ownerMoveJourney } from "./drive-journey";
@@ -53,6 +54,25 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         expect(code).toBe(0);
         expect(details.checks.drive).toBe('ok');
         for(const box of JSON.parse(readFileSync(join(ownerDir,'registry.json'),'utf8')).boxes) expect(box.pending).toMatchObject({watch:null,broadcastAt:null});
+        // Restart with a disposable persisted watch. No network or broadcast operation.
+        const registryPath = join(ownerDir, 'registry.json');
+        const registry = JSON.parse(readFileSync(registryPath, 'utf8'));
+        const [watched, outside] = registry.boxes;
+        const p = watched.pending;
+        p.broadcastAt = p.signedAt;
+        p.watch = startWatch({boxId:watched.boxId,spent:watched.outpoint,txid:p.txid,successor:{gen:p.successor.gen,owner:p.targetKeyId},broadcastAt:Date.parse(p.broadcastAt)});
+        writeFileSync(registryPath, JSON.stringify(registry));
+        const apply = 'I sent the signed file with another tool and it confirmed — apply it here';
+        const provenance = 'Applied on your word · not checked by this wallet';
+        writeFileSync(owners.stepsPath, JSON.stringify([{wait:600},{click:watched.label},{click:'Where is my move?'},{text:'Check the chain'},{notext:apply},{shot:'status-watched'},{click:'Back to the Box'},{click:'Boxes'},{click:outside.label},{click:'Where is my move?'},{text:apply},{notext:'Check the chain'},{click:apply},{text:provenance},{text:'Download signed file'},{shot:'status-owner-applied'},{click:'Ledger'},{text:provenance}]));
+        const statusResult = join(parent,'status-result.json');
+        const statusCode = await launchDrive(ELECTRON,[...OFFLINE,ENTRY],{dataDir:ownerDir,resultPath:statusResult,journey:owners,shots});
+        const status = JSON.parse(readFileSync(statusResult,'utf8'));
+        if (status.checks.drive !== 'ok') console.error(status);
+        expect(statusCode).toBe(0);
+        expect(status.checks.drive).toBe('ok');
+        const applied = JSON.parse(readFileSync(registryPath,'utf8')).boxes[1];
+        expect(applied.history.at(-1).signedHex).toBe(readFileSync(outside.pending.exportedTo,'utf8'));
       } finally {
         journey.destroy();
         rmSync(parent, { recursive: true, force: true });

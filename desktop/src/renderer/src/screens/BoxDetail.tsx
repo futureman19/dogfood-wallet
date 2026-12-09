@@ -32,7 +32,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
 
   const pending = box.pending;
   const canExport = pending !== null && (pending.ledgerState === "signed" || pending.ledgerState === "released" || pending.keyId === null);
-  const canApply = pending !== null && (pending.keyId === null || pending.ledgerState === "released");
+  const canApply = !!pending?.exportedTo && !pending.watch && !pending.broadcastAt && (pending.keyId === null || pending.ledgerState === "released");
   // the broadcast switch (Settings, off by default); settings are loaded before this screen renders
   const allowBroadcast = settings?.allowBroadcast === true;
 
@@ -68,6 +68,9 @@ export function BoxDetail({ boxId }: { boxId: string }) {
   if (showStatus && pending) return <section className="panel">
     <p className="eyebrow">History / Move status</p><Title>Where is my move?</Title>
     <MoveStatus pending={pending} />
+    {actionError ? <ErrorBox error={actionError} /> : null}
+    {pending.watch && <button disabled={busy || !canCheckChain(pending)} onClick={checkChain}>Check the chain</button>}
+    {canApply && <><button disabled={busy} onClick={() => run(() => api.invoke('applyConfirmedMove', { boxId }))}>I sent the signed file with another tool and it confirmed — apply it here</button><p>This records what you say happened. This wallet did not see it on the chain.</p></>}
     {pending.watch && !pending.watch.terminal && <p>Submission is not confirmation. {pending.keyId ? 'Leave the key marked used. Do not sign again.' : 'This purchase does not use an owner signing key.'}</p>}
     <button onClick={() => setShowStatus(false)}>Back to the Box</button>
   </section>;
@@ -206,9 +209,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
                 {CHECK_CHAIN_LABEL}
               </button>
             ) : null}
-            <button disabled={busy || !canApply} onClick={() => run(() => api.invoke("applyConfirmedMove", { boxId }))}>
-              I broadcast it outside this app and it confirmed - apply
-            </button>
+
           </div>
           <p className="muted small">
             {pending.watch
@@ -261,7 +262,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
             <tbody>
               {box.history.map((h) => (
                 <tr key={h.txid}>
-                  <td>{h.action}</td>
+                  <td>{h.action}{h.via === 'owner' && <p>Applied on your word · not checked by this wallet</p>}{h.signedHex && <a download={`${h.txid}.hex`} href={`data:text/plain;charset=utf-8,${h.signedHex}`}>Download signed file</a>}</td>
                   <td className="mono">{short(h.txid)}</td>
                   <td className="mono">{short(h.toKeyId)}</td>
                   <td className="small"><time dateTime={h.at}>{new Date(h.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time></td>

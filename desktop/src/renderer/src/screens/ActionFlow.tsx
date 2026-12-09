@@ -142,19 +142,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
     }
   };
 
-  const doApply = async () => {
-    setBusy(true);
-    setRefusal(null);
-    try {
-      await api.invoke("applyConfirmedMove", { boxId });
-      refreshBoxes();
-      go({ name: "box", boxId });
-    } catch (e) {
-      setRefusal(e);
-    } finally {
-      setBusy(false);
-    }
-  };
+
 
   if (error) return <ErrorBox error={error} />;
   if (!box) return <p className="muted">Loading…</p>;
@@ -373,9 +361,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
                 {CHECK_CHAIN_LABEL}
               </button>
             ) : null}
-            <button className="primary" disabled={busy} onClick={doApply}>
-              It confirmed - apply the move
-            </button>
+
           </div>
           <p className="muted small">
             {box.pending?.watch

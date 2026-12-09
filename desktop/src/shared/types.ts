@@ -86,6 +86,9 @@ export interface PendingMoveDto {
 }
 
 export interface HistoryEntry {
+  via?: 'owner' | 'chain';
+  signingKey?: string | null;
+  signedHex?: string;
   action: BoxAction;
   txid: string;
   fromTxid: string;
