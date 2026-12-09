@@ -281,3 +281,26 @@ body.danger.decision .actions a:first-child{background:var(--ember);border-color
 /* the coming-soon frame keeps its text column wide at any width */
 .teaser{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
 .world-wrap svg{width:100%;max-width:560px;height:auto}
+
+/* wallet setup, backup, restore and start-over (D20) */
+.form-panel{max-width:680px}
+.form-panel>p{margin:0 0 16px}
+.form-panel>p.muted{margin-top:-6px}
+.warn-box{background:rgba(240,116,79,.1);border-left:3px solid var(--ember);color:#F6CDBE;padding:12px 14px;border-radius:0 8px 8px 0;margin:0 0 18px}
+.ok-box{background:rgba(63,227,137,.08);border-left:3px solid var(--mint);color:var(--ivory);padding:12px 14px;border-radius:0 8px 8px 0;margin:0 0 18px}
+.field{display:grid;gap:6px;margin:0 0 16px}
+.field label{font:600 13.5px/1.2 var(--sans);color:var(--fog)}
+.field input,.field .value{display:flex;align-items:center;width:100%;max-width:520px;height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--night);color:var(--ivory);font:500 15.5px/1 var(--mono);overflow:hidden;white-space:nowrap}
+.field .value.readonly{color:var(--fog)}
+.field small{color:var(--dim);font-size:13px}
+.check{display:flex;gap:12px;align-items:flex-start;margin:6px 0 18px;color:var(--ivory);font-size:14.5px}
+.check i{flex:none;width:20px;height:20px;margin-top:1px;border-radius:6px;border:1px solid var(--line);background:var(--night)}
+.check i.on{background:var(--mint);border-color:var(--mint)}
+.steps{margin:0 0 4px;padding:0;list-style:none;display:grid;gap:10px}
+.steps li{display:grid;grid-template-columns:28px 1fr;gap:12px;align-items:start}
+.steps li b{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;border:1px solid var(--line);color:var(--brass);font:500 13px/1 var(--mono)}
+.form-panel .kv{margin:0 0 6px}
+.form-panel .kv>div{grid-template-columns:170px minmax(0,1fr);border-top:1px dashed var(--line);padding:12px 0}
+.form-panel .kv>div:first-child{border-top:0}
+.form-panel .kv dt{color:var(--fog)}
+.form-panel .kv dd{font-family:var(--mono);font-size:15px;word-break:break-all}
