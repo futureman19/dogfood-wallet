@@ -12,9 +12,8 @@ export function Safety({initial}:{initial:'safety'|'agents'}){
  useEffect(()=>{document.querySelector('#desk-main')?.scrollTo(0,0)},[page]);
  if(!p)return <p role="status">{error||'Opening spending rules…'}</p>;
  const {vault:v,agent:a,candidate:c,daily,perPayment,approved}=p;
- const nav=(label:string,target:Page)=><button onClick={()=>go(target)}>{label}</button>;
- const decide=(label:string,action:RuleAction,target:Page)=><button disabled={busy} onClick={async()=>{lock(true);try{set(await api.invoke('fixtureDecision',{action,revision:p.revision}));go(target)}catch(e){fail(String(e))}finally{lock(false)}}}>{label}</button>;
- const back=nav('Back to spending rules','safety');
+ const nav=(label:string,target:Page)=><button className={'btn '+(target==='stop'?'danger':target==='request'||page==='stopped'?'primary':page==='request'?'text':'ghost')} onClick={()=>go(target)}>{label}</button>;
+ const decide=(label:string,action:RuleAction,target:Page)=><button className={'btn '+(action==='stop'?'danger':action.startsWith('deny')?'danger-ghost':'primary')} disabled={busy} onClick={async()=>{lock(true);try{set(await api.invoke('fixtureDecision',{action,revision:p.revision}));go(target)}catch(e){fail(String(e))}finally{lock(false)}}}>{label}</button>;
  const receipt=p.receipt??p.exampleReceipt;
  let title:string,eye='Safety',body:ReactNode,actions:ReactNode;
  switch(page){
@@ -40,6 +39,12 @@ export function Safety({initial}:{initial:'safety'|'agents'}){
  case 'added':eye='Safety / Decision';title='Recipient added';body=`${c} is now an approved recipient for ${v}. No payment was made.`;break;
  case 'removed':eye=`Safety / ${v}`;title='Recipient removed';body=approved.length?`Still approved: ${approved.join(', ')}. No past payment changes.`:'No recipients remain approved for ordinary agent payments. An empty list is not permission to pay anyone.';break;
  }
- const agentPage=['agents','request','permit','revoked','denied','receipt'].includes(page);
- return <section className="safety-view" data-safety={page}><small>Offline training policy · No real funds or permissions</small><div className="ey">{eye}</div><h1>{title}</h1>{page==='safety'?body:page==='request'?<>{body}<p>{p.stopped&&<strong>Spending stopped. </strong>}Permission is not a payment. Stopped spending stays stopped.</p><div className="actions">{actions}</div></>:<article className="panel">{body}<div className="actions">{actions}</div></article>}{agentPage?(page!=='agents'&&nav('Back to your agents','agents')):page!=='safety'&&back}{error&&<p role="alert">{error}</p>}</section>;
+ const ticket=['stop','raise','limit','recipient'].includes(page);
+ return <section className={'safety-view'+(ticket||page==='request'?' decision':'')} data-safety={page}>
+   <small>Offline training policy · No real funds or permissions</small><div className="ey">{page==='raise'||page==='recipient'?'Agents / Example request':eye}</div><h1>{title}</h1>
+   {page==='safety'?body:<>
+     {page==='request'?<>{body}<p>{p.stopped&&<strong>Spending stopped. </strong>}Permission is not a payment. Stopped spending stays stopped.</p></>:
+       <article className={ticket?'panel move-ticket agent-ticket':'panel'}>{ticket&&<><span className="agent-stub">{page==='raise'||page==='recipient'?a:v}</span><span className="agent-stamp">Needs you</span></>}{body}</article>}
+     {actions&&<div className="actions">{actions}</div>}
+   </>}{error&&<p role="alert">{error}</p>}</section>;
 }

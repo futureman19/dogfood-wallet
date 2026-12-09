@@ -135,7 +135,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
       ) : null}
       <section className="panel"><span className="box-seal" aria-hidden="true">◇</span><h2>{({PACKED:"Packed · Not sealed yet",SEALED:`Sealed · Seal #${box.state.sealNo} intact`,OPENED:`Opened · Seal #${box.state.sealNo} permanently broken`})[box.state.phase]}</h2>
         <h3>Inside this Box</h3><p>{box.outpoint.satoshis} sats. No item list supplied; a contents fingerprint is not proof that a particular card is inside.</p>
-        <p>Matches the official fixture collection · Not a real collectible</p><p>Value inside: {box.outpoint.satoshis} sats · {box.state.price === '0' ? 'Not listed' : `Listed for ${box.state.price} sats`}</p><p className="muted small">Certificate and chain history not verified.</p>
+        <p>{box.official?'Matches the official fixture collection':'Does not match the official fixture collection'} · Not a real collectible</p><p>Tier: Quantum-Sealed design · Value inside: {box.outpoint.satoshis} sats · {box.state.price === '0' ? 'Not listed' : `Listed for ${box.state.price} sats`}</p>{box.state.phase==='OPENED' && <p>{box.backupVerified?'Current key backup verified on this device.':'No verified backup for the current key on this device.'}</p>}<p className="muted small">Certificate and chain history not verified.</p>
       </section>
       {box.official && box.state.phase === 'SEALED' && <div className="actions"><button onClick={() => setExplainer('unavailable')}>Why can't I withdraw?</button><button onClick={() => setExplainer('protection')}>Understand the protection</button></div>}
       <details className="panel">
