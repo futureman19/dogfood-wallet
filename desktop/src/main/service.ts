@@ -11,7 +11,7 @@ import { feeQuoteDecision, planMove, verifyPlan, type BoxPlan, type MoveRequest,
 import { parseBoxScript, recogniseBox, type BoxState, type BoxTemplate } from "../../../src/boxsv/core/state";
 import { ChainError, checkWatchState, isWatchTerminal, startWatch, watchSpend, type ChainReader, type WatchState, type WatchStep } from "../../../src/boxsv/core/chain";
 import { deriveBoxKey, deriveKeyId, type BoxLineMatch, type BoxOwnerOutput } from "../../../src/boxsv/core/derive";
-import type { ArchiveEntry, WalletBoxRecord, WalletPayload } from "../../../src/boxsv/core/wallet-container";
+import type { ArchiveEntry, LineRecord, WalletBoxRecord, WalletPayload } from "../../../src/boxsv/core/wallet-container";
 import type {
   BackupBoxRequest, BackupDto, BackupVariantName, BoxAction, BoxDto, BoxStateDto, BroadcastDto, ExportedDto, FeeInputRequest, FeeQuoteDto, HistoryEntry,
   ImportBoxFromChainRequest, ImportBoxRequest, KeyDto, LedgerEntryDto, LedgerStatusDto, PendingMoveDto, PhaseName, PlanDto, PlanRequest, ReceiveRequest, SettingsDto, SignRequest,
@@ -728,8 +728,8 @@ export class BoxsvService {
       outpoint: { txid, vout: req.vout, satoshis: satoshis.toString() }, scriptHex, parentTxHex: parent.toHex(),
       official: true, officialReasons: [], holder: "unverified", pending: null, history: [], importedAt: at, updatedAt: at,
     };
-    // ---- wallet mode: the Box is bound to one of the wallet's key lines, which decides whether this wallet can sign for it ----
-    if (this.wallet !== null) this.bindToLine(stored, existing, parsed.state);
+    // ---- wallet mode: the Box is bound to one of the wallet's key lines, which decides whether this wallet can sign for it; a preview binds nothing ----
+    if (this.wallet !== null) this.bindToLine(stored, existing, parsed.state, !preview);
     if (preview) return this.toBoxDto(stored);
     if (existing) this.registry.boxes[this.registry.boxes.indexOf(existing)] = stored;
     else this.registry.boxes.push(stored);
@@ -984,7 +984,8 @@ export class BoxsvService {
   private blockersFor(box: StoredBox, plan: BoxPlan): string[] {
     const state = this.stateOf(box);
     const blockers: string[] = [];
-    if (box.holder !== "self" && box.holder !== "unverified") blockers.push("this Box was moved to a key this wallet does not hold");
+    // wallet mode: a claim is made for a Box someone else holds (no key of this wallet signs it), so a Box this wallet cannot sign for is no blocker for a claim
+    if ((this.wallet === null || plan.method !== "claim") && box.holder !== "self" && box.holder !== "unverified") blockers.push("this Box was moved to a key this wallet does not hold");
     if (plan.method === "claim") return blockers;
     const ledgerState = this.ledgerStateOf(state.owner);
     if (ledgerState) blockers.push(ledgerBlocker(ledgerState));
@@ -1003,9 +1004,11 @@ export class BoxsvService {
     const box = this.box(req.boxId);
     if (box.lost) refuse("LOST", `this Box was raced away and is no longer where this wallet recorded it: ${box.lost.reason}`);
     if (box.pending) refuse("PENDING", `${box.boxId} has a signed move that was not applied yet; export it and apply the confirmed move before planning another`);
-    // ---- wallet mode: the wallet must be unlocked and the Box held on one of its key lines; the next owner is computed there, not chosen ----
+    // ---- wallet mode: the wallet must be unlocked, and the next owner is computed there, not chosen ----
     const walletTarget = this.wallet !== null ? await this.walletPlan(box, req) : null;
-    if (box.holder !== "self" && box.holder !== "unverified") refuse("HOLDER", `${box.boxId} was moved to a key this wallet does not hold`);
+    // wallet mode: a claim is made for a Box someone else holds (no key of this wallet signs it), so the Box need not be held here
+    const claiming = this.wallet !== null && (req.action as BoxAction) === "claim";
+    if (!claiming && box.holder !== "self" && box.holder !== "unverified") refuse("HOLDER", `${box.boxId} was moved to a key this wallet does not hold`);
     const state = this.stateOf(box);
     const action = req.action as BoxAction;
     const targetKeyId = walletTarget?.targetKeyId ?? (typeof req.targetKeyId === "string" ? req.targetKeyId.trim().toLowerCase() : "");
@@ -1076,13 +1079,21 @@ export class BoxsvService {
     const box = this.box(entry.boxId);
     if (box.lost) refuse("LOST", `this Box was raced away and is no longer where this wallet recorded it: ${box.lost.reason}`);
     if (box.pending) refuse("PENDING", "a signed move is already waiting; this app never signs a Box twice");
-    if (box.holder !== "self" && box.holder !== "unverified") refuse("HOLDER", "this Box was moved to a key this wallet does not hold");
+    // wallet mode: a claim is made for a Box someone else holds (no key of this wallet signs it), so the Box need not be held here
+    const claiming = this.wallet !== null && plan.method === "claim";
+    if (!claiming && box.holder !== "self" && box.holder !== "unverified") refuse("HOLDER", "this Box was moved to a key this wallet does not hold");
     const spent = plan.spent;
     if (!spent || spent.txid !== box.outpoint.txid || spent.vout !== box.outpoint.vout) refuse("STATE", "the Box's outpoint changed since this plan was made: plan again");
     const state = this.stateOf(box);
-    // ---- wallet mode: the record's key must be the key of its line, the plan must move the Box to the next key of that line, and the chain must prove the record. Nothing is reserved before that ----
-    const walletKey = this.wallet !== null ? await this.walletGate(box, plan) : null;
-    this.targetPolicy(plan.action as BoxAction, plan.successor.owner, entry.acknowledgeExternal, walletKey?.ours);
+    // ---- wallet mode: the record's key must be the key of its line, the plan must move the Box to the next key of that line, and the chain must prove the record. Nothing is reserved before that. A claim derives no key and is not signed by an owner, so the chain check does not run for it: its target is checked instead (walletClaimGate) ----
+    let claimLine: number | null = null;
+    let walletKey: { line: number; keyIndex: number; ours: boolean } | null = null;
+    if (this.wallet !== null) {
+      if (plan.method === "claim") claimLine = this.walletClaimGate(box, plan);
+      else walletKey = await this.walletGate(box, plan);
+    }
+    const walletOurs = this.wallet === null ? undefined : plan.method === "claim" ? claimLine !== null : walletKey?.ours === true;
+    this.targetPolicy(plan.action as BoxAction, plan.successor.owner, entry.acknowledgeExternal, walletOurs);
     const isClaim = plan.method === "claim";
     if (!isClaim) {
       const used = this.ledgerStateOf(state.owner);
@@ -1113,6 +1124,8 @@ export class BoxsvService {
           targetKeyId: plan.successor.owner, successor, claimTxHex: receipt.txHex, signedAt, exportedTo: null, exportedAt: null, watch: null, broadcastAt: null,
         };
         this.event("claim.signed", { boxId: box.boxId, txid: receipt.txid, bytes: receipt.bytes, feeSats: pending.feeSats, targetKeyId: pending.targetKeyId });
+        // ---- wallet mode: the claim puts the Box on the receive key of one of this wallet's lines: that line is the Box's from the successor generation (specification 7.3 step 4), written into the wallet before the claim is kept ----
+        if (this.wallet !== null && claimLine !== null) this.bindLineOf(box.boxId, claimLine, plan.successor.gen);
       } else {
         // the key is restored for this call only; the core reserves it BEFORE the secret is opened
         // wallet mode: the key is DERIVED from the seed for this call only, inside the store's withSeed (the seed copy is zeroed when the callback returns)
@@ -1286,7 +1299,10 @@ export class BoxsvService {
     const { pending, txHex } = this.signedBytesOf(box, true);
     const output = Transaction.fromHex(txHex).outputs[0];
     if (!output) refuse("STATE", "the archived transaction has no Box output");
-    this.moveForward(box, pending, 0, toHex(Uint8Array.from(output.lockingScript.toBinary())), BigInt(output.satoshis ?? 0), txHex, "owner");
+    const scriptHex = toHex(Uint8Array.from(output.lockingScript.toBinary()));
+    // ---- wallet mode: a move that puts the Box on a line of this wallet binds that line in the wallet first, before the record is touched (bindArrival) ----
+    if (this.wallet !== null) this.bindArrival(box, pending, scriptHex);
+    this.moveForward(box, pending, 0, scriptHex, BigInt(output.satoshis ?? 0), txHex, "owner");
     return this.toBoxDto(box);
   }
 
@@ -1433,8 +1449,11 @@ export class BoxsvService {
       if (!output || toHex(Uint8Array.from(output.lockingScript.toBinary())) !== located.scriptHex) {
         refuse("STATE", "the archived transaction does not carry, at the output the chain shows, what the watch located; nothing was applied");
       }
-      // ---- wallet mode: the wallet can have locked while the chain was asked; the record is not touched before it is checked again ----
-      if (this.wallet !== null) this.needWallet();
+      // ---- wallet mode: the wallet can have locked while the chain was asked; the record is not touched before it is checked again. A move that puts the Box on a line of this wallet binds that line in the wallet first (bindArrival) ----
+      if (this.wallet !== null) {
+        this.needWallet();
+        this.bindArrival(box, pending, located.scriptHex);
+      }
       this.moveForward(box, pending, located.vout, located.scriptHex, BigInt(output.satoshis ?? 0), txHex, "chain");
       if (this.wallet !== null) await this.mirrorSettled();
       return this.toBoxDto(box);
@@ -1968,12 +1987,14 @@ export class BoxsvService {
    * (ownerSequenceOf), not the chain walk of specification 3.6.
    *
    * `held` makes the Box this wallet's to move: the record carries its line, its start generation
-   * and its key index. `left`, `none` and `conflict` make it a Box this wallet cannot sign for:
-   * `holder: "external"`, with the reason "locked — this wallet cannot sign for it". A `held` Box
-   * whose line another Box of this wallet holds already is such a Box too (specification 7.7): one
-   * key line holds one Box, and the second is never signed.
+   * and its key index, and, where the wallet's line map holds that line, the line is marked bound to
+   * the Box from that generation (specification 7.3 step 3; wallet-store.ts bindLine). A preview
+   * (`record` false) binds nothing into the wallet. `left`, `none` and `conflict` make it a Box this
+   * wallet cannot sign for: `holder: "external"`, with the reason "locked — this wallet cannot sign
+   * for it". A `held` Box whose line another Box of this wallet holds already is such a Box too
+   * (specification 7.7): one key line holds one Box, and the second is never signed.
    */
-  private bindToLine(box: StoredBox, existing: StoredBox | undefined, state: BoxState): void {
+  private bindToLine(box: StoredBox, existing: StoredBox | undefined, state: BoxState, record: boolean): void {
     this.needWallet();
     const history = ownerSequenceOf(existing, state, box.outpoint.txid);
     let verdict: BoxLineMatch;
@@ -1988,16 +2009,9 @@ export class BoxsvService {
     }
     const at = this.now().toISOString();
     const gen = state.gen.toString();
-    // one key line holds one Box (specification 7.7): a line that another Box of this wallet holds already
-    // is not this Box's, whether the registry says so or the wallet's line map does
-    const heldElsewhere = (line: number): string | null => {
-      const other = this.registry.boxes.find((b) => b !== existing && this.heldOnLine(b) && b.binding?.kind === "held" && b.binding.line === line);
-      if (other) return other.label || other.boxId;
-      const boundTo = this.withWallet((store) => store.records().lines.find((issued) => issued.index === line)?.boxId ?? null);
-      return boundTo !== null && boundTo !== box.boxId ? boundTo : null;
-    };
     if (verdict.kind === "held") {
-      const taken = heldElsewhere(verdict.lineIndex);
+      // one key line holds one Box (specification 7.7): a line that another Box of this wallet holds already is not this Box's
+      const taken = this.lineTakenBy(verdict.lineIndex, existing);
       if (taken !== null) {
         box.holder = "external";
         box.binding = { kind: "conflict", line: verdict.lineIndex, startGen: null, keyIndex: null, gen, reason: LOCKED, detail: `key line ${verdict.lineIndex} of this wallet is bound to another Box of this wallet (${taken}): one key line holds one Box`, boundAt: at };
@@ -2006,6 +2020,8 @@ export class BoxsvService {
       // by compare only: the key of the line at the key index is the owner the Box has on chain
       const ownerKeyId = this.withWallet((store) => store.withSeed((seed) => deriveKeyId(seed, verdict.lineIndex, verdict.keyIndex)));
       if (ownerKeyId === state.owner) {
+        // the line is the Box's from the generation it arrived at: written into the wallet before the record is kept
+        if (record) this.bindLineOf(box.boxId, verdict.lineIndex, verdict.startGen);
         box.holder = "self";
         box.binding = {
           kind: "held", line: verdict.lineIndex, startGen: verdict.startGen.toString(), keyIndex: verdict.keyIndex, gen, reason: "",
@@ -2021,7 +2037,7 @@ export class BoxsvService {
     if (verdict.kind === "left") {
       box.binding = { kind: "left", line: verdict.lineIndex, startGen: verdict.startGen.toString(), keyIndex: null, gen, reason: LOCKED, detail: `it was on key line ${verdict.lineIndex} of this wallet and is no longer on the keys of that line (it left the line, or its history on this device is incomplete)`, boundAt: at };
     } else if (verdict.kind === "conflict") {
-      const taken = heldElsewhere(verdict.lineIndex);
+      const taken = this.lineTakenBy(verdict.lineIndex, existing);
       box.binding = { kind: "conflict", line: verdict.lineIndex, startGen: null, keyIndex: null, gen, reason: LOCKED, boundAt: at, detail: taken !== null
         ? `key line ${verdict.lineIndex} of this wallet is bound to another Box of this wallet (${taken}): one key line holds one Box`
         : `the receive key of key line ${verdict.lineIndex} occurs twice in the Box's history as this device recorded it, so that key was consumed by its first stay` };
@@ -2033,14 +2049,21 @@ export class BoxsvService {
   /**
    * Wallet mode, at plan: the next owner of an action that keeps the Box is the next key of the Box's
    * line, deriveKeyId(seed, line, keyIndex + 1); a request that names another one is refused. For a
-   * transfer it is one of this wallet's issued receive keys, or an external key the owner confirms
-   * (targetPolicy refuses that without the confirmation). A claim buys a Box from someone else: none
-   * is made in wallet mode here.
+   * transfer, and for a claim (specification 3.5 and 7.3 step 4), it is a receive key of this wallet
+   * whose line is free; for a transfer it may also be an external key the owner confirms (targetPolicy
+   * refuses that without the confirmation). A claim buys a Box from someone else: no key of this
+   * wallet signs it, so the Box need not be held here; the line the claim puts the Box on is bound to
+   * it when the claim is made.
    */
   private async walletPlan(box: StoredBox, req: PlanRequest): Promise<{ targetKeyId: string; ours: boolean }> {
     await this.walletReady();
     const action = req.action as BoxAction;
-    if (action === "claim") refuse("STATE", "buying a listed Box (a claim) is not built in wallet mode: its next owner would have to be an issued receive key of this wallet, and that is not wired here. Nothing was planned.");
+    if (action === "claim") {
+      const targetKeyId = typeof req.targetKeyId === "string" ? req.targetKeyId.trim().toLowerCase() : "";
+      if (!isHex32(targetKeyId)) refuse("ARGUMENT", "the next owner's key ID (32 bytes of hex) is required");
+      if (targetKeyId === "00".repeat(32)) refuse("ARGUMENT", "the next owner's key ID must be non-zero: every Box transaction rotates the key");
+      return { targetKeyId, ours: this.freeLine(targetKeyId, box) };
+    }
     const binding = this.heldBinding(box);
     if (action !== "transfer") {
       const next = this.nextKeyOf(binding);
@@ -2054,9 +2077,66 @@ export class BoxsvService {
     const line = this.withWallet((store) => store.records().lines.find((issued) => issued.receiveKeyId === targetKeyId) ?? null);
     if (line === null) return { targetKeyId, ours: false };
     if (line.index === binding.line) refuse("ARGUMENT", "that key is the receive key of the Box's own line: a Box that leaves its line comes back on a new one. Choose another receive key of this wallet, or the buyer's key.");
-    const other = this.registry.boxes.find((b) => b !== box && b.holder === "self" && b.binding?.kind === "held" && b.binding.line === line.index);
-    if (other) refuse("STATE", `that receive key belongs to key line ${line.index}, which already holds another Box of this wallet (${other.label || other.boxId}): one key line holds one Box.`);
-    return { targetKeyId, ours: true };
+    return { targetKeyId, ours: this.freeLine(targetKeyId, box) };
+  }
+
+  /**
+   * Wallet mode: whether `keyId` is the receive key of an issued line of this wallet, for a move that
+   * puts a Box on it (a transfer from another line, or a claim). Only while that line is free
+   * (requireLineFree); where it is not, the call refuses. A key that is no receive key of this wallet
+   * is another's: false, and the owner confirms it (targetPolicy).
+   */
+  private freeLine(keyId: string, box: StoredBox): boolean {
+    const line = this.withWallet((store) => store.records().lines.find((issued) => issued.receiveKeyId === keyId) ?? null);
+    if (line === null) return false;
+    this.requireLineFree(line, box, keyId);
+    return true;
+  }
+
+  /**
+   * Wallet mode: a line of this wallet may receive a Box only while it is free (specification 7.7: one
+   * key line holds one Box): no Box of this wallet holds it, no Box is bound to it in the wallet's
+   * line map, and no signed move is waiting to put a Box on it. An excluded line was never issued.
+   */
+  private requireLineFree(line: LineRecord, box: StoredBox, keyId: string): void {
+    if (line.state === "excluded") {
+      refuse("ARGUMENT", `that key is the receive key of key line ${line.index}, which this wallet excluded: it was never issued for receiving. Choose a receive key of this wallet.`);
+    }
+    const taken = this.lineTakenBy(line.index, box);
+    if (taken !== null) refuse("STATE", `that receive key belongs to key line ${line.index}, which already holds another Box of this wallet (${taken}): one key line holds one Box.`);
+    const waiting = this.registry.boxes.find((b) => b !== box && b.pending?.targetKeyId === keyId);
+    if (waiting) refuse("STATE", `a signed move of Box ${waiting.label || waiting.boxId} is waiting to put a Box on that receive key: one key line holds one Box.`);
+  }
+
+  /**
+   * Wallet mode: the Box a line is taken by, or null while the line is free: a Box of this device's
+   * records that is held on it, or the Box the wallet's line map is bound to (also on a device that
+   * was restored). `except` is the Box being placed, which does not take its own line from itself.
+   */
+  private lineTakenBy(line: number, except: StoredBox | undefined): string | null {
+    const holder = this.registry.boxes.find((b) => b !== except && this.heldOnLine(b) && b.binding?.kind === "held" && b.binding.line === line);
+    if (holder) return holder.label || holder.boxId;
+    const boundTo = this.withWallet((store) => store.records().lines.find((issued) => issued.index === line) ?? null);
+    if (boundTo === null || boundTo.state !== "bound" || boundTo.boxId === null || boundTo.boxId === except?.boxId) return null;
+    const known = this.registry.boxes.find((b) => b.boxId === boundTo.boxId);
+    return known ? known.label || known.boxId : boundTo.boxId;
+  }
+
+  /**
+   * Wallet mode: the wallet's line map says the line is the Box's, from the generation the Box arrived
+   * at (specification 7.3 steps 3 and 4). Written before anything that depends on it is kept.
+   *
+   * Only a line the map holds is written. A Box can sit on a line beyond the wallet's key counter (a
+   * backup older than that line, a second device: found through the search window of specification
+   * 3.5); that line has no record to bind, and the binding lives in the Box's record alone.
+   */
+  private bindLineOf(boxId: string, line: number, startGen: bigint | number): void {
+    if (!this.withWallet((store) => store.records().lines.some((issued) => issued.index === line))) return;
+    const generation = BigInt(startGen);
+    if (generation > BigInt(Number.MAX_SAFE_INTEGER)) {
+      refuse("STATE", `the Box arrived on key line ${line} at generation ${generation}, which is beyond what this wallet records. Nothing was written.`);
+    }
+    this.withWallet((store) => store.bindLine(line, boxId, Number(generation)));
   }
 
   /** Wallet mode: K(line, keyIndex + 1) by compare only; refused where the line has no key left. */
@@ -2078,11 +2158,20 @@ export class BoxsvService {
     const action = plan.action as BoxAction;
     const target = plan.successor.owner;
     const ownerKeyId = this.withWallet((store) => store.withSeed((seed) => deriveKeyId(seed, binding.line, binding.keyIndex)));
-    // the next owner is checked again from the record and the seed: the next key of the line, or (a transfer) an issued receive key of another line, or an external key the owner confirms
-    const ours = action === "transfer"
-      ? this.withWallet((store) => { const line = store.records().lines.find((issued) => issued.receiveKeyId === target); return line !== undefined && line.index !== binding.line; })
-      : plan.method !== "claim" && target === this.nextKeyOf(binding);
-    if (action !== "transfer" && !ours) refuse("PLAN", "this plan does not move the Box to the next key of its line: plan the action again");
+    // the next owner is checked again from the record and the seed: the next key of the line, or (a transfer) a free receive key of another line, or an external key the owner confirms
+    let ours: boolean;
+    if (action === "transfer") {
+      const line = this.withWallet((store) => store.records().lines.find((issued) => issued.receiveKeyId === target) ?? null);
+      if (line === null) ours = false;
+      else {
+        if (line.index === binding.line) refuse("PLAN", "this plan moves the Box to the receive key of its own line: plan the action again");
+        this.requireLineFree(line, box, target);
+        ours = true;
+      }
+    } else {
+      ours = plan.method !== "claim" && target === this.nextKeyOf(binding);
+      if (!ours) refuse("PLAN", "this plan does not move the Box to the next key of its line: plan the action again");
+    }
     const verdict = await checkBeforeSign(
       this.chainReader,
       { outpoint: { txid: box.outpoint.txid, vout: box.outpoint.vout, satoshis: box.outpoint.satoshis }, scriptHex: box.scriptHex },
@@ -2094,17 +2183,75 @@ export class BoxsvService {
   }
 
   /**
+   * Wallet mode, before a claim is made (specification 3.5 and 7.3 step 4): a claim carries no owner
+   * signature, so no key of this wallet is derived for it and the chain check does not run for it.
+   * What is checked is its target: a receive key of this wallet whose line is free, which this claim
+   * binds to the Box. A key of another wallet is refused by targetPolicy, as it is outside wallet
+   * mode. Returns the line that will be bound.
+   */
+  private walletClaimGate(box: StoredBox, plan: BoxPlan): number {
+    this.needWallet();
+    const target = plan.successor.owner;
+    const line = this.withWallet((store) => store.records().lines.find((issued) => issued.receiveKeyId === target) ?? null);
+    if (line === null) refuse("EXTERNAL_TARGET", `claim rotates the Box to a receive key of this wallet; ${target} is not one. Ask for a receive ID first.`);
+    this.requireLineFree(line, box, target);
+    return line.index;
+  }
+
+  /**
+   * Wallet mode: the line a move with `target` as the next owner puts the Box on, when that is the
+   * receive key of a line of this wallet other than the Box's own (a claim, or a transfer from
+   * another line); null otherwise. `taken` names the Box that holds that line already, or null.
+   */
+  private arrivalLine(box: StoredBox, target: string): { line: number; taken: string | null } | null {
+    const line = this.withWallet((store) => store.records().lines.find((issued) => issued.receiveKeyId === target) ?? null);
+    if (line === null) return null;
+    if (box.binding?.kind === "held" && line.index === box.binding.line) return null;
+    return { line: line.index, taken: this.lineTakenBy(line.index, box) };
+  }
+
+  /**
+   * Wallet mode, before a confirmed move is written into the record (both apply paths): a move that
+   * puts the Box on the receive key of a line of this wallet makes that line the Box's, from the
+   * generation it arrives at (specification 7.3 step 3). The wallet is written here, before the
+   * record is touched, so a wallet that cannot be written leaves the record as it was. A line that
+   * another Box holds is not written: the record then shows the Box as locked on it.
+   */
+  private bindArrival(box: StoredBox, pending: StoredPending, scriptHex: string): void {
+    const state = parseBoxScript(fromHex(scriptHex), this.template).state;
+    if (state.owner !== pending.targetKeyId) refuse("STATE", "the archived transaction does not move the Box to the planned key");
+    const arrival = this.arrivalLine(box, state.owner);
+    if (arrival === null || arrival.taken !== null) return;
+    this.bindLineOf(box.boxId, arrival.line, state.gen);
+  }
+
+  /**
    * Wallet mode, after a move was applied: the record follows the Box along its line. An action that
    * keeps the Box moves it to key index + 1 of the same line (the start generation stays, because the
-   * key index is on-chain generation − start generation); a transfer to one of this wallet's issued
-   * receive keys puts it on that line at key index 0; anything else leaves the line, and the Box is
-   * locked here from then on.
+   * key index is on-chain generation − start generation); a move that puts the Box on the receive key
+   * of another line of this wallet (a claim, or a transfer from another line) puts it on that line at
+   * key index 0, from the generation it arrives at, unless another Box holds that line; anything
+   * else leaves the line, and the Box is locked here from then on.
+   *
+   * The wallet's line map for an arrival was written before this (bindArrival): nothing here writes
+   * the wallet, so nothing here can fail after the record began to change.
    */
   private advanceLine(box: StoredBox, pending: StoredPending, target: string, scriptHex: string): void {
     this.needWallet();
     const binding = box.binding;
     const gen = parseBoxScript(fromHex(scriptHex), this.template).state.gen.toString();
     const at = this.now().toISOString();
+    const arrival = this.arrivalLine(box, target);
+    if (arrival !== null) {
+      if (arrival.taken !== null) {
+        box.holder = "external";
+        box.binding = { kind: "conflict", line: arrival.line, startGen: null, keyIndex: null, gen, reason: LOCKED, detail: `key line ${arrival.line} of this wallet is bound to another Box of this wallet (${arrival.taken}): one key line holds one Box`, boundAt: at };
+        return;
+      }
+      box.binding = { kind: "held", line: arrival.line, startGen: gen, keyIndex: 0, gen, reason: "", detail: `on key line ${arrival.line} of this wallet: this wallet moved the Box there at generation ${gen}`, boundAt: at };
+      box.holder = "self";
+      return;
+    }
     if (binding?.kind !== "held") {
       // not located on a key line of this wallet before the move (a record restored from a backup): an import at the new outpoint locates it again
       box.holder = "external";
@@ -2113,12 +2260,6 @@ export class BoxsvService {
     this.withWallet((store) => {
       if (pending.action !== "transfer" && target === (binding.keyIndex < 0xffff_ffff ? store.withSeed((seed) => deriveKeyId(seed, binding.line, binding.keyIndex + 1)) : "")) {
         box.binding = { kind: "held", line: binding.line, startGen: binding.startGen, keyIndex: binding.keyIndex + 1, gen, reason: "", detail: binding.detail, boundAt: at };
-        box.holder = "self";
-        return;
-      }
-      const line = store.records().lines.find((issued) => issued.receiveKeyId === target);
-      if (line !== undefined && line.index !== binding.line) {
-        box.binding = { kind: "held", line: line.index, startGen: gen, keyIndex: 0, gen, reason: "", detail: `on key line ${line.index} of this wallet: this wallet moved the Box there at generation ${gen}`, boundAt: at };
         box.holder = "self";
         return;
       }

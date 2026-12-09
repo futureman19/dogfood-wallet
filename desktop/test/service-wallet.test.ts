@@ -34,6 +34,9 @@ import type { BoxDto, FeeInputRequest } from "../src/shared/types";
 // of specification 5.3 from the wallet's own payload, and the service hands it what only it knows:
 // the current owner of every Box record, and, with a reader configured, the owners of every Box's
 // history as the chain shows it (chain-walk.ts). A reader that cannot answer refuses the ID.
+//
+// A CLAIM in wallet mode is made for a Box someone else holds: no owner key is derived and the chain
+// check does not run for it; the line it puts the Box on is bound when it is made.
 
 const ARTIFACT = artifactText();
 const template = loadPinnedTemplate();
@@ -50,6 +53,9 @@ const CLOCK = () => new Date("2026-12-09T12:00:00.000Z");
 /** Disposable deterministic test keys. NEVER FUND. */
 const foreign = testKey("desktop-wallet-foreign-owner");
 const buyer = testKey("desktop-wallet-buyer");
+/** The seller's later keys in the claim tests: a seller's every move rotates the key (design), so the listed Box sits on the last one. NEVER FUND. */
+const sellerNext = testKey("desktop-wallet-seller-next");
+const sellerLast = testKey("desktop-wallet-seller-last");
 
 const WORKER = new URL("../src/main/fresh-context-worker.ts", import.meta.url);
 const freshContext: FreshContext = workerThreadsFreshContext(WORKER, { timeoutMs: 60_000 });
@@ -253,7 +259,7 @@ function recordView(service: BoxsvService, boxId: string): RecordView {
 
 afterAll(() => {
   for (const w of worlds) w.service.close();
-  for (const key of [foreign, buyer]) key.destroy();
+  for (const key of [foreign, buyer, sellerNext, sellerLast]) key.destroy();
   for (const dir of made) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -388,9 +394,8 @@ describe("wallet mode: the journey (setup, lock, unlock, receive, locate, plan, 
     // a transfer to a key that is not this wallet's still needs the owner's confirmation, as today
     const unconfirmed = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "transfer", targetKeyId: buyer.keyId, fee: fee() }));
     expect(unconfirmed?.code).toBe("EXTERNAL_TARGET");
-    // a claim buys a Box from someone else: none is made in wallet mode here
-    const claim = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "claim", targetKeyId: receive!.keyId, fee: fee() }));
-    expect(claim?.code).toBe("STATE");
+    // the line the Box arrived on is the Box's in the wallet's line map too (specification 7.3 step 3)
+    expect(w.store.records().lines).toEqual([{ boxId: J.boxId, index: 0, keyIds: [], label: "first", receiveKeyId: receive!.keyId, startGen: 0, state: "bound" }]);
   });
 
   test("sign: the chain check passes (three questions, in order), the key is derived inside the store, and the ledger says signed; no password is taken", async () => {
@@ -854,6 +859,169 @@ describe("wallet mode: a transfer whose next owner is another receive key this w
   });
 });
 
+// ---- a key line beyond the wallet's counter -------------------------------------------------------------
+
+describe("wallet mode: a Box on a key line the wallet has not issued yet (a backup older than that line, a second device)", () => {
+  const F = { name: "beyond", boxId: fixtureHash("boxsv-desktop-wallet-beyond-box") };
+
+  test("it is located and held through the search window, moves with the keys of that line, and binds nothing into a line map that holds no such line", async () => {
+    const w = world(F.name);
+    await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    await w.service.unlockWallet(PASSWORD);
+    await w.service.prepareReceive({ label: "issued" });
+    expect(w.store.records().nextLine).toBe(1);
+    // a Box on the receive key of line 1: a line this device's wallet never issued (a device with a later counter did)
+    const arrival = keyIdOf(w, 1, 0);
+    const genesis = await mint(F.boxId, arrival);
+    onChain(w.reader, genesis);
+    const box = w.service.importBox({ parentTxHex: genesis.txHex, vout: 0 }) as WalletBoxDto;
+    expect(box).toMatchObject({ holder: "self", currentKeyId: arrival, line: { kind: "held", line: 1, keyIndex: 0, startGen: "0" } });
+    // the line map holds no line 1, so nothing was bound there; the counter did not move either
+    expect(w.store.records().lines.map((line) => [line.index, line.state])).toEqual([[0, "issued"]]);
+    expect(w.store.records().nextLine).toBe(1);
+    // one key line holds one Box: a second Box on that receive key is locked, by this device's records
+    const twin = await mint(fixtureHash("boxsv-desktop-wallet-beyond-twin"), arrival);
+    onChain(w.reader, twin);
+    expect(w.service.importBox({ parentTxHex: twin.txHex, vout: 0 })).toMatchObject({ holder: "external", line: { kind: "conflict", line: 1 } });
+    // it moves with the keys of line 1, behind the chain check
+    const plan = await w.service.planAction({ boxId: F.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    expect(plan.targetKeyId).toBe(keyIdOf(w, 1, 1));
+    const signed = await w.service.signAction({ planId: plan.planId, fee: fee() });
+    expect(signed.lamport).toMatchObject({ keyId: arrival });
+    const exported = await w.service.exportSigned(F.boxId, exporter(w.files, "seal"));
+    await expectMirror(w);
+    const sealed = held(exported.txHex, 0);
+    onChain(w.reader, sealed);
+    expect(w.service.applyConfirmedMove(F.boxId)).toMatchObject({ holder: "self", currentKeyId: keyIdOf(w, 1, 1), line: { kind: "held", line: 1, keyIndex: 1, startGen: "0" } });
+    expect(w.store.records().lines.map((line) => [line.index, line.state])).toEqual([[0, "issued"]]);
+    // the next receive ID does not become line 1: its key is in the Box's history, as the chain shows it
+    const next = await w.service.prepareReceive({ label: "next" });
+    expect(next.line).toBe(2);
+    expect(w.store.records().lines.map((line) => [line.index, line.state])).toEqual([[0, "issued"], [1, "excluded"], [2, "issued"]]);
+    await expectMirror(w);
+  }, 60_000);
+});
+
+// ---- claims in wallet mode --------------------------------------------------------------------------------
+
+describe("wallet mode: a claim puts a listed Box on a receive key of this wallet (specification 3.5 and 7.3 step 4)", () => {
+  const C = { name: "claim", boxId: fixtureHash("boxsv-desktop-wallet-claim-box"), price: 300n, payHash160: fixtureHash("boxsv-desktop-wallet-claim-seller").slice(0, 40) } as const;
+  let w: World;
+  let mine: { keyId: string; line: number };
+
+  /** A Box of the seller, with the core: sealed, then listed at a price for the seller's payout hash160. What a seller offers. */
+  async function offeredBox(boxId: string): Promise<Held> {
+    const ledger = KeyLedger.open(temp("boxsv-desktop-wallet-claim-seller-ledger-"));
+    const funds = () => {
+      const utxo = feeUtxo(20_000, feeN++);
+      return { quote: { rate: { sats: 1n, bytes: 200n }, maxFeeSats: 2000n }, input: utxo.input, key: utxo.key };
+    };
+    const genesis = await mint(boxId, foreign.keyId);
+    const sealed = await executeOwnerMove({
+      request: { action: "seal", box: { txid: genesis.txid, vout: 0, satoshis: genesis.satoshis, scriptHex: genesis.scriptHex }, targetKeyId: sellerNext.keyId, manifestHash: MANIFEST },
+      template, policy: { network: 0 }, parent: Transaction.fromHex(genesis.txHex), funding: funds(), ledger, intentId: `intent-seller-seal-${boxId.slice(0, 8)}`, owner: foreign,
+    });
+    const sealedBox = held(sealed.receipt.txHex, 0);
+    const listing = await executeOwnerMove({
+      request: { action: "list", box: { txid: sealedBox.txid, vout: 0, satoshis: sealedBox.satoshis, scriptHex: sealedBox.scriptHex }, targetKeyId: sellerLast.keyId, amount: C.price, payHash160: C.payHash160 },
+      template, policy: { network: 0 }, parent: Transaction.fromHex(sealed.receipt.txHex), funding: funds(), ledger, intentId: `intent-seller-list-${boxId.slice(0, 8)}`, owner: sellerNext,
+    });
+    const listed = held(listing.receipt.txHex, 0);
+    // the chain knows the Box's whole history: a receive ID is issued only where every Box's history can be walked
+    for (const output of [genesis, sealedBox, listed]) w.reader.hex.set(output.txid, output.txHex);
+    return listed;
+  }
+
+  test("a claim to this wallet's issued key is planned, made and exported: no owner key is derived, the chain is not asked, the line is bound; applied, the Box is held on that line's receive key", async () => {
+    w = world(C.name);
+    await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
+    await w.service.unlockWallet(PASSWORD);
+    mine = await w.service.prepareReceive({ label: "for the claim" });
+    const offered = await offeredBox(C.boxId);
+    const box = w.service.importBox({ parentTxHex: offered.txHex, vout: 0, label: "offered" }) as WalletBoxDto;
+    // the seller's Box, as this wallet sees it: not this wallet's to sign for
+    expect(box).toMatchObject({ holder: "external", backupVerified: false, currentKeyId: sellerLast.keyId, state: { phase: "SEALED", price: "300", sellerHash: C.payHash160 } });
+    expect(box.line).toMatchObject({ kind: "none" });
+    w.reader.calls.length = 0;
+    const plan = await w.service.planAction({ boxId: C.boxId, action: "claim", targetKeyId: mine.keyId, fee: fee() });
+    expect(plan).toMatchObject({ action: "claim", method: "claim", targetKeyId: mine.keyId, targetIsOurs: true, canSign: true, blockers: [], successor: { owner: mine.keyId, price: "0" } });
+    const signed = await w.service.signAction({ planId: plan.planId, fee: fee() });
+    expect(signed).toMatchObject({ boxId: C.boxId, action: "claim", ledgerState: null, lamport: null, broadcast: "never" });
+    // no owner key was derived: the ledger holds nothing. And the chain was not asked
+    expect(ledgerFiles(w)).toEqual([]);
+    expect(w.reader.calls).toEqual([]);
+    // the line is the Box's from the successor generation, and the claim's bytes are the Box's pending move
+    expect(w.store.records().lines).toEqual([{ boxId: C.boxId, index: 0, keyIds: [], label: "for the claim", receiveKeyId: mine.keyId, startGen: Number(plan.successor.gen), state: "bound" }]);
+    expect(w.service.boxDetail(C.boxId).pending).toMatchObject({ action: "claim", keyId: null, targetKeyId: mine.keyId, exportedTo: null });
+    // while the claim waits, the line is taken: another listed Box cannot be claimed onto it
+    const otherId = fixtureHash("boxsv-desktop-wallet-claim-other");
+    const otherOffered = await offeredBox(otherId);
+    w.service.importBox({ parentTxHex: otherOffered.txHex, vout: 0 });
+    const ontoTaken = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: mine.keyId, fee: fee() }));
+    expect(ontoTaken?.code).toBe("STATE");
+    expect(ontoTaken?.message).toMatch(/key line 0, which already holds another Box of this wallet \(offered\)/);
+    // exported: the file holds the claim's bytes
+    const exported = await w.service.exportSigned(C.boxId, exporter(w.files, "claim"));
+    expect(exported.ledgerState).toBeNull();
+    expect(exported.txHex.startsWith("02000000")).toBe(true);
+    expect(readFileSync(exported.path, "utf8").trim()).toBe(exported.txHex);
+    expect(w.service.boxDetail(C.boxId).pending!.exportedTo).toBe(exported.path);
+    // applied on the owner's word: the Box sits on the line's receive key, held from key index 0
+    const applied = w.service.applyConfirmedMove(C.boxId) as WalletBoxDto;
+    expect(applied).toMatchObject({ holder: "self", backupVerified: true, currentKeyId: mine.keyId, pending: null });
+    expect(applied.state).toMatchObject({ owner: mine.keyId, phase: "SEALED", price: "0", gen: plan.successor.gen });
+    expect(applied.line).toMatchObject({ kind: "held", line: 0, keyIndex: 0, startGen: plan.successor.gen });
+    expect(applied.history).toHaveLength(1);
+    expect(applied.history[0]).toMatchObject({ action: "claim", toKeyId: mine.keyId, via: "owner", signingKey: null });
+    expect(w.reader.calls).toEqual([]);
+    expect(ledgerFiles(w)).toEqual([]);
+    // the chain comes to know the claim, as it would once it is broadcast and confirmed: its output is the Box's now
+    w.reader.hex.set(applied.outpoint.txid, exported.txHex);
+    // and it moves on from there, with the next key of the line
+    const open = await w.service.planAction({ boxId: C.boxId, action: "open", fee: fee() });
+    expect(open.targetKeyId).toBe(keyIdOf(w, 0, 1));
+    expect(open.canSign).toBe(true);
+    await expectMirror(w);
+  }, 60_000);
+
+  test("a claim to a line that is bound already, or to a key of another wallet, is refused with nothing made", async () => {
+    const otherId = fixtureHash("boxsv-desktop-wallet-claim-other");
+    const bound = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: mine.keyId, fee: fee() }));
+    expect(bound?.code).toBe("STATE");
+    expect(bound?.message).toMatch(/key line 0, which already holds another Box of this wallet \(offered\): one key line holds one Box\./);
+    // a key of another wallet, with or without the owner's word: a claim goes to a receive key of this wallet only, as outside wallet mode
+    const stranger = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: buyer.keyId, fee: fee() }));
+    expect(stranger?.code).toBe("EXTERNAL_TARGET");
+    const confirmed = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: buyer.keyId, acknowledgeExternalTarget: true, fee: fee() }));
+    expect(confirmed?.code).toBe("EXTERNAL_TARGET");
+    // the seller's own key, the owner the Box has now
+    const own = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: sellerLast.keyId, fee: fee() }));
+    expect(own?.code).toBe("EXTERNAL_TARGET");
+    expectNothingSigned(w, otherId);
+    expect(w.store.records().lines.map((line) => [line.index, line.state])).toEqual([[0, "bound"]]);
+    expect(w.service.listBoxes().map((box) => box.boxId).sort()).toEqual([C.boxId, otherId].sort());
+  }, 60_000);
+
+  test("a claim planned for a free line that another Box took before it was made: refused when signed, and nothing is made", async () => {
+    const otherId = fixtureHash("boxsv-desktop-wallet-claim-other");
+    const second = await w.service.prepareReceive({ label: "second" });
+    expect(second.line).toBe(1);
+    const plan = await w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: second.keyId, fee: fee() });
+    expect(plan).toMatchObject({ action: "claim", targetKeyId: second.keyId, canSign: true });
+    // a Box arrives on that line's receive key before the claim is made
+    const arrivalId = fixtureHash("boxsv-desktop-wallet-claim-arrival");
+    const arrival = await mint(arrivalId, second.keyId);
+    onChain(w.reader, arrival);
+    expect(w.service.importBox({ parentTxHex: arrival.txHex, vout: 0, label: "arrival" })).toMatchObject({ holder: "self" });
+    expect(w.store.records().lines[1]).toMatchObject({ boxId: arrivalId, state: "bound" });
+    const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
+    expect(refused?.code).toBe("STATE");
+    expect(refused?.message).toMatch(/key line 1, which already holds another Box of this wallet \(arrival\)/);
+    expectNothingSigned(w, otherId);
+    expect(w.store.records().lines[1]).toMatchObject({ boxId: arrivalId, startGen: 0, state: "bound" });
+  }, 60_000);
+});
+
 // ---- receive IDs under the check of specification 5.3 ------------------------------------------------------
 
 describe("wallet mode: a receive ID never equals a key that is already in a Box history (specification 5.3)", () => {
@@ -910,7 +1078,7 @@ describe("wallet mode: a receive ID never equals a key that is already in a Box 
     // the chain was asked for the Box's history, newest first, and for nothing else
     expect(stale.reader.calls).toEqual([gone!, sealed!, genesis!].map((output) => `hex ${output.txid}`));
     await expectMirror(stale);
-  });
+  }, 60_000);
 
   test("a reader that cannot answer: nothing is issued and nothing advances (CHAIN), and the ID comes once the chain answers again", async () => {
     const { w, chain } = await travelledWorld("receive-failure");
@@ -950,7 +1118,7 @@ describe("wallet mode: a receive ID never equals a key that is already in a Box 
     expect(key.line).toBe(1);
     expect(key.keyId).toBe(keyIdOf(w, 1, 0));
     expect(w.store.records().nextLine).toBe(2);
-  });
+  }, 60_000);
 });
 
 // ---- restore ---------------------------------------------------------------------------------------------
