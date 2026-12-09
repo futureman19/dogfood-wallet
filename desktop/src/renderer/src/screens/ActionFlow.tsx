@@ -328,6 +328,11 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
             <dd>{signed.ledgerState ?? "no owner key involved"}</dd>
           </dl>
           {refusal ? <ErrorBox error={refusal} /> : null}
+          <section aria-labelledby="handover-title">
+            <p className="eyebrow">Handover / File export</p>
+            <h2 id="handover-title">Save the signed transaction</h2>
+            <p>Save the exact archived file. No new signature is needed. Hand the file to your chosen broadcaster. QR handover is not offered for these large transactions.</p>
+          </section>
           <div className="actions">
             <button className="primary" disabled={busy} onClick={doExport}>
               Export signed file

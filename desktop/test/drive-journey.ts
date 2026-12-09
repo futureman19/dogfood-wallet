@@ -292,6 +292,7 @@ function steps(): DriveStep[] {
     { click: "Approve this plan and sign once" },
     { text: "Signed, not broadcast." },
     { shot: "13-action-signed" },
+    {text:'Save the signed transaction'}, {eval:"document.getElementById('handover-title').scrollIntoView({block:'center'})"}, {shot:'handover'},
     { click: "Export signed file" },
     { text: "Written to" },
     { shot: "14-action-exported" },
