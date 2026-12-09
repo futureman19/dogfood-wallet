@@ -91,6 +91,7 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
           await sleep(350);
           mkdirSync(shotDir, { recursive: true });
           const image = await win.capturePage();
+          if (/^safety-[a-z]+$/.test(step.shot)) writeFileSync(join(shotDir,`${step.shot}.txt`),await win.webContents.executeJavaScript("document.querySelector('[data-safety]').innerText"));
           writeFileSync(join(shotDir, step.shot.endsWith(".png") ? step.shot : `${step.shot}.png`), image.toPNG());
         }
         continue;

@@ -26,6 +26,17 @@ import type { DriveStep } from "../src/main/smoke-drive";
 
 const fwd = (path: string): string => path.split("\\").join("/");
 
+function safetyPage(page:string, text:string):DriveStep[]{return [{text},{eval:`document.querySelector('[data-safety="${page}"] .panel')?.scrollIntoView({block:'nearest'})`},{shot:`safety-${page}`}];}
+const rulesBack:DriveStep={click:'Back to spending rules'};
+export const safetyJourney:DriveStep[]=[{click:'Safety'},...safetyPage('safety','Agent spending is on'),
+  {click:'Review a limit change'},...safetyPage('raise','1,800 to 2,800 sats'),{click:'Set daily limit to 2,800'},...safetyPage('raised','daily limit is now 2,800 sats'),rulesBack,
+  {click:'Lower the daily limit'},...safetyPage('limit','2,800 → 900 sats'),{click:'Set daily limit to 900'},...safetyPage('limited','up to 900 sats per day'),rulesBack,
+  {click:'Inspect approved recipients'},...safetyPage('allowlist','Records Desk is the only approved recipient'),{click:'Remove Records Desk'},...safetyPage('removed','An empty list is not permission to pay anyone'),rulesBack,
+  {click:'Inspect approved recipients'},{click:'Review adding'},...safetyPage('recipient','Let Courier pay Juniper Press again?'),{click:'Add Juniper Press to recipients'},...safetyPage('added','Juniper Press is now an approved recipient'),rulesBack,
+  {click:'Stop spending'},...safetyPage('stop','Stop new spending?'),{click:'Stop new spending now'},...safetyPage('stopped','Already signed payments may still reach the network.'),{click:'Check outstanding payment'},...safetyPage('hold','Courier · 75 sats.'),
+  {eval:`(()=>{if([...document.querySelectorAll('[data-safety] button')].some(b=>/retry|clear|release/i.test(b.textContent)))throw Error('Unsafe hold action')})()`}];
+export const restartSafety:DriveStep[]=[{click:'Safety'},{text:'Spending stopped'},{text:'of 900 sats'},{text:'Juniper Press only'},{notext:'Agent spending is on'},{click:'BoxSV'}];
+
 export interface DriveJourney {
   /** the step list (BOXSV_SMOKE_DRIVE); {{keyId}} is filled in by the drive at run time */
   stepsPath: string;

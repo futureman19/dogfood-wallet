@@ -10,6 +10,8 @@ import type {
 // below reach the chain only in the main process, and only when the owner presses a button.
 
 export interface ApiMap {
+  fixtureRules:{req:void;res:import('./safety').Rules};
+  fixtureDecision:{req:{action:import('./safety').RuleAction; revision:number};res:import('./safety').Rules};
   info: { req: void; res: AppInfoDto };
   settings: { req: void; res: SettingsDto };
   acknowledgeFirstRun: { req: void; res: SettingsDto };
@@ -58,6 +60,7 @@ export interface BridgeError extends Error {
 }
 
 export const API_METHODS: readonly ApiMethod[] = [
+  'fixtureRules','fixtureDecision',
   "info", "settings", "acknowledgeFirstRun", "setAllowBroadcast", "importBox", "importBoxFromChain", "listBoxes", "boxDetail", "setBoxLabel", "forgetBox", "listKeys",
   "prepareReceive", "backupBox", "planAction", "signAction", "exportSigned", "archivedBytes", "applyConfirmedMove", "broadcastSigned", "applyAfterConfirmation", "ledgerStatus",
   "pickOpenPath", "pickSavePath", "readTextFile", "copyReceivingId",

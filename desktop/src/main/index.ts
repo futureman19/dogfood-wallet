@@ -7,6 +7,8 @@ import { ARTIFACT_FILE } from "./collection";
 import { workerThreadsFreshContext } from "./fresh-context";
 import { BoxsvRefused, BoxsvService, type ExportWriter } from "./service";
 import { drive, type DriveStep } from "./smoke-drive";
+import { initialRules, applyRule } from '../shared/safety';
+import { renameSync } from 'node:fs';
 
 // Electron main process (G2 slice 4): lifecycle, ONE window, the IPC whitelist, the dialogs.
 //
@@ -117,6 +119,15 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
   if (!service) throw new BoxsvRefused("STATE", "the wallet is not open");
   const win = mainWindow;
   switch (method) {
+    case 'fixtureRules': case 'fixtureDecision': {
+      const path=join(dataDirectory(),'offline-training-rules.json');
+      const p=existsSync(path)?JSON.parse(readFileSync(path,'utf8')):initialRules;
+      if(method==='fixtureRules') return p;
+      const req=payload as ApiMap['fixtureDecision']['req'];
+      if(req?.revision!==p.revision) throw Error('Rules changed. Reopen Safety before deciding.');
+      const next=applyRule(p,req.action);
+      writeFileSync(path+'.tmp',JSON.stringify(next)); renameSync(path+'.tmp',path);return next;
+    }
     case "info": return service.info();
     case "settings": return service.settings();
     case "acknowledgeFirstRun": return service.acknowledgeFirstRun();
