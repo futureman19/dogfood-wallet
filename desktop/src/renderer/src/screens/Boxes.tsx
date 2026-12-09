@@ -154,7 +154,7 @@ export function ImportBox({chain}: {chain?: boolean}) {
         <button onClick={pick}>Choose a file…</button>
         <div className="row">
           <label className="field" style={{ width: 160 }}>
-            <span>Output index (vout)</span>
+            <span>Box output number</span>
             <input type="number" min={0} value={vout} onChange={(e) => setVout(e.target.value)} />
           </label>
         </div>

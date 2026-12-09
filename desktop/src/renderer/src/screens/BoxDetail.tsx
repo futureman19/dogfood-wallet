@@ -21,6 +21,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
   const { go, boxesTick, refreshBoxes, settings } = useNav();
   const { value: box, error, reload } = useLoad(() => api.invoke("boxDetail", { boxId }), [boxId, boxesTick]);
   const [label, setLabel] = useState("");
+  const [explainer, setExplainer] = useState<'protection' | 'unavailable' | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
   const [chainNote, setChainNote] = useState<string | null>(null);
@@ -63,11 +64,20 @@ export function BoxDetail({ boxId }: { boxId: string }) {
 
   const forget = () => run(() => api.invoke("forgetBox", { boxId }).then(() => go({ name: "boxes" })));
 
+  if (explainer && box.state.phase === 'SEALED') return <section className="panel">
+    <p className="eyebrow">{explainer === 'protection' ? 'Box / Protection' : 'Action unavailable'}</p>
+    <Title>{explainer === 'protection' ? 'What the seal protects' : 'Open the Box before withdrawing'}</Title>
+    <p>{explainer === 'protection' ? 'Opening this Box requires its one-time owner key. That protection does not cover issuance, deposit or ordinary payment outputs after withdrawal.' : 'This Box is sealed. Opening permanently breaks the numbered seal. You can leave the Box as it is without paying a fee.'}</p>
+    <button onClick={() => setExplainer(null)}>{explainer === 'protection' ? `Back to ${box.label || 'the Box'}` : 'Keep seal intact'}</button>
+    {explainer === 'unavailable' && box.official && box.holder === 'self' && box.backupVerified && !pending && !box.lost && box.currentKeyLedgerState === null && <button onClick={() => go({name:'action',boxId,action:'open'})}>Review opening</button>}
+  </section>;
+
   return (
     <div>
       <Back to={{ name: "boxes" }} />
-      <p className="eyebrow">Box record</p>
+      <p className="eyebrow">{box.state.price !== '0' ? 'Listed Box' : 'Box record'}</p>
       <Title sub="Not checked on the chain">{box.label || 'Box'}</Title>
+      {box.state.price !== '0' && <p>{box.state.phase === 'SEALED' ? 'Sealed' : 'Opened'} · Listed for {box.state.price} sats. Buying pays the listed seller and moves the Box to your verified receiving key.</p>}
       <div className="row" style={{ marginBottom: 12 }}>
         <span className={`badge ${box.official ? "ok" : "bad"}`}>{box.official ? "official Box" : "NOT official"}</span>
         <span className="badge info">{box.state.phase}</span>
@@ -104,6 +114,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
         <h3>Inside this Box</h3><p>{box.outpoint.satoshis} sats. No item list supplied; a contents fingerprint is not proof that a particular card is inside.</p>
         <p>Matches the official fixture collection · Not a real collectible</p><p>Value inside: {box.outpoint.satoshis} sats · {box.state.price === '0' ? 'Not listed' : `Listed for ${box.state.price} sats`}</p><p className="muted small">Certificate and chain history not verified.</p>
       </section>
+      {box.official && box.state.phase === 'SEALED' && <div className="actions"><button onClick={() => setExplainer('unavailable')}>Why can't I withdraw?</button><button onClick={() => setExplainer('protection')}>Understand the protection</button></div>}
       <details className="panel">
         <summary>Technical details</summary>
         <dl className="kv">
@@ -212,7 +223,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
               return true;
             }).map((action) => (
               <button key={action} data-action={action} disabled={busy || !box.official || box.currentKeyLedgerState !== null} onClick={() => go({ name: "action", boxId, action })}>
-                <strong>{({seal:'Plan first seal',transfer:'Plan transfer',open:`Plan opening seal #${box.state.sealNo}`,withdraw:'Review withdrawal',reseal:'Plan next seal',addValue:'Add value',list:'List for sale',delist:'Remove listing',claim:'Buy this Box'})[action]}</strong>
+                <strong>{({seal:'Plan first seal',transfer:'Plan transfer',open:`Plan opening seal #${box.state.sealNo}`,withdraw:'Review withdrawal',reseal:`Plan seal #${BigInt(box.state.sealNo)+1n}`,addValue:'Add value',list:'List for sale',delist:'Remove listing',claim:'Buy this Box'})[action]}</strong>
                 <div className="muted small" style={{ marginTop: 4 }}>
                   {ACTION_HELP[action]}
                 </div>

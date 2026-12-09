@@ -78,7 +78,8 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
       }
       if ("shot" in step) {
         if (shotDir) {
-          if (!step.shot.startsWith('19-') && !step.shot.startsWith('20-')) await win.webContents.executeJavaScript("document.querySelector('#desk-main')?.scrollTo(0,0)");
+          if (step.shot.endsWith('-actions')) await win.webContents.executeJavaScript("document.querySelector('button[data-action]')?.closest('.panel')?.scrollIntoView()");
+          else if (!step.shot.startsWith('19-') && !step.shot.startsWith('20-')) await win.webContents.executeJavaScript("document.querySelector('#desk-main')?.scrollTo(0,0)");
           await sleep(350);
           mkdirSync(shotDir, { recursive: true });
           const image = await win.capturePage();

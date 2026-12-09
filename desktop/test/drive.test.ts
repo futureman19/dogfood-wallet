@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { assertDriveJourney, launchDrive, prepareDriveJourney } from "./drive-journey";
+import { assertDriveJourney, launchDrive, prepareDriveJourney, ownerMoveJourney } from "./drive-journey";
 
 // End-to-end UI drive (opt-in: BOXSV_SMOKE=1 after `bun run build`): the real Electron binary runs
 // the built app against a TEMPORARY data directory and walks the real screens through the whole
@@ -44,6 +44,15 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         if (result.checks.drive !== "ok") console.error(JSON.stringify(result, null, 2));
         expect(exitCode).toBe(0);
         assertDriveJourney(result, journey.files, dataDir);
+        const ownerDir=join(parent,'owner-wallet');
+        const owners=await ownerMoveJourney(parent,ownerDir);
+        const ownerResult=join(parent,'owner-result.json');
+        const code=await launchDrive(ELECTRON,[...OFFLINE,ENTRY],{dataDir:ownerDir,resultPath:ownerResult,journey:owners,shots});
+        const details=JSON.parse(readFileSync(ownerResult,'utf8'));
+        if(details.checks.drive!=='ok') console.error(JSON.stringify(details,null,2));
+        expect(code).toBe(0);
+        expect(details.checks.drive).toBe('ok');
+        for(const box of JSON.parse(readFileSync(join(ownerDir,'registry.json'),'utf8')).boxes) expect(box.pending).toMatchObject({watch:null,broadcastAt:null});
       } finally {
         journey.destroy();
         rmSync(parent, { recursive: true, force: true });
