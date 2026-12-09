@@ -26,7 +26,7 @@ build beyond that, funding, deployment or sale.
 | `build.ts` | the transaction with `@bsv/sdk`: nVersion 02000000, Box output rebuilt byte for byte, exact payout/exit outputs, fee input and change |
 | `ledger.ts` | durable one-time-key ledger: reserve before the secret is opened, archive before release, retrieve never re-sign |
 | `kdf.ts`, `shares.ts`, `backup.ts`, `backup-worker.ts` | encrypted backup of a Box's Lamport key, optional 2-of-3 Shamir shares, restore, clean-context restore proof |
-| `wallet-container.ts` | the wallet backup container (`.boxw`): one encrypted file for the whole wallet, sealed under a scrypt password key; strict header, tag and payload checks; atomic file write |
+| `wallet-container.ts` | the wallet backup container (`.boxw`): one encrypted file for the whole wallet, sealed under a scrypt password key; strict header, tag and payload checks; atomic file write. A production seal may be told the wallet's 16-byte file identifier (the same in the device copy and in every backup); everything else stays random |
 | `coa.ts` | Certificate of Authenticity: canonical JSON, issuer signature pinned to the compiled identity, 1Sat ordinal inscription scripts (build and verify) |
 | `chain.ts` | the pure watch state machine over an injected `ChainReader`: `pending` -> `seen` -> `confirmed` -> `applied`, with the terminal failures `raced`, `evicted`, `malformed`, `wrong-successor`; chain bytes count only if they hash to the id they claim |
 | `../woc.ts` (outside the core) | the WhatsOnChain adapter that implements `ChainReader`: pure URL/request builders and response parsers, one hardened request path |

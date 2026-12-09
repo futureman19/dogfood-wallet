@@ -836,9 +836,32 @@ export async function sealWalletContainerWithMaterial(payload: WalletPayload, pa
   }
 }
 
-/** Seals a payload with a password into the bytes of a `.boxw` file (the password form). Every random byte comes from the operating system. */
-export async function sealWalletContainer(payload: WalletPayload, password: string): Promise<Uint8Array> {
-  return sealWalletContainerWithMaterial(payload, password, randomMaterial());
+/** What the production seal may be told: the file identifier of the wallet the file belongs to, and nothing else. */
+export interface SealOptions {
+  /** 16 bytes. The identifier the file must carry: the same in every copy of one wallet. Omitted: a new random one, as at wallet setup. */
+  fileId?: Uint8Array;
+}
+
+/**
+ * Seals a payload with a password into the bytes of a `.boxw` file (the password form). Every random
+ * byte comes from the operating system, the file identifier excepted: it may be given so that the
+ * device copy and every backup of one wallet carry the same one. The data key, the salt and both
+ * nonces are new at every seal, so two seals of one wallet under one file identifier share no byte
+ * of key material. The options are refused before anything is derived.
+ */
+export async function sealWalletContainer(payload: WalletPayload, password: string, options: SealOptions = {}): Promise<Uint8Array> {
+  let fileId: Uint8Array | null = null;
+  if (options === null || typeof options !== "object" || Array.isArray(options)) fail("CONTAINER_ARGUMENT", "the seal options must be an object");
+  for (const key of Object.keys(options)) {
+    if (key !== "fileId") fail("CONTAINER_ARGUMENT", `unknown seal option ${key}: a seal is told its file identifier and nothing else`);
+  }
+  if (options.fileId !== undefined) {
+    if (!(options.fileId instanceof Uint8Array) || options.fileId.length !== 16) fail("CONTAINER_ARGUMENT", "the file identifier must be 16 bytes");
+    fileId = new Uint8Array(options.fileId);
+  }
+  const material = randomMaterial();
+  if (fileId !== null) material.fileId = fileId;
+  return sealWalletContainerWithMaterial(payload, password, material);
 }
 
 /** Step (4): open the payload under the data key, parse it, and wipe the plaintext whatever happens. */

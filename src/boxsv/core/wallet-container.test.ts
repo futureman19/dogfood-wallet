@@ -10,7 +10,7 @@ import {
   MAX_SCRYPT_N, MIN_SCRYPT_N, SCRYPT_COST, WalletContainerError,
   atomicWrite, openWalletContainer, openWalletContainerWithKey, readWalletContainerInfo, sealWalletContainer,
   validateWalletPayload, walletPayloadBytes,
-  type WalletBoxRecord, type WalletContainerErrorCode, type WalletPayload,
+  type SealOptions, type WalletBoxRecord, type WalletContainerErrorCode, type WalletPayload,
 } from "./wallet-container";
 import { fixtureHash, repoRoot } from "./test-support/fixtures";
 import { C1_DATA_KEY, C1_FILE_ID, C1_KDF_SALT, C1_PASSWORD, C1_PAYLOAD_NONCE, C1_WRAP_NONCE, c1Material, c1Payload, sealDeterministically } from "./test-support/wallet-container";
@@ -570,6 +570,36 @@ describe("sealing with the system random source", () => {
     expect(sha256Hex(a)).not.toBe(C1_FILE_SHA256);
     expect(await openWalletContainer(a, C1_PASSWORD)).toEqual(c1Payload());
     expect(await openWalletContainer(b, C1_PASSWORD)).toEqual(c1Payload());
+  });
+
+  test("the production seal may be told its file identifier, and nothing else: two seals under one identifier differ in bytes and both open", async () => {
+    const fileId = fromHex(C1_FILE_ID);
+    const a = await sealWalletContainer(c1Payload(), C1_PASSWORD, { fileId });
+    const b = await sealWalletContainer(c1Payload(), C1_PASSWORD, { fileId });
+    expect(a.length).toBe(C1_FILE_BYTES);
+    expect(b.length).toBe(C1_FILE_BYTES);
+    // the identifier given is the identifier carried
+    expect(readWalletContainerInfo(a).fileId).toBe(C1_FILE_ID);
+    expect(readWalletContainerInfo(b).fileId).toBe(C1_FILE_ID);
+    // everything else is new at every seal: KDF salt, wrap nonce, wrapped data key, payload nonce
+    for (const [from, to] of [[52, 68], [68, 80], [80, 112], [128, 140]] as const) {
+      expect(toHex(a.subarray(from, to))).not.toBe(toHex(b.subarray(from, to)));
+    }
+    expect(sha256Hex(a)).not.toBe(sha256Hex(b));
+    expect(await openWalletContainer(a, C1_PASSWORD)).toEqual(c1Payload());
+    expect(await openWalletContainer(b, C1_PASSWORD)).toEqual(c1Payload());
+    // the identifier is copied, not kept by reference
+    fileId.fill(0);
+    expect(readWalletContainerInfo(a).fileId).toBe(C1_FILE_ID);
+    // omitted, it is random, as it was before
+    expect(readWalletContainerInfo(await sealWalletContainer(c1Payload(), C1_PASSWORD)).fileId).not.toBe(C1_FILE_ID);
+    expect(readWalletContainerInfo(await sealWalletContainer(c1Payload(), C1_PASSWORD, {})).fileId).not.toBe(C1_FILE_ID);
+    // anything else is refused before a key is derived
+    const option = { fileId: new Uint8Array(15) } as unknown as SealOptions;
+    await refusal(sealWalletContainer(c1Payload(), C1_PASSWORD, option), "CONTAINER_ARGUMENT", /file identifier must be 16 bytes/, "a short file identifier");
+    await refusal(sealWalletContainer(c1Payload(), C1_PASSWORD, { fileId: C1_FILE_ID } as unknown as SealOptions), "CONTAINER_ARGUMENT", /file identifier must be 16 bytes/, "a file identifier that is text");
+    await refusal(sealWalletContainer(c1Payload(), C1_PASSWORD, { scryptN: MIN_SCRYPT_N } as unknown as SealOptions), "CONTAINER_ARGUMENT", /unknown seal option scryptN/, "an unknown option");
+    await refusal(sealWalletContainer(c1Payload(), C1_PASSWORD, null as unknown as SealOptions), "CONTAINER_ARGUMENT", /seal options must be an object/, "options that are not an object");
   });
 
   test("about two megabytes of archived moves round-trip: 156 bytes of file per payload byte, nothing lost", async () => {
