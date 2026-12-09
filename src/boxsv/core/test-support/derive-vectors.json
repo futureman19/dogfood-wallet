@@ -1,0 +1,75 @@
+{
+  "spec": "design/issue42/derived-keys-spec.md DRAFT 0.2 (2026-12-08): section 3.2 derivation, section 9.1 worked vectors",
+  "derivation": {
+    "kdf": "HKDF-SHA-256 (RFC 5869), L = 32",
+    "ikm": "boxSeed, 32 bytes",
+    "salt": "ASCII \"BoxSV/key/v1\" (12 bytes, no terminator, no length prefix) || u32le(lineIndex): 16 bytes",
+    "info": "ASCII \"lamport\" (7 bytes) || u32le(keyIndex): 11 bytes",
+    "expansion": "secret[i][b] = SHA-256(keySeed || be16(i) || byte(b)), i = 0..255, b = 0..1 (35-byte input); public[2*i+b] = SHA-256(secret[i][b]); keyId = SHA-256(public[0] || ... || public[511])"
+  },
+  "disclaimer": "published fixture seeds - NEVER FUND",
+  "hkdf": {
+    "source": "RFC 5869 Appendix A, Test Case 1 (SHA-256)",
+    "ikm": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+    "salt": "000102030405060708090a0b0c",
+    "info": "f0f1f2f3f4f5f6f7f8f9",
+    "length": 42,
+    "okm": "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+  },
+  "seeds": {
+    "A": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "B": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "derivations": [
+    {
+      "id": "D1",
+      "seed": "A",
+      "lineIndex": 0,
+      "keyIndex": 0,
+      "keySeed": "2af97e9c0c835f34fa9b328a3bc3195c1652fb402b996adfc13b8c18c7a74de0",
+      "secret[0][0]": "f7e64043c9218a95136162a97fd5b74a5e88110a8d2b5baa68fd0c6e600711c4",
+      "secret[255][1]": "86c6ef019ba7bcefcc2394dbf75f6b122947c35bfdb50cc4bb175d94df7c4fb9",
+      "keyId": "efc8dbfbcadbb7a57dcc0bf5c9e6f95745d2e325819c84fb2fc006fe4dfd020b"
+    },
+    {
+      "id": "D2",
+      "seed": "A",
+      "lineIndex": 0,
+      "keyIndex": 1,
+      "keySeed": "eb4c1f4915ad693603e9e30df7fc2cdaae800b1a0ae72678ad872674d240968a",
+      "secret[0][0]": "bc9c5e8743aad5eed54b2cb840a3d77f54e285f72a9944f27c68f97bda055a62",
+      "secret[255][1]": "28d6687bc6fc171d264360aa10934d8f4184ec617b4dd13b632edb349b4d687f",
+      "keyId": "3c518ca17df1bd810d29bfb57ee7f8951c60ec4e7b4ec9af776a42a441181b6a"
+    },
+    {
+      "id": "D3",
+      "seed": "A",
+      "lineIndex": 1,
+      "keyIndex": 0,
+      "keySeed": "936ad2eb55c5421fdf446803f6a7929e8286282dbf7f3956a2bcd452c0e46483",
+      "secret[0][0]": "05e19298aa1802c40f6b798cfb8a6b5096f7ab1e1f3e3646117029108da356a1",
+      "secret[255][1]": "e7551520282d5754320763c230ac0a647a6027667fa045356cf5ef507c85fb4a",
+      "keyId": "f27c5fae08376673dc0c2b17ea2a9eb489b08003add51c8d477bb84c2f3f6b8c"
+    },
+    {
+      "id": "D4",
+      "seed": "A",
+      "lineIndex": 4294967295,
+      "keyIndex": 4294967295,
+      "keySeed": "50fb98b4ddbb169609fe19da70e3a582376112b2e8cd77400115282f7b930f59",
+      "secret[0][0]": "e75c6934dd317069f5c99e8bc90ccf1887fd975a0becfd4b940c9646f8d9abbf",
+      "secret[255][1]": "e1720784d423014e4111749ba41c5f50fc6370796c5ad20cbc12f7d56cccccaf",
+      "keyId": "2e5451abceb823e5a27a0747684897e0267b09d700a0666ac5f951c301b3875c"
+    },
+    {
+      "id": "D5",
+      "seed": "B",
+      "lineIndex": 0,
+      "keyIndex": 0,
+      "keySeed": "9ee1e8f64b290bd5c3ed2e996aa2ef4abae9ecc50ddafe50e79dd02c0780bba2",
+      "secret[0][0]": "19f3efe837db8280706c2b18df7d8f5aa728e65831fb813dac39652319173298",
+      "secret[255][1]": "8b29d3e82f137921ca021195d8ead71ecb698d1d185a05131c5495cfec041239",
+      "keyId": "e0da4d181f31240c0879bf99855079fc97d05aa9c13c2f605efc5d63857edda0"
+    }
+  ]
+}

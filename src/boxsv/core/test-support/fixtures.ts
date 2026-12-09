@@ -2,8 +2,8 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { utf8 } from "../bytes";
-import { LamportPrivateKey } from "../lamport";
-import { sha256, toHex } from "../bytes";
+import { LAMPORT_PAIRS, LAMPORT_SECRET_BYTES, LamportPrivateKey } from "../lamport";
+import { sha256, toHex, zero } from "../bytes";
 import { loadTemplate, type BoxTemplate, type TemplatePin } from "../state";
 
 /** testdata/boxsv/qps2box.json, the compiled contract of bsv-vault-box vault/qps2 (slice 2c). */
@@ -40,7 +40,30 @@ export function fixtureHash(label: string): string {
   return toHex(sha256(utf8(label)));
 }
 
-/** Disposable deterministic Lamport key (NEVER FUND). Real keys come from LamportPrivateKey.generate(). */
+/**
+ * The committed cross-language vectors' key from a UTF-8 string seed (NEVER FUND): secret[i][b] =
+ * SHA-256(utf8(text) ‖ i_be16 ‖ b), any length, the derivation of vault/qps2/xlang/sign.py. TEST-SUPPORT
+ * ONLY, outside the audited path: a wallet's real Box keys come from `deriveBoxKey` (derive.ts), and the
+ * strict `LamportPrivateKey.fromSeedBytes` refuses every seed but 32 bytes.
+ */
+export function fromTestSeed(text: string): LamportPrivateKey {
+  const seed = utf8(text);
+  const secrets = new Uint8Array(LAMPORT_SECRET_BYTES);
+  const frame = new Uint8Array(seed.length + 3);
+  frame.set(seed);
+  for (let i = 0; i < LAMPORT_PAIRS; i++) {
+    frame[seed.length] = i >>> 8;
+    frame[seed.length + 1] = i & 0xff;
+    for (let b = 0; b < 2; b++) {
+      frame[seed.length + 2] = b;
+      secrets.set(sha256(frame), (i * 2 + b) * 32);
+    }
+  }
+  zero(frame);
+  return LamportPrivateKey.fromSecrets(secrets);
+}
+
+/** Disposable deterministic Lamport key (NEVER FUND): a wallet's real Box keys are derived by `deriveBoxKey` (derive.ts), never made from a label like this. */
 export function testKey(label: string): LamportPrivateKey {
-  return LamportPrivateKey.fromSeed(utf8("boxsv42-g2-slice3-" + label));
+  return fromTestSeed("boxsv42-g2-slice3-" + label);
 }
