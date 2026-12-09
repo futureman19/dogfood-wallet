@@ -92,6 +92,11 @@ export const BSV_KEY_BYTES = 32;
 /** A wallet file longer than this is not one of this wallet's files. It is refused before it is read into memory. */
 export const MAX_WALLET_FILE_BYTES = 512 * 2 ** 20;
 const UINT32_MAX = 0xffff_ffff;
+/**
+ * The most excluded lines the line map may end in. Each excluded index is one rewrite of the wallet
+ * (specification 5.2), so the run is bounded: beyond it receiveId refuses and writes nothing.
+ */
+const MAX_EXCLUDED_RUN = 4_096;
 const MINUTE_MS = 60_000;
 const UPDATE_LISTS: readonly string[] = ["registry", "ledger", "archive"];
 const INSPECT = Symbol.for("nodejs.util.inspect.custom");
@@ -1327,11 +1332,15 @@ export class WalletStore {
    * counter stands on, and never a key ID that is already in a Box history (specification 5.3).
    *
    * Before an index is issued, its receive key is compared with every key ID of the line map, with
-   * every owner value the mirrored Box records carry (`history[].toKeyId`, `pending.targetKeyId`)
-   * and with `options.extraForbidden`: what the caller knows from the chain and from the current
-   * owners of the Box records. A match records the index `excluded`, moves the counter and writes
-   * the wallet file, and the next index is tried. What is issued is on the disk before it is
-   * returned: one rewrite per index (specification 5.2).
+   * every owner value the mirrored Box records carry (`history[].toKeyId`, `history[].signingKey`,
+   * `pending.targetKeyId`) and with `options.extraForbidden`: what the caller knows from the chain
+   * and from the current owners of the Box records. A match records the index `excluded`, moves the
+   * counter and writes the wallet file, and the next index is tried. What is issued is on the disk
+   * before it is returned: one rewrite per index (specification 5.2).
+   *
+   * The loop is bounded. The line map never ends in more than 4,096 excluded lines in a row: where
+   * the next index is excluded too, the call is refused (PAYLOAD) and nothing is written, so a bug
+   * or a hostile list can never loop on file writes. The call says that nothing was issued.
    */
   async receiveId(label = "", options?: ReceiveIdOptions): Promise<IssuedReceiveId> {
     return this.#serial(async () => {
@@ -1343,15 +1352,25 @@ export class WalletStore {
         for (const keyId of issued.keyIds) forbidden.add(keyId);
       }
       for (const box of session.payload.registry) {
-        for (const entry of box.history) forbidden.add(entry.toKeyId);
+        for (const entry of box.history) {
+          forbidden.add(entry.toKeyId);
+          // the key that signed a recorded move owned the Box before it: it is in the Box's history too
+          if (typeof entry.signingKey === "string") forbidden.add(entry.signingKey);
+        }
         if (box.pending !== null) forbidden.add(box.pending.targetKeyId);
       }
       let line = session.payload.nextLine;
+      // the excluded lines that end the line map, counted back from the last one: a run this long is never made longer
+      let excludedRun = 0;
+      for (let i = session.payload.lines.length - 1; i >= 0 && session.payload.lines[i]!.state === "excluded"; i -= 1) excludedRun += 1;
       for (;;) {
         if (line > UINT32_MAX) refuse("PAYLOAD", "every line index has been issued: this wallet cannot issue another receive ID");
         const payload = session.payload;
         const keyId = deriveKeyId(session.seed, line, 0);
         const excluded = forbidden.has(keyId);
+        if (excluded && excludedRun >= MAX_EXCLUDED_RUN) {
+          refuse("PAYLOAD", `No receive ID was issued: ${MAX_EXCLUDED_RUN} line indices in a row are excluded because their receive keys are already in a Box history, and this wallet excludes no more in a row. The excluded indices stay recorded in the wallet.`);
+        }
         // an excluded index carries no label: the owner never named a line that is not issued
         const record: LineRecord = { boxId: null, index: line, keyIds: [], label: excluded ? "" : label, receiveKeyId: keyId, startGen: null, state: excluded ? "excluded" : "issued" };
         const next: WalletPayload = { ...payload, lines: [...payload.lines, record], nextLine: line + 1, revision: payload.revision + 1 };
@@ -1359,6 +1378,7 @@ export class WalletStore {
         // one line index is spent and nothing was signed with it.
         this.#persist(session, next);
         if (!excluded) return { keyId, line };
+        excludedRun += 1;
         line += 1;
       }
     });

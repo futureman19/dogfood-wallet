@@ -16,7 +16,7 @@ import {
   MIN_SCRYPT_N, SCRYPT_COST, WRAP_HEADER_BYTES, WalletContainerError, openWalletContainer, openWalletContainerSession, readWalletContainerInfo,
   type WalletBoxRecord, type WalletPayload,
 } from "../../src/boxsv/core/wallet-container";
-import { WalletStore, WalletStoreError, idleLockMs, type LockMinutes, type ReceiveIdOptions, type WalletRecords, type WalletSealer, type WalletStoreErrorCode, type WalletStoreTestOptions, type WalletUpdate } from "../src/main/wallet-store";
+import { FILE_ID_BYTES, WalletStore, WalletStoreError, idleLockMs, type LockMinutes, type ReceiveIdOptions, type WalletRecords, type WalletSealer, type WalletStoreErrorCode, type WalletStoreTestOptions, type WalletUpdate } from "../src/main/wallet-store";
 
 // The wallet store of the desktop app (decision D20; derived-keys-spec.md sections 4, 5 and 7). Every
 // wallet here is made in a temporary directory from fresh random keys and thrown away: nothing is
@@ -704,6 +704,25 @@ describe("receiveId never issues a key ID that is already in a Box history (spec
     zero(seed);
   });
 
+  test("the key that signed a recorded move owned the Box before it: it is in the Box's history, and it excludes the index", async () => {
+    const { store, dataDir } = await wallet();
+    const seed = fromHex((await openOnes(dataDir)).boxSeed);
+    const signer = keyIdByHand(seed, 0);
+    const signed: WalletBoxRecord = {
+      ...boxRecord(3),
+      history: [{
+        action: "seal", txid: fixtureHash("wallet-store-history-txid-3"), fromTxid: fixtureHash("wallet-store-history-from-3"), fromVout: 0,
+        toKeyId: fixtureHash("wallet-store-history-target-3"), at: NOW, signingKey: signer,
+      }],
+    };
+    await store.update({ registry: [signed] });
+    const issued = await store.receiveId();
+    expect(issued.line).toBe(1);
+    expect(sameBytes(utf8(issued.keyId), utf8(keyIdByHand(seed, 1)))).toBe(true);
+    expect(store.records().lines.map((line) => line.state)).toEqual(["excluded", "issued"]);
+    zero(seed);
+  });
+
   test("the caller's list is checked before anything is spent: a value that is not a key ID refuses the call", async () => {
     const { store } = await wallet();
     await refusal(store.receiveId("x", { extraForbidden: ["not a key id"] }), "ARGUMENT", /extraForbidden\[0\] is not a key ID/, "a forbidden list holding a value that is not a key ID");
@@ -713,6 +732,52 @@ describe("receiveId never issues a key ID that is already in a Box history (spec
     expect(store.records()).toEqual({ nextLine: 0, lines: [], registry: [], ledger: [], archive: [] });
     expect((await store.receiveId()).line).toBe(0);
   });
+
+  test("the loop is bounded: after 4,096 excluded line indices in a row nothing more is excluded, nothing is issued, and the refusal says so", async () => {
+    const { dataDir, backups } = await wallet();
+    const payload = await openOnes(dataDir);
+    const seed = fromHex(payload.boxSeed);
+    // a wallet whose line map ends in 4,093 excluded lines, sealed in one file. It is what a wallet that
+    // excluded them one by one holds; making them one by one here would be 4,093 rewrites of a growing wallet
+    const long: WalletPayload = {
+      ...payload,
+      lines: Array.from({ length: 4093 }, (_, index): WalletPayload["lines"][number] => ({ boxId: null, index, keyIds: [], label: "", receiveKeyId: keyIdByHand(seed, index), startGen: null, state: "excluded" })),
+      nextLine: 4093,
+      revision: payload.revision + 1,
+    };
+    const file = join(backups, "long-run.boxw");
+    writeFileSync(file, await floorSeal(long, PASSPHRASE, randomBytes(FILE_ID_BYTES)));
+    const dir = temp();
+    const store = openStore(dir);
+    await store.restoreFrom(file, PASSPHRASE);
+    const start = store.records();
+    expect([start.nextLine, start.lines.length, start.lines.at(-1)!.state]).toEqual([4093, 4093, "excluded"]);
+    // the next three indices are excluded and written, as specification 5.2 says; the 4,097th in a row is not
+    const taken = [4093, 4094, 4095, 4096].map((index) => keyIdByHand(seed, index));
+    await refusal(
+      store.receiveId("x", { extraForbidden: taken }),
+      "PAYLOAD",
+      /^No receive ID was issued: 4096 line indices in a row are excluded because their receive keys are already in a Box history, and this wallet excludes no more in a row\. The excluded indices stay recorded in the wallet\.$/,
+      "a run of excluded lines at its limit",
+    );
+    const after = store.records();
+    expect([after.nextLine, after.lines.length]).toEqual([4096, 4096]);
+    expect(after.lines.every((line) => line.state === "excluded")).toBe(true);
+    expect(after.lines.slice(4093).map((line) => line.receiveKeyId)).toEqual(taken.slice(0, 3));
+    expect(publicView(await openOnes(dir))).toMatchObject({ nextLine: 4096, revision: payload.revision + 4 });
+    // said again: refused at once, and nothing is written
+    const before = deviceBytes(dir);
+    await refusal(store.receiveId("x", { extraForbidden: taken }), "PAYLOAD", /^No receive ID was issued: 4096 line indices in a row/, "the same run again");
+    expect(sameBytes(deviceBytes(dir), before)).toBe(true);
+    // an index that is free ends the run and is issued; a new run starts after it
+    const issued = await store.receiveId("free", { extraForbidden: [keyIdByHand(seed, 4097)] });
+    expect([issued.line, store.records().lines.length]).toEqual([4096, 4097]);
+    expect(store.records().lines.at(-1)).toMatchObject({ index: 4096, label: "free", state: "issued" });
+    const next = await store.receiveId("after", { extraForbidden: [keyIdByHand(seed, 4097)] });
+    expect(next.line).toBe(4098);
+    expect(store.records().lines.slice(-2).map((line) => [line.index, line.state])).toEqual([[4097, "excluded"], [4098, "issued"]]);
+    zero(seed);
+  }, 120_000);
 });
 
 // ---- bindLine ---------------------------------------------------------------------------------------------------
