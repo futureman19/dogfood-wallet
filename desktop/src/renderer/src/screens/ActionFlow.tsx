@@ -353,7 +353,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
         <div className="panel">
           <h2>{moveTitle}</h2>
           <OkBox>
-            The exported bytes matched the archive. Written to <span className="mono">{exported.path}</span>.
+            The exported bytes matched the archive. {!allowBroadcast && !box.pending?.watch && 'If you choose to broadcast, use a separate tool. Record the move here only after you independently confirm it.'} Written to <span className="mono">{exported.path}</span>.
           </OkBox>
           {box.pending ? <MoveStatus pending={box.pending} /> : null}
           {chainNote ? <Info>{chainNote}</Info> : null}

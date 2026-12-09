@@ -153,6 +153,61 @@ export function assertDriveJourney(result: { code: number; checks: Record<string
   expect(JSON.parse(readFileSync(join(dataDir, "registry.json"), "utf8")).boxes[0].pending).toMatchObject({ watch: null, broadcastAt: null });
 }
 
+// Independent owner records: every signed plan consumes a different disposable key.
+export async function ownerMoveJourney(base: string, dataDir: string): Promise<DriveJourney> {
+  const service = BoxsvService.open({dataDir,artifactText:artifactText(),freshContext:workerThreadsFreshContext(new URL('../src/main/fresh-context-worker.ts',import.meta.url))});
+  const password = 'offline-fixture-password';
+  const drive: DriveStep[] = [{wait:600}];
+  const exports: string[] = [];
+  try {
+    service.acknowledgeFirstRun();
+    for (const [i,action] of (['transfer','open','reseal','withdraw','addValue','list','delist'] as const).entries()) {
+      const owner = testKey(`owner-drive-${action}`);
+      try {
+        const boxId = fixtureHash(`owner-drive-${action}`), label = `Archive ${i+1}`;
+        const input = feeUtxo(20_000,1100+i), funding = feeUtxo(20_000,1200+i);
+        const phase = action === 'reseal' || action === 'withdraw' ? 2n : 1n;
+        const built = await executeGenesis({request:{action:'importGenesis',boxId,ownerKeyId:owner.keyId,satoshis:2000n,classic:{boxId,contentRef:fixtureHash(label),sealNo:2n,phase}},template:loadPinnedTemplate(),policy:{network:0},parent:null,funding:{quote:{rate:{sats:1n,bytes:200n},maxFeeSats:2000n},input:input.input,key:input.key}});
+        service.importBox({parentTxHex:built.txHex,vout:0,label});
+        const source = join(base,`source-${i}.json`);
+        writeFileSync(source,backupText(createBackup(owner,password)));
+        await service.backupBox({boxId,source:{backupPath:source,password},variant:'password',password,backupPath:join(base,`current-${i}.json`)});
+        const target = await service.prepareReceive({variant:'password',password,backupPath:join(base,`target-${i}.json`)});
+        const fee = {fundingTxHex:funding.source.toHex(),outputIndex:0,wif:funding.key.toWif(),rateSats:'1',rateBytes:'200',maxFeeSats:'2000'};
+        const payout = fixtureHash('offline-seller').slice(0,40);
+        if (action === 'delist') {
+          const listingFee=feeUtxo(20_000,1300);
+          const ticketFee={...fee,fundingTxHex:listingFee.source.toHex(),wif:listingFee.key.toWif()};
+          const next=await service.prepareReceive({variant:'password',password,backupPath:join(base,'listing-owner.json')});
+          const p=await service.planAction({boxId,action:'list',targetKeyId:next.keyId,amount:'500',payHash160:payout,fee:ticketFee});
+          await service.signAction({planId:p.planId,password,fee:ticketFee});
+          await service.exportSigned(boxId,bytes=>{const path=join(base,'listed.hex');writeFileSync(path,bytes);return path;});
+          service.applyConfirmedMove(boxId);
+        }
+        const page=action==='addValue'?'add':action;
+        const long=action==='transfer'||action==='open'||action==='reseal';
+        drive.push({click:label},{text:'Current key backup verified on this device.'});
+        if(action==='open'||action==='reseal'||action==='delist') drive.push({text:action==='open'?'Plan opening seal #2':action==='reseal'?'Plan seal #3':'Remove listing'},{shot:action==='open'?'sealed':action==='reseal'?'opened':'listed-owner'});
+        if(action==='open'||action==='reseal'||action==='delist') drive.push({shot:(action==='open'?'sealed':action==='reseal'?'opened':'listed')+'-actions'});
+        drive.push({click:`css:button[data-action=${action}]`});
+        if(action==='transfer') drive.push({click:'Transfer to my own verified key'});
+        drive.push({fill:['One of your keys',target.keyId]},{fill:['02000000',fee.fundingTxHex]},{fill:['WIF private key',fee.wif]});
+        if(action==='reseal') drive.push({fill:['Manifest hash',fixtureHash('new seal')]});
+        if(action==='withdraw'||action==='addValue'||action==='list') drive.push({fill:[action==='withdraw'?'Sats to withdraw':action==='list'?'Price in sats':'Sats to add',action==='list'?'500':'400']});
+        if(action==='withdraw'||action==='list') drive.push({fill:[action==='withdraw'?'Exit address':'Your payout',payout]});
+        if(action==='transfer') drive.push({shot:'params-transfer-own'},{click:'Review fee and plan'},{text:'Transfer to my own key?'},{text:'Seal #2 stays intact.'},{shot:'ownquote'},{click:'Edit plan'},{click:'Transfer to my own verified key'},{fill:["The recipient's key ID",fixtureHash('external offline recipient')]},{click:'The holder of that key'});
+        drive.push({shot:page},{click:long?'Review fee and plan':'Review fee and outcome'},{text:'I approve this move.'},{text:'Signing uses the current key once. It cannot sign again, even if you never broadcast.'},
+          {eval:`(()=>{const lines=document.body.innerText.split(String.fromCharCode(10)).filter(x=>x.startsWith('Network fee:'));if(lines.length!==1||!/^Network fee: [0-9]+ sats[.]$/.test(lines[0]))throw Error('Expected one owner fee');})()`},
+          {shot:page+'quote'},{fill:['Password of the current key',password]},{click:'I approve this move.'},{click:'Approve this plan and sign once'},{text:'Signed, not broadcast.'},{shot:page+(long?'signed':'done')},{click:'Export signed file'},{text:'Written to'},{shot:page+'export'},{click:'Back to BoxSV'});
+        exports.push(join(base,page+'.hex'));
+      } finally {owner.destroy();}
+    }
+  } finally {service.close();}
+  const stepsPath=join(base,'owner-steps.json'),queuePath=join(base,'owner-paths.json');
+  writeFileSync(stepsPath,JSON.stringify(drive)); writeFileSync(queuePath,JSON.stringify(exports.map(fwd)));
+  return {stepsPath,queuePath,files:base,destroy:()=>{}};
+}
+
 function steps(): DriveStep[] {
   return [
     { wait: 600 },

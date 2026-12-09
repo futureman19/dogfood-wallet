@@ -75,8 +75,9 @@ export function BoxDetail({ boxId }: { boxId: string }) {
   return (
     <div>
       <Back to={{ name: "boxes" }} />
-      <p className="eyebrow">Box record</p>
+      <p className="eyebrow">{box.state.price !== '0' ? 'Listed Box' : 'Box record'}</p>
       <Title sub="Not checked on the chain">{box.label || 'Box'}</Title>
+      {box.state.price !== '0' && <p>{box.state.phase === 'SEALED' ? 'Sealed' : 'Opened'} · Listed for {box.state.price} sats. Buying pays the listed seller and moves the Box to your verified receiving key.</p>}
       <div className="row" style={{ marginBottom: 12 }}>
         <span className={`badge ${box.official ? "ok" : "bad"}`}>{box.official ? "official Box" : "NOT official"}</span>
         <span className="badge info">{box.state.phase}</span>
@@ -222,7 +223,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
               return true;
             }).map((action) => (
               <button key={action} data-action={action} disabled={busy || !box.official || box.currentKeyLedgerState !== null} onClick={() => go({ name: "action", boxId, action })}>
-                <strong>{({seal:'Plan first seal',transfer:'Plan transfer',open:`Plan opening seal #${box.state.sealNo}`,withdraw:'Review withdrawal',reseal:'Plan next seal',addValue:'Add value',list:'List for sale',delist:'Remove listing',claim:'Buy this Box'})[action]}</strong>
+                <strong>{({seal:'Plan first seal',transfer:'Plan transfer',open:`Plan opening seal #${box.state.sealNo}`,withdraw:'Review withdrawal',reseal:`Plan seal #${BigInt(box.state.sealNo)+1n}`,addValue:'Add value',list:'List for sale',delist:'Remove listing',claim:'Buy this Box'})[action]}</strong>
                 <div className="muted small" style={{ marginTop: 4 }}>
                   {ACTION_HELP[action]}
                 </div>
