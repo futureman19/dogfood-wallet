@@ -67,17 +67,22 @@ export class LamportPrivateKey {
     this.publicKey = new LamportPublicKey(publicElements(this.#secrets));
   }
 
-  /** A fresh key from the CSPRNG. This is the only constructor a wallet uses for real keys. */
+  /**
+   * A fresh key from the CSPRNG, for tests and for another party's key only: a wallet's own Box keys are
+   * derived by `deriveBoxKey` (derive.ts), the one audited entry point of the derived-key scheme.
+   */
   static generate(): LamportPrivateKey {
     return new LamportPrivateKey(randomBytes(LAMPORT_SECRET_BYTES), false);
   }
 
   /**
-   * Deterministic key from a seed: secret[i][b] = SHA-256(seed ‖ i_be16 ‖ b). This is the derivation of the
-   * committed cross-language vectors (vault/qps2/xlang/sign.py). TEST VECTORS ONLY, NEVER FUND: a real
-   * key must come from generate().
+   * Deterministic key from a seed: secret[i][b] = SHA-256(seed ‖ i_be16 ‖ b), the expansion of the
+   * committed cross-language vectors (vault/qps2/xlang/sign.py), unchanged. Throws unless the seed is
+   * exactly 32 bytes. Every Box key a wallet holds is made here, from a 32-byte HKDF output that only
+   * `deriveBoxKey` (derive.ts) supplies; the string-seed vectors use the test-support path instead.
    */
-  static fromSeed(seed: Uint8Array): LamportPrivateKey {
+  static fromSeedBytes(seed: Uint8Array): LamportPrivateKey {
+    if (!(seed instanceof Uint8Array) || seed.length !== 32) throw new Error("Lamport seed must be exactly 32 bytes");
     const out = new Uint8Array(LAMPORT_SECRET_BYTES);
     const frame = new Uint8Array(seed.length + 3);
     frame.set(seed);
@@ -113,8 +118,10 @@ export class LamportPrivateKey {
     return new Uint8Array(this.#secrets);
   }
 
+  /** Zeroes the 16,384 secret bytes and the 16,384 public elements of this key. The key ID stays: it is public. */
   destroy(): void {
     zero(this.#secrets);
+    zero(this.publicKey.elements);
   }
 
   [INSPECT](): string {

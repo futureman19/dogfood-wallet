@@ -28,8 +28,11 @@ import type { FreshContext } from "./fresh-context";
 // Lamport key is the encrypted backup the owner wrote to a path they chose.
 //
 // Owner rules embedded here (design/issue42/G2.md and the #42 decisions):
-//   - buyer-held keys: fresh one-time keys are generated locally (LamportPrivateKey.generate), no
-//     server, no account;
+//   - buyer-held keys: under the derived-key scheme (design/issue42/derived-keys-spec.md, section 3)
+//     every Box key is recomputed from the wallet's boxSeed by the one audited entry point deriveBoxKey
+//     (core/derive.ts), so LamportPrivateKey.generate() is for tests and another party's key only, and
+//     the per-Box generate() still made in prepareReceive is the pre-scheme path that section 8 removes;
+//     no server, no account;
 //   - a key ID is shown for receiving only after the key's backup was restored in a fresh context
 //     from the files on disk (prepareReceive does generate + backup + proof in ONE call);
 //   - a Box signs nothing until its CURRENT key has such a verified backup; every owner action that
