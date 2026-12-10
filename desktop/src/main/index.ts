@@ -1,4 +1,5 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, session } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, powerMonitor, session } from "electron";
+import { openWalletLifecycle } from './wallet-lifecycle';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { API_METHODS, type ApiMap, type ApiMethod } from "../shared/api";
@@ -112,15 +113,31 @@ function publicError(error: unknown): { code: string; message: string } {
 }
 
 let service: BoxsvService | null = null;
+let lifecycle: ReturnType<typeof openWalletLifecycle>;
+let chosenFolder: string | null = null;
 let mainWindow: BrowserWindow | null = null;
 let writer: ExportWriter = () => {
   throw new BoxsvRefused("IO", "no export destination was chosen");
 };
 
 async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
+  lifecycle.requireWalletAccess(method);
   if (!service) throw new BoxsvRefused("STATE", "the wallet is not open");
   const win = mainWindow;
   switch (method) {
+    case 'walletStatus': return lifecycle.status();
+    case 'lockWallet': return lifecycle.lock();
+    case 'unlockWallet': {
+      const p = payload as ApiMap['unlockWallet']['req'];
+      if (typeof p?.password !== 'string') throw Error('Enter your password.');
+      return lifecycle.unlock(p.password);
+    }
+    case 'setupWallet': {
+      const p = payload as ApiMap['setupWallet']['req'];
+      if (typeof p?.password !== 'string' || !chosenFolder || p.folder !== chosenFolder) throw Error('Choose a folder for the backup.');
+      chosenFolder = null;
+      return lifecycle.setup(p.password, p.folder);
+    }
     case 'fixtureRules': case 'fixtureDecision': {
       const path=join(dataDirectory(),'offline-training-rules.json');
       const p=existsSync(path)?{...initialRules,...JSON.parse(readFileSync(path,'utf8'))}:initialRules;
@@ -183,8 +200,9 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
       const p = payload as ApiMap["pickOpenPath"]["req"];
       if (!win) return null;
       const scripted = scriptedPath();
-      if (scripted !== undefined) return scripted;
-      const picked = await dialog.showOpenDialog(win, { title: p.title, properties: ["openFile"], filters: p.filters });
+      if (scripted !== undefined) { if (p.folder) chosenFolder = scripted?.path ?? null; return scripted; }
+      const picked = await dialog.showOpenDialog(win, { title: p.title, properties: [p.folder ? 'openDirectory' : 'openFile'], filters: p.filters });
+      if (p.folder) chosenFolder = picked.canceled ? null : picked.filePaths[0] ?? null;
       return picked.canceled || !picked.filePaths[0] ? null : { path: picked.filePaths[0] };
     }
     case "pickSavePath": {
@@ -215,6 +233,7 @@ function installIpc(): void {
       return { ok: false, error: { code: "REFUSED", message: "refused: not a call this window may make" } };
     }
     try {
+      lifecycle.bridgeCall();
       return { ok: true, result: await dispatch(method as ApiMethod, payload) };
     } catch (error) {
       return { ok: false, error: publicError(error) };
@@ -371,14 +390,28 @@ async function smoke(): Promise<void> {
     checks.noNodeInRenderer = await mainWindow!.webContents.executeJavaScript("typeof window.require === 'undefined' && typeof window.process === 'undefined'", true);
     checks.bridgeKeys = await mainWindow!.webContents.executeJavaScript("Object.keys(window.boxsv).join(',')", true);
     checks.rendererScreen = await mainWindow!.webContents.executeJavaScript("document.body.innerText.length > 20", true);
-    checks.boxes = ((await dispatch("listBoxes", undefined)) as unknown[]).length;
-    checks.keys = ((await dispatch("listKeys", undefined)) as unknown[]).length;
+    const start = lifecycle.status();
+    const locked = start.exists && !start.unlocked;
+    const failures: string[] = [];
+    async function expectLocked(method: 'listBoxes' | 'listKeys' | 'ledgerStatus') {
+      try {
+        await dispatch(method, undefined);
+        failures.push(`${method}: returned a value`);
+      } catch (error) {
+        if (error instanceof BoxsvRefused && error.code === 'WALLET_LOCKED' && error.message === 'The wallet is locked. Unlock it first; nothing was read or written.') return 'locked';
+        failures.push(`${method}: ${error instanceof BoxsvRefused ? error.code : 'unexpected exception'}; refusal did not match`);
+      }
+      return 'failed';
+    }
+    checks.boxes = locked ? await expectLocked('listBoxes') : ((await dispatch("listBoxes", undefined)) as unknown[]).length;
+    checks.keys = locked ? await expectLocked('listKeys') : ((await dispatch("listKeys", undefined)) as unknown[]).length;
     const info = await dispatch("info", undefined) as { broadcast: string; chain: { reader: string; network: string } };
     checks.infoBroadcast = info.broadcast;
     checks.chainReader = info.chain.reader;
     checks.chainNetwork = info.chain.network;
-    checks.ledgerLock = (await dispatch("ledgerStatus", undefined) as { lockPresent: boolean }).lockPresent;
+    checks.ledgerLock = locked ? await expectLocked('ledgerStatus') : (await dispatch("ledgerStatus", undefined) as { lockPresent: boolean }).lockPresent;
     checks.firstRun = (await dispatch("settings", undefined) as { firstRunAcknowledgedAt: string | null }).firstRunAcknowledgedAt;
+    if (failures.length) { checks.lockedStart = failures.join('; '); finish(1, checks); return; }
     const ok = checks.bridgeExposed === true && checks.noNodeInRenderer === true && checks.bridgeKeys === "invoke" && checks.rendererScreen === true
       && checks.boxes === 0 && checks.keys === 0 && checks.infoBroadcast === "never" && checks.chainReader === "whatsonchain" && checks.chainNetwork === "test"
       && checks.ledgerLock === false && checks.firstRun === null;
@@ -412,7 +445,7 @@ async function smoke(): Promise<void> {
 function finish(code: number, checks: Record<string, boolean | string | number | null>): void {
   const target = process.env.BOXSV_SMOKE_RESULT;
   if (target) { try { writeFileSync(target, JSON.stringify({ code, checks }, null, 2)); } catch { /* reported by exit code */ } }
-  service?.close();
+  lifecycle?.close(); service?.close();
   app.exit(code);
 }
 
@@ -435,12 +468,13 @@ if (!gotLock) {
 } else {
   app.on("second-instance", () => { if (mainWindow && !SMOKE) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.focus(); } });
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
-  app.on("will-quit", () => { service?.close(); });
+  app.on("will-quit", () => { lifecycle?.close(); service?.close(); });
   app.whenReady().then(async () => {
     hardenSession();
     installIpc();
     if (startupFailed) throw new BoxsvRefused("STATE", startupFailed);
     service = openWallet(dataDir);
+    lifecycle = openWalletLifecycle(dataDir, () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('boxsv:locked'); }, () => powerMonitor.getSystemIdleTime());
     mainWindow = createWindow();
     installExportWriter();
     if (SMOKE) await smoke();

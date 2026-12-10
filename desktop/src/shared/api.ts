@@ -10,6 +10,10 @@ import type {
 // below reach the chain only in the main process, and only when the owner presses a button.
 
 export interface ApiMap {
+  walletStatus: {req:void;res:WalletView};
+  setupWallet: {req:{password:string;folder:string};res:{status:WalletView}|{failure:{heading:string;warning:string;advice:string|null;action:string|null}}};
+  unlockWallet: {req:{password:string};res:WalletView};
+  lockWallet: {req:void;res:WalletView};
   fixtureRules:{req:void;res:import('./safety').Rules};
   fixtureDecision:{req:{action:import('./safety').RuleAction; revision:number};res:import('./safety').Rules};
   info: { req: void; res: AppInfoDto };
@@ -40,7 +44,7 @@ export interface ApiMap {
   applyAfterConfirmation: { req: { boxId: string }; res: BoxDto };
   ledgerStatus: { req: void; res: LedgerStatusDto };
   /** A file the owner picked in an open dialog. Only these paths may be read or handed to the service. */
-  pickOpenPath: { req: { title?: string; filters?: { name: string; extensions: string[] }[] }; res: { path: string } | null };
+  pickOpenPath: { req: { folder?: boolean; title?: string; filters?: { name: string; extensions: string[] }[] }; res: { path: string } | null };
   /** A destination the owner picked in a save dialog. */
   pickSavePath: { req: { title?: string; defaultName?: string; filters?: { name: string; extensions: string[] }[] }; res: { path: string } | null };
   /** Reads a UTF-8 text file at a path the owner picked (a funding transaction export). */
@@ -48,6 +52,7 @@ export interface ApiMap {
 }
 
 export type ApiMethod = keyof ApiMap;
+export type WalletView = {exists:boolean;unlocked:boolean;backup:null|{savedAt:string;path:string;folder:string;changesBehind:number}};
 export type ApiRequest<M extends ApiMethod> = ApiMap[M]["req"];
 export type ApiResponse<M extends ApiMethod> = ApiMap[M]["res"];
 
@@ -61,6 +66,7 @@ export interface BridgeError extends Error {
 }
 
 export const API_METHODS: readonly ApiMethod[] = [
+  'walletStatus','setupWallet','unlockWallet','lockWallet',
   'fixtureRules','fixtureDecision','previewBoxFromChain',
   "info", "settings", "acknowledgeFirstRun", "setAllowBroadcast", "importBox", "importBoxFromChain", "listBoxes", "boxDetail", "setBoxLabel", "forgetBox", "listKeys",
   "prepareReceive", "backupBox", "planAction", "signAction", "exportSigned", "archivedBytes", "applyConfirmedMove", "sendNow", "applyAfterConfirmation", "ledgerStatus",
