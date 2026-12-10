@@ -39,7 +39,7 @@ function shareHeader(): Uint8Array {
   );
 }
 
-async function storeRefusal(promise: Promise<unknown>, code: string, expected: string): Promise<void> {
+async function storeRefusal(promise: Promise<unknown>, code: WalletStoreError["code"], expected: string): Promise<void> {
   let thrown: unknown;
   try {
     await promise;
