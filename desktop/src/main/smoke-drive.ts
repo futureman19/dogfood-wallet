@@ -104,7 +104,7 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
           text = await win.webContents.executeJavaScript("document.body.innerText", true);
           if (text.includes(step.text)) break;
         }
-        if (!text.includes(step.text)) return `${where}: expected ${JSON.stringify(step.text)}`;
+        if (!text.includes(step.text)) return `${where}: expected ${JSON.stringify(step.text)}; visible page: ${text.slice(0, 4000)}`;
         continue;
       }
       await sleep(120);
