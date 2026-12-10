@@ -1139,7 +1139,7 @@ describe("wallet mode: a move this app sent is followed one owner-requested step
     await w.service.exportSigned(W.boxId, exporter(w.files, "seal"));
     w.service.setAllowBroadcast(true);
     w.reader.broadcastAnswer = { txid: signed.txid };
-    const sent = await w.service.broadcastSigned(W.boxId);
+    const sent = await w.service.sendNow(W.boxId);
     expect(sent).toMatchObject({ outcome: "accepted", broadcastAt: CLOCK().toISOString() });
     // the call returned with the wallet holding the watch record already
     expect(w.service.walletStatus()).toMatchObject({ unlocked: true, mirrorBehind: false, mirrorMessage: null });
@@ -1216,7 +1216,7 @@ describe("wallet mode: a move this app sent is followed one owner-requested step
     const second = await w.service.signAction({ planId: plan.planId, fee: fee() });
     await w.service.exportSigned(W.boxId, exporter(w.files, "open"));
     w.reader.broadcastAnswer = { txid: second.txid };
-    expect((await w.service.broadcastSigned(W.boxId)).outcome).toBe("accepted");
+    expect((await w.service.sendNow(W.boxId)).outcome).toBe("accepted");
     // the chain confirms it
     w.reader.spent.set(`${signed.txid}:0`, spentBy(second.txid));
     w.reader.status.set(second.txid, inBlock(MIN_CONFIRMATIONS));

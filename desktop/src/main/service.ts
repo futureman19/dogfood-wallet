@@ -1402,6 +1402,8 @@ export class BoxsvService {
         delete pending.handoffOutcome;
         this.save();
         this.event("move.broadcast-refused", { boxId, txid: pending.txid, network: this.chainNetwork });
+        // wallet mode: the watch record was taken back on this device; the wallet must hold that too
+        if (this.wallet !== null) await this.mirrorSettled();
         refuse("BROADCAST", `${detail} Nothing was accepted. The signed bytes stay archived.`);
       }
       const result = started("unclear", `The outcome is unclear (${detail}). The transaction may or may not have been accepted. This wallet will not send it again: use "Check the chain" to see whether it arrives.`);
