@@ -5,15 +5,15 @@
   "policy": 870366
  },
  "template": {
-  "deployLockBytes": 37004,
-  "continuationLockBytes": 37085,
-  "chunks": 30850,
+  "deployLockBytes": 37012,
+  "continuationLockBytes": 37093,
+  "chunks": 30856,
   "codeParts": 1,
-  "codePartBytes": 36984,
-  "artifactMd5": "60ef81e5d2e34bff430588ecaba34dd0",
-  "codePartSha256": "84e4f695261d317085c7899951e5552caefa8f0c9b9180e0a4dcc7791fda7f10",
-  "deployCodePartSha256": "ba0e07be63d9dee150fd972e0228aa15bef9e3046e31b9d05e95bdcf708e707f",
-  "ownerLiteralCodeRegionSha256": "ba0e07be63d9dee150fd972e0228aa15bef9e3046e31b9d05e95bdcf708e707f",
+  "codePartBytes": 36992,
+  "artifactMd5": "db24a72ba5f80c5209fef6f5fddbb1bd",
+  "codePartSha256": "cb61e2ea0071be616f72ae2af34dc75ae9ef4ec24c5321a76e9d432018d5f7ef",
+  "deployCodePartSha256": "55955e934768368f47344a4e1f8cbb05f13c83857ee28220130edef4d17ec050",
+  "ownerLiteralCodeRegionSha256": "55955e934768368f47344a4e1f8cbb05f13c83857ee28220130edef4d17ec050",
   "constantsInCodePart": true
  },
  "positives": [
@@ -31,22 +31,22 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37004,
-   "txBytes": 37172,
-   "txSha256": "7461c3f4fd91f942ea37a1e7d6f84b01067b5c67aa438ad09372b12889ec2101",
+   "successorLockBytes": 37012,
+   "txBytes": 37181,
+   "txSha256": "8ce1ffa9433b44506b93fb2ef853ced56e7996f372ff8389a28cc9c6cb69fb86",
    "inputs": [
     {
      "input": 0,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "042e1e2e0ffe65e8cc4668fa1ad00485c029c23b4997ba4124deaab076deaeae",
+   "txid": "633d1caf93a3ef37d213a90b125bb04cca07762eb03bfa5f6c98fe1b794f031e",
    "rule": "OK",
    "check": null,
    "policy": "OK",
    "steps": 7,
-   "verifyMs": 11,
+   "verifyMs": 9,
    "protected": false,
    "unlockChunks": null
   },
@@ -64,27 +64,27 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 99957,
-   "txSha256": "ecd0452e6cb1303c4ddb8ae3d1d7726832bcf3abbbf66f51625e6f535909efd5",
+   "successorLockBytes": 37093,
+   "txBytes": 99974,
+   "txSha256": "87ac176c06c6475ee5bfe11dd44962de0457b7d483d047561162716e8fe361a8",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "5eaa09eb6f22bb4e600b64b03db8c78c82ef67ab1f404f22e965c8ddadbcda38",
+   "txid": "69841029f25630f59558193b31bca2eff9a4749660d98dda172431ffea2dd8e6",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 201,
+   "steps": 31625,
+   "verifyMs": 191,
    "protected": true,
    "unlockChunks": 778
   },
@@ -102,27 +102,27 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100038,
-   "txSha256": "a2baab6606107148a11ccf8a402267a86eaead1a1f7f799e6e7df2c903e7de2c",
+   "successorLockBytes": 37093,
+   "txBytes": 100055,
+   "txSha256": "402fb5c7898f0060c40801fcb99a9fea3feb1b5768c91cb8e334974b790fda6f",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "ebd81254439382f563cec729b4d0e54fecdfeb8398587623e8cf257c1c847048",
+   "txid": "8607b7254567a59a47a32dbe4ad0bf6ad548c202ec4db5cf43fdbe264878709a",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 174,
+   "steps": 31625,
+   "verifyMs": 188,
    "protected": true,
    "unlockChunks": 778
   },
@@ -140,27 +140,27 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100039,
-   "txSha256": "cf78c5450f8967192350a37e7b9f9a4cdfb7f23c3c6de70450183be7daa15271",
+   "successorLockBytes": 37093,
+   "txBytes": 100054,
+   "txSha256": "6346d6d3e3c953c5b7e9a665064c665a8241320b8b16ca1b916a66b34cb1b47a",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "eafdc0dbbc61a1cbfdf16507ce5b1f35c1e65b1b4d0c288ca0e7510f4e0fd934",
+   "txid": "6dae8e0e95fd3117bbc3d6a08a15c066422d90fc985de90ccfbb9a144a5ac349",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 196,
+   "steps": 31625,
+   "verifyMs": 192,
    "protected": true,
    "unlockChunks": 778
   },
@@ -178,27 +178,27 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100038,
-   "txSha256": "6ed317a3efca5a34da3f729503658360ce23018b5d3d0aae4d8d973b32ee63e3",
+   "successorLockBytes": 37093,
+   "txBytes": 100055,
+   "txSha256": "0e64c251a7a6529e8291a886325e2ffb2769d47feb2721ea8c8fd374dac5ca91",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "c49e2fb48c17c9db92a076b921f98f8e5cf9348c50947913cfd223bf0e8ecbdb",
+   "txid": "999cc3401b63ba9ad6a2490e4d279c3d45e3f5635809b4340c3a8766b0168929",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 195,
+   "steps": 31625,
+   "verifyMs": 187,
    "protected": true,
    "unlockChunks": 778
   },
@@ -216,14 +216,14 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100038,
-   "txSha256": "f597a6ad37500b514595cc51b5409f6c5f3d7ac8442684ffee7d3978b3a0007a",
+   "successorLockBytes": 37093,
+   "txBytes": 100054,
+   "txSha256": "16aa7787b7129b9677f2afa508a3cc9061efb61c26eedd0872aeb1b1fe3dec32",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
@@ -231,12 +231,12 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "1b1ea5c6124f7683713f7d23518a460d060012e320a6d6daacf81908e3bc9739",
+   "txid": "7e80835023d2ef5916dc4fc81355b3e7643fa732570d58a0adada4341b66e2cf",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 190,
+   "steps": 31625,
+   "verifyMs": 189,
    "protected": true,
    "unlockChunks": 778
   },
@@ -254,17 +254,17 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 37254,
-   "txSha256": "2f77038f759cae46f7514a06f39ff548e3bf89260619b235cb08d756d727f7ab",
+   "successorLockBytes": 37093,
+   "txBytes": 37261,
+   "txSha256": "c0f7597f82d05514b0b18b432b83d1c2a8b788dea2fe3b07d1c0785a62aeaf02",
    "inputs": [
     {
      "input": 0,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "f1a7fbcaa73549e442364319eae7f2d6bd5574be9900a60b8de4c281d91b5f5f",
+   "txid": "4274c586719b2a1f6eb038e5ef1d79e1e7aeb601718f5aa868d0f4db0c9de30c",
    "rule": "OK",
    "check": null,
    "policy": "OK",
@@ -287,14 +287,14 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100038,
-   "txSha256": "ef284793661d1a8b0e122c53bf8a2715617523cd89f75a2bffaf4af21a2f7a65",
+   "successorLockBytes": 37093,
+   "txBytes": 100054,
+   "txSha256": "a7c93fb7343d6362fc6b3068e9b84529787a0cb3283021bb5aa536930301d00c",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
@@ -302,12 +302,12 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "d4f49d34c21d860ffab909376f429e2af8a13a6e780b5814820e141eec51ce85",
+   "txid": "066cf0b080922ef02c235dcc68898c362b5b6be6151a4802f4d616b7fce0b4c4",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 178,
+   "steps": 31625,
+   "verifyMs": 181,
    "protected": true,
    "unlockChunks": 778
   },
@@ -325,17 +325,17 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 37253,
-   "txSha256": "0f46fbd3e6c42e5e0c029e4a5b0689cdd81b79ddfb346d46d06db1f7569a4c4a",
+   "successorLockBytes": 37093,
+   "txBytes": 37262,
+   "txSha256": "5d9c1f9b7ac1b2b406bd5aa2f69ee684cdf4ac821c700ac98d52b54e00dc1aea",
    "inputs": [
     {
      "input": 0,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "0c04bc95fdbcf48b1011f50cef3f530a9988e706eb363feb8e67e9c774246654",
+   "txid": "083418e429e827b1fc93042ef610635a32d228a1644529734227c368031e2115",
    "rule": "OK",
    "check": null,
    "policy": "OK",
@@ -358,27 +358,27 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100039,
-   "txSha256": "c09a8ae6fd73c4790a10df0f3caacadb3736a04a20fa427b7bca8c3f5312eec6",
+   "successorLockBytes": 37093,
+   "txBytes": 100054,
+   "txSha256": "4f9f25abbee5ff2af523e186da0e103ae54c03fe96eb1ca2b99de31bcb5cfa12",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "abeb8d57d7f142ee3a4c15bfb02dbd0bdff51d6015da19441c36c428a092a6c7",
+   "txid": "06368cb9044fa079faffe5a51cb0add180f3dd28533809f6c8eb1210393455ce",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 178,
+   "steps": 31625,
+   "verifyMs": 189,
    "protected": true,
    "unlockChunks": 778
   },
@@ -396,14 +396,14 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100041,
-   "txSha256": "6450395d7817c80ec5876429ab37d8bd078b90e374e9906ac3ae4ea7947768cf",
+   "successorLockBytes": 37093,
+   "txBytes": 100057,
+   "txSha256": "9aac63318357bf204237f7deed52bd3f71654f11cc094db9844c376e9c92fa35",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62711
+     "lockBytes": 37093,
+     "unlockBytes": 62719
     },
     {
      "input": 1,
@@ -411,12 +411,12 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "43aa5c26832641525495f5d1ebaab92adeeace744c904eb8aefcc3b110934a9d",
+   "txid": "b0e0f841556b0fbb8509373a566a4f0cca1768091a2386b1af8caef2e5b191e0",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 206,
+   "steps": 31625,
+   "verifyMs": 226,
    "protected": true,
    "unlockChunks": 778
   },
@@ -434,14 +434,14 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100038,
-   "txSha256": "f955532fac4e23118a11f1141effe69cb29ed510e58057f3dd6c6c2b506854d0",
+   "successorLockBytes": 37093,
+   "txBytes": 100054,
+   "txSha256": "0e0f763d57d25cf1eb853eca03b97461978039d5cd403cbaca4053f2e8b26c0b",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
@@ -449,12 +449,12 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "04a2b0d9e42d8c0a36830f4bc64303271dc4bb8bb2d19fbdad768405aaa9c101",
+   "txid": "ee288be82e965e2d193d969d2fefe8ba97567dc72a0c2474d064de8b4729040f",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 263,
+   "steps": 31625,
+   "verifyMs": 262,
    "protected": true,
    "unlockChunks": 778
   },
@@ -472,27 +472,27 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100039,
-   "txSha256": "df95d414d6439c4f29c2d4b897e1e9c5d3f73d2bef39c513be939c69b530a0e1",
+   "successorLockBytes": 37093,
+   "txBytes": 100054,
+   "txSha256": "398cc0bade87a7a2e65d863ec7f156677c14e67590014f39a16f564db30b6e6b",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "cda8e70f1725c868b55538bb58fcad19504c5e9db771b48a50cc3ade807804ba",
+   "txid": "aea3f6d8ad2bb9128c24ee662d7ea7fd1167297304ddc94430aafe6e7eb2a5d8",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 312,
+   "steps": 31625,
+   "verifyMs": 314,
    "protected": true,
    "unlockChunks": 778
   },
@@ -510,27 +510,27 @@
     "price": "700",
     "sellerHash": "4747e8746cddb33b0f7f95a90f89f89fb387cbb6"
    },
-   "successorLockBytes": 37086,
-   "txBytes": 100041,
-   "txSha256": "820b63c58fb333d8c3f6b314163874324e28eacf92e9612d043be647078ff85b",
+   "successorLockBytes": 37094,
+   "txBytes": 100058,
+   "txSha256": "23d88652e04fa9d283582a8f40c5b06c0e24a00e163912c58b2eb5c886c0c57b",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62710
+     "lockBytes": 37093,
+     "unlockBytes": 62718
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "c3dc30a827159c2bee3c24b2fc21f8d9be16b31c5023e8009c13af03bdab5611",
+   "txid": "92024f7a8ba6da67bc14bc4b8f2fa8c4364525ce571896408179de1c8b61e825",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 202,
+   "steps": 31625,
+   "verifyMs": 329,
    "protected": true,
    "unlockChunks": 778
   },
@@ -548,27 +548,27 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 74671,
-   "txSha256": "c4160384bc0cdb0aabf9126762efb810d15b8b1392f7efb5a55ec48de33f098b",
+   "successorLockBytes": 37093,
+   "txBytes": 74688,
+   "txSha256": "6a9feeaa5d7e22802d496e34bea33870d4b8a7a8a427dddd313b4372217d9d18",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 37307
+     "lockBytes": 37094,
+     "unlockBytes": 37315
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "5acffcfe9870f87f16e3056b696caf81fd456f7b20695e2d5bef2383f257a971",
+   "txid": "0e8d8fd27b45b2f71e3217403273b845eb26b908b17157b51e88327681d0163f",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 30847,
-   "verifyMs": 91,
+   "steps": 30853,
+   "verifyMs": 132,
    "protected": true,
    "unlockChunks": 6
   },
@@ -586,27 +586,27 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100039,
-   "txSha256": "132388f47bd2c3830e5e1cb23b6e658b00b2b6d2ede7993b4be53f3c80a416e5",
+   "successorLockBytes": 37093,
+   "txBytes": 100054,
+   "txSha256": "7e2e8e0440e575405bf4d081b49cdffda5e3b312148646e749f872c26a671b14",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "ae804ce61a006947ee3bca37e39fdc8a5b0d68f9197fc82dc402c560aa4bbe5b",
+   "txid": "e3ecd3a92f8874656e79d8c389d2cd47244f079f5f4550724bd0390bc3fab57e",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 247,
+   "steps": 31625,
+   "verifyMs": 295,
    "protected": true,
    "unlockChunks": 778
   },
@@ -624,27 +624,27 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100074,
-   "txSha256": "1a3b63fc97fdd6c9cdb0bbf1fe4342ffb0f9dd008d1a1c3b79a93e1dfc6ff10b",
+   "successorLockBytes": 37093,
+   "txBytes": 100091,
+   "txSha256": "b44f96071a190e85cf40b09f9c5735f836578c2324601f45106c1dee9c3f454e",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62710
+     "lockBytes": 37093,
+     "unlockBytes": 62718
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "628189b6c80e4707abe56156805a59a288ab5301f7d72a677fc54a8872065ed7",
+   "txid": "03390f3c1d2e5e3560339610c86f4d5315951c54a132687420784544364e33ae",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 225,
+   "steps": 31625,
+   "verifyMs": 327,
    "protected": true,
    "unlockChunks": 778
   },
@@ -662,27 +662,27 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100041,
-   "txSha256": "03ebdb94cf1d6768fcaae6d024c646441762078d81b0f3c2abe1ce19f647a290",
+   "successorLockBytes": 37093,
+   "txBytes": 100056,
+   "txSha256": "cdbb80726c083e5c1dc1b3b5569d26a2e4bcfb948d262df6c4a6a0c3fbf00a95",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62710
+     "lockBytes": 37093,
+     "unlockBytes": 62718
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "04ae58354e7bfe87a93c89b549e9cde26cbd08d483f4ab8f04714bd471877cf5",
+   "txid": "1ebfb23bf5080a184c2f1653ed4df27f743ed3dbd93e655b4bc6e400cdcc55bd",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 262,
+   "steps": 31625,
+   "verifyMs": 303,
    "protected": true,
    "unlockChunks": 778
   },
@@ -700,27 +700,27 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100040,
-   "txSha256": "dd6d911f98ac356723722de4a3e6c37cbb4495a1219670f03953dcd0284395ca",
+   "successorLockBytes": 37093,
+   "txBytes": 100055,
+   "txSha256": "ba62dc2de78a16303b7f26555bb55ab1b88993d5c33c9bc82efc2dd2ebc3c155",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 62709
+     "lockBytes": 37094,
+     "unlockBytes": 62717
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "7f739d214f0760a67ad22ff5076f333118ae7b997809d2845cb0165ecd9400ab",
+   "txid": "f75ae0823efc14e748a7d7b1a374c14303b2336f79b4559be3f608d0646c7b05",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 239,
+   "steps": 31625,
+   "verifyMs": 337,
    "protected": true,
    "unlockChunks": 778
   },
@@ -738,27 +738,27 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100040,
-   "txSha256": "4dc7b97acd76fd3309a9bfd1093851a4b235062823f0471d8e3dc894f0f73145",
+   "successorLockBytes": 37093,
+   "txBytes": 100057,
+   "txSha256": "061e0e980364259cbb38bc5a60bf6f1584ed7e5c855e5a15e761b9fe12f81f15",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62710
+     "lockBytes": 37093,
+     "unlockBytes": 62718
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "1dba714299f104543f26c00800117d61b62e518b7aa0954e1409c4116a179b4d",
+   "txid": "abcb5a4f716c23c8a62862b07545d67ce8e4552fe392f59a52fc6dd2ed8d3737",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 267,
+   "steps": 31625,
+   "verifyMs": 315,
    "protected": true,
    "unlockChunks": 778
   },
@@ -776,22 +776,22 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 37253,
-   "txSha256": "13bfe251d944997f284905a64b4af110c6eb92c70cdf1237656556b12e8efffd",
+   "successorLockBytes": 37093,
+   "txBytes": 37262,
+   "txSha256": "8a9d0eeeac744cac85ab6314ba6430fe045f901e82cd8d15097584f9186f4689",
    "inputs": [
     {
      "input": 0,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "511489ac90efab0c873ea75ec186f99a501f40b4889192b9f304342ed1eacf61",
+   "txid": "b41cde4be9dfd105399b2f2c9615e0346ea4e626075a1bf1900237f3aa5634c9",
    "rule": "OK",
    "check": null,
    "policy": "OK",
    "steps": 7,
-   "verifyMs": 3,
+   "verifyMs": 7,
    "protected": false,
    "unlockChunks": null
   },
@@ -809,14 +809,90 @@
     "price": "0",
     "sellerHash": "0000000000000000000000000000000000000000"
    },
-   "successorLockBytes": 37085,
-   "txBytes": 100039,
-   "txSha256": "cd45276e8121b552aedaa3800cab58a6dc874b3a4fbe83763d77961d2364dbb8",
+   "successorLockBytes": 37093,
+   "txBytes": 100054,
+   "txSha256": "6d7f4d6ed856c01a2e925e3fc231d2b9d009872b119288ff716930f7787e4a03",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
+    },
+    {
+     "input": 1,
+     "lockBytes": 25,
+     "unlockBytes": 106
+    }
+   ],
+   "txid": "c9d274c5b39e35b633c35a0c6899da984cc79fc123fc5f64412fe665f42d8326",
+   "rule": "OK",
+   "check": null,
+   "policy": "OK",
+   "steps": 31625,
+   "verifyMs": 263,
+   "protected": true,
+   "unlockChunks": 778
+  },
+  {
+   "id": "P19",
+   "name": "list -> transfer: the move ends the listing, successor price 0 and sellerHash zero20, D1 -> D2",
+   "method": "move",
+   "ok": true,
+   "state": {
+    "owner": "4f9665f6a3a86e06cf0443787d69a8a1baa63db0cbf3ad540fa52f5dc4ebc961",
+    "phase": "1",
+    "sealNo": "2",
+    "gen": "8",
+    "contentRef": "eb9c1c96a72280408d0826ad205eb22848a1625d66d70e326f6f7474eb645817",
+    "price": "0",
+    "sellerHash": "0000000000000000000000000000000000000000"
+   },
+   "successorLockBytes": 37093,
+   "txBytes": 100055,
+   "txSha256": "ebff9c802a04b41e1c6a9e3dbeb143e56ed047e753369d50e0647dba214b38c2",
+   "inputs": [
+    {
+     "input": 0,
+     "lockBytes": 37094,
+     "unlockBytes": 62717
+    },
+    {
+     "input": 1,
+     "lockBytes": 25,
+     "unlockBytes": 106
+    }
+   ],
+   "txid": "a52a0561c1f095e3734dc49d3618c12b71e587c49ef52bceed95ddeae29692bb",
+   "rule": "OK",
+   "check": null,
+   "policy": "OK",
+   "steps": 31625,
+   "verifyMs": 525,
+   "protected": true,
+   "unlockChunks": 778
+  },
+  {
+   "id": "P20",
+   "name": "list -> delist -> list: the new owner re-lists, price := 700 and sellerHash := the payout hash160 again, D2 -> E0",
+   "method": "move",
+   "ok": true,
+   "state": {
+    "owner": "d2f012c57f09e92db125752a6e00bbace0052af292e99f85c788f555e1d8924a",
+    "phase": "1",
+    "sealNo": "2",
+    "gen": "9",
+    "contentRef": "eb9c1c96a72280408d0826ad205eb22848a1625d66d70e326f6f7474eb645817",
+    "price": "700",
+    "sellerHash": "4747e8746cddb33b0f7f95a90f89f89fb387cbb6"
+   },
+   "successorLockBytes": 37094,
+   "txBytes": 100058,
+   "txSha256": "b62648c1851d3d736c564a519d44a075bf925ec91b256ce643907f63b869d1d3",
+   "inputs": [
+    {
+     "input": 0,
+     "lockBytes": 37093,
+     "unlockBytes": 62718
     },
     {
      "input": 1,
@@ -824,14 +900,52 @@
      "unlockBytes": 107
     }
    ],
-   "txid": "bc6c1c005a9845e67ff5e156cdf327c9666c297302c9ceb6c747feba0836194a",
+   "txid": "fb6707ccb22cfaf88a03e6871497cad793c3fc71092920261057b38306e500cc",
    "rule": "OK",
    "check": null,
    "policy": "OK",
-   "steps": 31619,
-   "verifyMs": 230,
+   "steps": 31625,
+   "verifyMs": 604,
    "protected": true,
    "unlockChunks": 778
+  },
+  {
+   "id": "P21",
+   "name": "claim of the re-listed Box: 700 sats to sellerHash, owner := E1, gen + 1, listing cleared",
+   "method": "claim",
+   "ok": true,
+   "state": {
+    "owner": "f549bf8a5652261b7f980346ce646acae612195262a6e8e22d8f47b6bb5eb30d",
+    "phase": "1",
+    "sealNo": "2",
+    "gen": "10",
+    "contentRef": "eb9c1c96a72280408d0826ad205eb22848a1625d66d70e326f6f7474eb645817",
+    "price": "0",
+    "sellerHash": "0000000000000000000000000000000000000000"
+   },
+   "successorLockBytes": 37093,
+   "txBytes": 74687,
+   "txSha256": "04f829ae0f91d411ff901362b353f3fb12f5c3cfe101e1f0d7523812a665b3fe",
+   "inputs": [
+    {
+     "input": 0,
+     "lockBytes": 37094,
+     "unlockBytes": 37315
+    },
+    {
+     "input": 1,
+     "lockBytes": 25,
+     "unlockBytes": 106
+    }
+   ],
+   "txid": "b652bc9b82a477c9249a50f24a45670ad9fa7b0a8af5dae651eaa001b5461128",
+   "rule": "OK",
+   "check": null,
+   "policy": "OK",
+   "steps": 30853,
+   "verifyMs": 207,
+   "protected": true,
+   "unlockChunks": 6
   }
  ],
  "negatives": [
@@ -841,29 +955,29 @@
    "kind": "move",
    "sabotage": "bit-order",
    "gate": null,
-   "txBytes": 99958,
-   "txSha256": "4aa0ab99bd92d7f949dfe28209ff5f47dbf7d48d945fa9bdef005ddf891c4339",
+   "txBytes": 99973,
+   "txSha256": "137af9f7b39e127ae6ee0eae8452419af1aaed68fde15b9735e1b54925c7de5c",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "241ae3953c746685d9b7bac15f1c43b4117a0d434814ac851e46b2b0ba754bdc",
+   "txid": "79736ccc8c0e577374771954832ae8b79f434e64b3148d3eb39151b138366579",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
-    "pc": 13424,
+    "pc": 13391,
     "opcode": "OP_EQUALVERIFY",
-    "steps": 14203
+    "steps": 14170
    },
-   "check": "Lamport bit 1",
+   "check": "Lamport bit 0",
    "ok": true,
    "why": null
   },
@@ -873,13 +987,13 @@
    "kind": "move",
    "sabotage": "domain",
    "gate": null,
-   "txBytes": 99957,
-   "txSha256": "f4f5274d2395f92977c156a50c4a7d776be8a204514178857c4e45c7240815ab",
+   "txBytes": 99973,
+   "txSha256": "56d33ca4e897de8b32b7bddc6530068c0c91a96aa0fcf0f7018aa8719a078adb",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
@@ -887,7 +1001,7 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "43aa9df8c3b25e89294af00d776003fd433d043bb01c4dad49f70cad45418278",
+   "txid": "95aede5e136478105ed254004c03d94aba06030640a2dc70740e568d47fc3522",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
@@ -905,29 +1019,29 @@
    "kind": "move",
    "sabotage": "gen-binding",
    "gate": null,
-   "txBytes": 100039,
-   "txSha256": "d56f1ed0c0e22f78b6dfb73ac570b11184836d5a789580cead86f28c16d083a6",
+   "txBytes": 100054,
+   "txSha256": "9cb60db0ae20a41b320b2c93171e13ba95244e5b0c16c0e6bc92108fea5c61a8",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "17a67a30b90772ffab86a21823b42052d48976953ce0e70c8e8f5c0c0a325409",
+   "txid": "120d3eee19aea29ef7b175955d3a948fec00e302eaa6be3c1f2a5761b1361d42",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
-    "pc": 13490,
+    "pc": 13391,
     "opcode": "OP_EQUALVERIFY",
-    "steps": 14269
+    "steps": 14170
    },
-   "check": "Lamport bit 3",
+   "check": "Lamport bit 0",
    "ok": true,
    "why": null
   },
@@ -937,29 +1051,29 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 100038,
-   "txSha256": "9f88797a230d2ed35d112e71a2507c1ed2477ab6520fd3a0a0e900fddb6125a4",
+   "txBytes": 100055,
+   "txSha256": "a62112b843dc417f912fdcf0e6c952480f0902bc4421c3a9a4d90494fb62cfa9",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "b2d2532c8fa38d495d3b8c6ada0c2f266503803f13be7073b8f5ba3270c6267f",
+   "txid": "735fdb7987e64ba6bea7b50675eaf959a935321d90012059198307a7e200f867",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
-    "pc": 13424,
+    "pc": 13391,
     "opcode": "OP_EQUALVERIFY",
-    "steps": 14203
+    "steps": 14170
    },
-   "check": "Lamport bit 1",
+   "check": "Lamport bit 0",
    "ok": true,
    "why": null
   },
@@ -969,21 +1083,21 @@
    "kind": "move",
    "sabotage": "target-not-owner",
    "gate": null,
-   "txBytes": 99957,
-   "txSha256": "2c29cf777619c892da8b1fcae8f0f8274b5b2e46999cec562232896ce125c4a9",
+   "txBytes": 99974,
+   "txSha256": "f957854dfec5cbf4a1d9ad04a632dfefaa360d3b54d2b3b50d9a625542495f69",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "0399c0ef9e8f2119ca40e9cacbc6eb621ae7b7374c2927c059ca91be132be258",
+   "txid": "53db87fa07b1c92b25bd0c5f72ab949e7c5d6b5fc0046beff4476ad83b9ef7b4",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -1002,21 +1116,21 @@
    "kind": "move",
    "sabotage": "owner-binding",
    "gate": null,
-   "txBytes": 100038,
-   "txSha256": "ec9b4ecd4483d70f8920656fad682f5d784fb7677dd5cc66d6f8162013a7fac7",
+   "txBytes": 100055,
+   "txSha256": "25e6b7c7062bfa75a3306b373979bfc3c1144c5fa54f5763af03874ab638405f",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "2fea701c09a003a8c14773365d3226d8fe21a14702490047957a12d63998be9f",
+   "txid": "18bb7b59a7e39d5c5daa9acf5493630d1e71847c6b30e9ba0d37aabdb0aeecc3",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
@@ -1034,13 +1148,13 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 100038,
-   "txSha256": "e86e0954803d6a7ea4cf368194fdc1578f7939cb7261c6dccf474077da135ecb",
+   "txBytes": 100054,
+   "txSha256": "148a90b59cf2b076687ac438f6df08d100b125dfdae65764a056ce3cb0c0e124",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
@@ -1048,7 +1162,7 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "dcc0e39827a86501ed1ea07c56529d5614a7e0f6e2227c72ac15a7ec69a268c5",
+   "txid": "ac0397dc7b44af4715979a55817e62eb05038143bff7fcc49c66aed288fd29de",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
@@ -1066,21 +1180,21 @@
    "kind": "move",
    "sabotage": "phase-open",
    "gate": null,
-   "txBytes": 100038,
-   "txSha256": "1ed7c0ae89b15ec17f35418f49914d16de01f188ee88601167010bdd8d7d9622",
+   "txBytes": 100055,
+   "txSha256": "9939f26428a7c51b48a8a621cedf7668a39172e0744c3df1d328ea8c1aafc323",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "ecaade4f2b73b1a1412b4368f7dec1756fcf88f83e8a28dba84a9314323ddf23",
+   "txid": "f3a2e63191a776b2b557298495764a10035a79b5619c42871272ad7d5d14060d",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_NUMEQUALVERIFY",
@@ -1099,21 +1213,21 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 99957,
-   "txSha256": "434575dd5349a6672dcccc3906a80815824669f221275aee440f1652907fc2e7",
+   "txBytes": 99974,
+   "txSha256": "68f9a6b513331c4b9de2df7e127d79bfa8059d3b476c3bb7e0c3c34dd6c27fc4",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "9d68645c1c302d5e70ae8fbd278e219a34a92a29ea8ceec6faf62a5b82dedfdd",
+   "txid": "aca938bca4c7f66d8cc9095758eedd0cb5ce328422a28fd45cde114e74ba4bcb",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -1131,21 +1245,21 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 99957,
-   "txSha256": "43d078f4a4a2caa916e04c8a03f82ba5d44b669c626a75f6093f2c53f5b11654",
+   "txBytes": 99974,
+   "txSha256": "62b534196c64cc1f02e8aa76c8391b03d9945df77e712f43470f83cd6061a24e",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "65227677f3567e37dbb4bd7a317ed3515ed87fe18d2531ddd79d414d5f1ff58c",
+   "txid": "a7ccf0aee71bc34659c236e9add0235669e5a332ab6cc811fb12680d22b43086",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -1163,13 +1277,13 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 99957,
-   "txSha256": "401d872302630a375e9c671de020e2ccb922f70b07866c927153fb90a5526b6b",
+   "txBytes": 99973,
+   "txSha256": "5bbef1f667b524a2706985f42952b9af9e113ec5682381530196f4adfdb1b709",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
@@ -1177,7 +1291,7 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "ec3d51e2020e7991c6819cf57a460faa0c985d1ab95d9a12bc5658fc5642beaf",
+   "txid": "cf6f18670a8b3012099fe1d468fd37bfc16037a9fe417f5b0f3dc3bb8c290f9d",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -1195,21 +1309,21 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 99957,
-   "txSha256": "1a3d9d1671a0a2e42efa44e8e8705041edfb2b367a84981bf61e335e0197afd2",
+   "txBytes": 99974,
+   "txSha256": "cffca382b129514d4628178576f892fdc15351bbe681490bd239b132a8a3d247",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "d183a407456b5858668fae9ddffd65a7c41210e7f2f343d0b2e17b38d0281eb8",
+   "txid": "5394976f83eb359c45b7c0d5bd4982222435c0561e54aa4656eaf95ee11451a4",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -1227,29 +1341,29 @@
    "kind": "move",
    "sabotage": "network-binding",
    "gate": null,
-   "txBytes": 99957,
-   "txSha256": "8baf0edb253a9852a4dae64b8d3a46fec11d7f4857ca26b346945463feaf1697",
+   "txBytes": 99974,
+   "txSha256": "ee8a0cb559dfc11202c184825be86a77aa7afb7211ee5357171afbaac9c16bd9",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "bc6358a0115ed7c5b34483220e4d97dfe9de717fee610cd51bbd2e4000a7982a",
+   "txid": "2602aa8ab14d8bc0f5f12069276fd7d4b2c9b0166eb480c16e6429dfc9148616",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
-    "pc": 13457,
+    "pc": 13391,
     "opcode": "OP_EQUALVERIFY",
-    "steps": 14236
+    "steps": 14170
    },
-   "check": "Lamport bit 2",
+   "check": "Lamport bit 0",
    "ok": true,
    "why": null
   },
@@ -1259,21 +1373,21 @@
    "kind": "move",
    "sabotage": "target-nonzero",
    "gate": null,
-   "txBytes": 99958,
-   "txSha256": "29e954ba431c745836ace24eb54d0c5f033f61f488e5eb58a9cd22eae2b2e29c",
+   "txBytes": 99973,
+   "txSha256": "5f4a4ba8e5361cbf8facc67e1c681bc840b3b25136cc331a5996a06ed39056da",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "a16d19b858f1b890bc83b98576c8a8f12a59bede42df2891def8f9331bb76d78",
+   "txid": "13d87f1a29166f5d8038fccc34aee59a32771c3c61a80c05d82e007d46967928",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -1292,21 +1406,21 @@
    "kind": "move",
    "sabotage": "tx-version",
    "gate": null,
-   "txBytes": 99958,
-   "txSha256": "0b642883f0642353d26530201be774371744eb8419608f1866321a2d603157df",
+   "txBytes": 99973,
+   "txSha256": "88ada53390fcb3d2f5e072ae66a49075557027d3ad447f833ea44e46a6d7b17a",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "93ef99dbadb4601b5053ad3ba379c6a43b49e8d4a8ad9c238c7415b75e21d859",
+   "txid": "a8c2b5b38dfaf8efbb319e8fccfa25ac3f668b5005748d1354ccfef24a52493c",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
@@ -1325,29 +1439,29 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 99958,
-   "txSha256": "5c3b54bff3b7b41133305d69f464854602b216b8598cf7333a075b689e662be4",
+   "txBytes": 99973,
+   "txSha256": "133277771fb41c795a60316bfe40b6229d5e0281c1b6907fcaeed1965e899ea9",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "7c46538390c08afb5f0d1bd8d695fe25f7cb60c360dcf7b9a7116fba0b400155",
+   "txid": "bcd2385df28a05f6a5eb946e568e83ea365284af3abd67300384bec003028c26",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
-    "pc": 13457,
+    "pc": 13391,
     "opcode": "OP_EQUALVERIFY",
-    "steps": 14236
+    "steps": 14170
    },
-   "check": "Lamport bit 2",
+   "check": "Lamport bit 0",
    "ok": true,
    "why": null
   },
@@ -1357,27 +1471,27 @@
    "kind": "move",
    "sabotage": "outputs",
    "gate": null,
-   "txBytes": 99957,
-   "txSha256": "1eb85f50de937f53b0522c014754ba6c54c0c5aebf0dab0e32bbeb53baef18c2",
+   "txBytes": 99974,
+   "txSha256": "031f7e770f91e8c00524dcae8cb8c576ffb185c8b378d0e461f66337780c7f2d",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "8d9bb1dea0f60136954cccf1d4108540011868254874535d09835679f027ce2c",
+   "txid": "54febc0ea24c4d6280c0f3953a95329c2cb9e61df1ffe1353aab6bb0d953561d",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 31619
+    "steps": 31625
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -1389,27 +1503,27 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 99877,
-   "txSha256": "1ce9499108d794df590f5099498cff9c8e3107eb424cd26fc07a766f9e5dce65",
+   "txBytes": 99892,
+   "txSha256": "413dc6f907fa06a826c6efd73d865ced3862367557afb8031537eb8ab9cbdcbc",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "61daab4a8635a6a198c18336d3da0c73c08086d75319a50c2601e32ef9f2e9a7",
+   "txid": "a019d051d35787a93859e3ebc6ebbdc3e7c95316304bbe39cd4fb4b2ea82fcc5",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 31619
+    "steps": 31625
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -1421,13 +1535,13 @@
    "kind": "move",
    "sabotage": "seal-fresh",
    "gate": null,
-   "txBytes": 100038,
-   "txSha256": "2ec3c9045b79d8488845667b10ac9f645af11d26afa9a45824f823cef0394751",
+   "txBytes": 100054,
+   "txSha256": "f5b335df5ca20b3a5fcfed3b6e5d92d16b019a528dbe624b0a47d7cc5b81cf7d",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
@@ -1435,7 +1549,7 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "4c776f70cae6a992cdb295424b950376ae96624fff5c3fa6c888752029ae1634",
+   "txid": "a6f85d0e78afcf59ca259eee30fd28432c21ad14d4a8094f5c0e220fe0334c5f",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_NUMEQUALVERIFY",
@@ -1454,13 +1568,13 @@
    "kind": "move",
    "sabotage": "phase-transfer",
    "gate": null,
-   "txBytes": 99958,
-   "txSha256": "b512fd625f05099904edf2509d3b71fe047d67cecee85ecce3ff14279144ceb7",
+   "txBytes": 99974,
+   "txSha256": "c0fcb477860e18555394d0058af2b2dc21fb4130e699038de77f29e25c1d7f80",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
@@ -1468,13 +1582,13 @@
      "unlockBytes": 107
     }
    ],
-   "txid": "8caefdcf9c2223f9113d1bffd99a66fd6704296dd7fb3c006b5befec57503dd1",
+   "txid": "f8e998cb14aed6f15d1cb5c794b245de68d0a325833d46f9226d9cf8e7860c01",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
-    "pc": 24676,
+    "pc": 24594,
     "opcode": "OP_VERIFY",
-    "steps": 25455
+    "steps": 25373
    },
    "check": "transfer: phase is SEALED or OPENED",
    "derived": true,
@@ -1487,21 +1601,21 @@
    "kind": "move",
    "sabotage": "action-binding",
    "gate": null,
-   "txBytes": 100039,
-   "txSha256": "73582d730ac3c48337af1099b54427ac7d135ea03d1dfe53067618da8aa13e50",
+   "txBytes": 100054,
+   "txSha256": "bba86f4f3ad6f6f4378c39dbe36ff047bb71e5347cd3946c79b25469071e755f",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "333cc3960f532d1500d4e505c172f9228a1a7339798b6f50a600497e9d3760a8",
+   "txid": "fb5410968909a5b081ceadd53f592b50b9fd7350b6fcbb39aa3c68466c3fedd1",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
@@ -1519,21 +1633,21 @@
    "kind": "move",
    "sabotage": "target-binding",
    "gate": null,
-   "txBytes": 99957,
-   "txSha256": "0c356a324aac484023feaf05ceee91f960181f677dad5bae6a265f64440c41f2",
+   "txBytes": 99974,
+   "txSha256": "d3de0ab405d63c413714dfd38cc12b74cd585391110c32217b75acd7666ff0ef",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "a11e292b01f1a77a210e435354640faee277d33a8936966011766613527eff8f",
+   "txid": "bebb255e03cd9cf1fa88c073951ba7878f7c4b2162c19731be30257af7bee5fa",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
@@ -1551,21 +1665,21 @@
    "kind": "move",
    "sabotage": "role-binding",
    "gate": null,
-   "txBytes": 99957,
-   "txSha256": "8cce6a077b96ffacab5611ceae23e6ebd3af2799d972f7955f3ef9106c935863",
+   "txBytes": 99974,
+   "txSha256": "9e9e24c0603000834ef30a0ed9395ae7e291621d3536ee38d7885eca1a899390",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "baa1be8c357570addb013a9c55ddebdc0b1aa78c8a1b409a6eeb880f1ac34cae",
+   "txid": "625342b3f8d486c4922989d1347ce88eb4ff0438b2972998c064b6ab2d202bbc",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
@@ -1583,13 +1697,13 @@
    "kind": "move",
    "sabotage": "contentref-seal",
    "gate": null,
-   "txBytes": 99957,
-   "txSha256": "df1e8dd592dc7355a34174041fb6204dec9322793d1535f79cc5a84df9edf9bc",
+   "txBytes": 99973,
+   "txSha256": "3a29e564fb54ca5138ab63a34070fd3cee0453e7ec42107c3b75b8e91c50a818",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
@@ -1597,13 +1711,13 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "1d221639e13ecaed548567db2b30e988cd8e1cb90e0ba5b30d2947fb9c58ba29",
+   "txid": "2216cddf44b40295c2fece21d1cbaafbd197aab3330d0be0df6351d11c58ed4c",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 31619
+    "steps": 31625
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -1615,27 +1729,27 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 99958,
-   "txSha256": "5aa1457e77218bff62a0b5a11396850e9b209b6981b4a615afa311a2a6026fbb",
+   "txBytes": 99973,
+   "txSha256": "585c1fe582481b8ef7805bbe99e96f4ff07f62013dedcca142577e0be6d431d8",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "329cd058ccb96555ae05e217912189bd0d678d5fbabac28de9350384d95094e9",
+   "txid": "d932ce675cb8addd2fe52aa00220898813a618627ff4621c326e34a52369a67a",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 31619
+    "steps": 31625
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -1647,13 +1761,13 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 99957,
-   "txSha256": "90e1267ff2b04057d81ff6a37e89f36d0ca67d5a3ed0c29fa1bcd3d44e618df2",
+   "txBytes": 99973,
+   "txSha256": "2571e254005fba8e96d9cbc281768d1cba18c157c95f67e59dcb75ad2661a81f",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
@@ -1661,7 +1775,7 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "552daa2cdfef7383e389afc9e4c7d75bf0309bda01c43aebaa5405c31bc74b15",
+   "txid": "3de825752035f76097d7145d30b794678d9074b10f097f0543128b42bfab49bc",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
@@ -1679,21 +1793,21 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 99958,
-   "txSha256": "7855465039970c198a0ceaa5ba59ce0b42b28fb889923b119930c7b1167816a0",
+   "txBytes": 99973,
+   "txSha256": "0af30b718a74adbd88fa42c318045f435b857d117cb7bc86d6e3642f57877af7",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "c16008ae0f3dcc607aab72bf6b79f49dca53a994966adc294a54bc5705423e03",
+   "txid": "828a49a082dd197c35c65ade6a2707d8752386e8636cf15cc4ffa0b321a37d38",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
@@ -1711,21 +1825,21 @@
    "kind": "move",
    "sabotage": null,
    "gate": "SCRIPT_ERR_CLEANSTACK",
-   "txBytes": 99958,
-   "txSha256": "e7cc7ea0533757982371055e37eb8f265b442b42193e50855e54eca989b7b3db",
+   "txBytes": 99975,
+   "txSha256": "40ad4f1fcd29b2736df2ceb995b250e22c1a9b2021e1ee838a2ba92b258a7dd0",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62628
+     "lockBytes": 37012,
+     "unlockBytes": 62636
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "d67245a2240b1e38f3c15708d537699d479f969ce978d2307618ad3aa6094505",
+   "txid": "c49fc4f60741756adb056cd833ac035e66dc4f2fe1ba939ce2ec3ccfa3f53e27",
    "rule": {
     "success": true,
     "error": null,
@@ -1746,13 +1860,13 @@
    "kind": "move",
    "sabotage": null,
    "gate": "SCRIPT_ERR_MINIMALDATA",
-   "txBytes": 99959,
-   "txSha256": "d742dce0552a8b4d992cb27461d194cc21eacefd0c0091033d4908722f9058b6",
+   "txBytes": 99975,
+   "txSha256": "08c0b93d92a25a501efb9a13334b65c484dfb46f360f8594137f38d356dc4b94",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62629
+     "lockBytes": 37012,
+     "unlockBytes": 62637
     },
     {
      "input": 1,
@@ -1760,7 +1874,7 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "03ed0312e38c1dce79098033a865499e04f17b3de4823637e3c4e7f8452c7ece",
+   "txid": "94216b0ccb9062acd1bf1158fdcc8fa8b2e545d00069a47328a77cdc737cd931",
    "rule": {
     "success": true,
     "error": null,
@@ -1781,13 +1895,13 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 99958,
-   "txSha256": "b671dd5e9a124b00de061636c9af86f304e175e87fb2cbd02f901d0744e2dfdb",
+   "txBytes": 99974,
+   "txSha256": "23d840253d3f240fd021c71cf073f7352a57f24ad0d4982d0b6cb535998616ec",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
@@ -1795,7 +1909,7 @@
      "unlockBytes": 107
     }
    ],
-   "txid": "204481fddb6393717fc23f2985ba58cacbaf79ed53892de12559e2982dbc7f34",
+   "txid": "dfeea24ddd8952aa9a299e5167b1ee1998d03fcf118be5e141f3a782855b24e1",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -1814,13 +1928,13 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 99958,
-   "txSha256": "0fe0c0ed92f5ec6fad283a5d8a4fba231124affc0496c1b27c84b3f52c39a5b6",
+   "txBytes": 99974,
+   "txSha256": "b438d3487703d2201d39a58e5d70552862aa31950e15c6924121f319a62db2c3",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
@@ -1828,7 +1942,7 @@
      "unlockBytes": 107
     }
    ],
-   "txid": "31a95c6ea4ff25666300ae02ef4927f582682898aa0a4c792f204e912578d8ac",
+   "txid": "c9b122f539e304a1527ccfd87e93d04278d1f1547dd8c4a88660b68466c9e4c0",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -1847,13 +1961,13 @@
    "kind": "move",
    "sabotage": "manifest-nonzero",
    "gate": null,
-   "txBytes": 99958,
-   "txSha256": "3e29491a607b87e6e7824880b4ca1d0e76d6727e05d653443c531803ded4f617",
+   "txBytes": 99974,
+   "txSha256": "028957ea6d10233f5969dd2429d73ca6a6ed79d05e1d51359d3150a3160e92c5",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
@@ -1861,7 +1975,7 @@
      "unlockBytes": 107
     }
    ],
-   "txid": "8df453d9e7795d1e3c8603f0bcc0f097de837120f29ad4ee8519085e2ce93cbc",
+   "txid": "2550f0e8c00d004a7f72e1e536ce1a24cc12bdf2a8437be7e91e706513e70398",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -1880,21 +1994,21 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 100039,
-   "txSha256": "277a141a5aef20ebff898a911268c890a7fa8e1cd5abbc58ba12491170bb112b",
+   "txBytes": 100054,
+   "txSha256": "367c8a02b884566c320338d5409b39e03dcd3f93aae9c50a5ee9e23c5b2e95ec",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "2874413ce789fc5d3467096dd1984c58d988f36c22b761637f9c051ce1e058eb",
+   "txid": "0072a890e65775d181e47b056bf785720cb98b2ea98eaf17cd6ec2f9a8d32a89",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -1913,13 +2027,13 @@
    "kind": "move",
    "sabotage": "gen-overflow",
    "gate": null,
-   "txBytes": 100054,
-   "txSha256": "55588cf2348c96413368817f80828063c36482a99bc8bc22680e2a5c2cb870a0",
+   "txBytes": 100070,
+   "txSha256": "085220d53a7930493f9de0cba13cf0d1cb2e38b4fc95bc5607b29c7d5f3ea6ea",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37093,
-     "unlockBytes": 62716
+     "lockBytes": 37101,
+     "unlockBytes": 62724
     },
     {
      "input": 1,
@@ -1927,13 +2041,13 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "a286138679e81743c72db4828e9044f2ea1020d5efdb9d223cd30c64d50ef9ec",
+   "txid": "9996a4c17b4944dd77821ebb284a2d7683d491aff86f809aad1065d5e6e863f8",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
-    "pc": 24687,
+    "pc": 24693,
     "opcode": "OP_VERIFY",
-    "steps": 25466
+    "steps": 25472
    },
    "check": "generation overflow",
    "derived": true,
@@ -1946,21 +2060,21 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 99957,
-   "txSha256": "8a6c23ece601a3b75ead8c6af24f17d69c132727d4e2f6e175d725b28279923b",
+   "txBytes": 99974,
+   "txSha256": "eb0658995d89bc359371cbcde032a9193937b29f99f071db4da541526c4b10af",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "e42cbb316558bbef992faec13a14df76969523cee765a8d3a786b274f4ecc640",
+   "txid": "5b7581dbd43afe0421038bc3cbc0206b35e5986f3718bee1673fdbb68e90d135",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -1978,13 +2092,13 @@
    "kind": "move",
    "sabotage": "value-min",
    "gate": null,
-   "txBytes": 100036,
-   "txSha256": "e49ab59bc293983b160316b8bd15ac110ba254f3621c2e00f2deac0d9c9e9bbc",
+   "txBytes": 100052,
+   "txSha256": "4dd42481eaf97f20078ef96dcd16145abb6cadf90514153026037e7423167857",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62706
+     "lockBytes": 37093,
+     "unlockBytes": 62714
     },
     {
      "input": 1,
@@ -1992,7 +2106,7 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "667fad44f0bcd61dfe2be7c79cf276eb369a59014ecc8eff3d8292fcfd9f5d64",
+   "txid": "58df0458d854db63e60784e3cffddaeec1312afa1d91d4e5242cde39700f4d9b",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -2011,21 +2125,21 @@
    "kind": "move",
    "sabotage": "phase-withdraw",
    "gate": null,
-   "txBytes": 100074,
-   "txSha256": "b4ec1aaeaa7cc88462dce7e94bc7e1d660d1c7f8399dbaaac0ef2eefae588a84",
+   "txBytes": 100091,
+   "txSha256": "11c2fb1247c9d5e938e293aacddb4f49563ffd09319c7b43815d2e75f9ad266f",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62710
+     "lockBytes": 37093,
+     "unlockBytes": 62718
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "946fe69a9af35181e65d8877a349b8ff6b5239f6c5a59a753eed459b03b861d2",
+   "txid": "451e296ca0e5965d8a606da3aad11cee8bb5041a2da8b57d58cd92cf8785036a",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_NUMEQUALVERIFY",
@@ -2044,13 +2158,13 @@
    "kind": "move",
    "sabotage": "value-min",
    "gate": null,
-   "txBytes": 100073,
-   "txSha256": "286490cdd073fb4384398aeff28bfe71072aa64945c141eb9bb071386bee2646",
+   "txBytes": 100089,
+   "txSha256": "e56bed9cded25b09ed60b1f2362523c8748766e7f94209dc699397af3de22dfa",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
@@ -2058,7 +2172,7 @@
      "unlockBytes": 107
     }
    ],
-   "txid": "5cab42b7db3f27e9f51b97f0c1549e4885e2bb58a2d013ba9fff1338488621a5",
+   "txid": "cad6b77e5540ead92962f4321d31e748467e2762b63855f48e190652b81d57c6",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -2077,13 +2191,13 @@
    "kind": "move",
    "sabotage": "withdraw-min",
    "gate": null,
-   "txBytes": 100072,
-   "txSha256": "56505d55209431092d36848049fc642e80b702471405945077f3c58d8c95c88b",
+   "txBytes": 100088,
+   "txSha256": "5a9887a3d58d50d000f168fefddf557f61f07bf2413ca1d90f8d39f49956f0e7",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
@@ -2091,7 +2205,7 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "51f47597505818d8e52bfbb6139f4a918ca874f4e0d4c5ef0b804fce2efd0da5",
+   "txid": "3546537d739afcd11f97abcb3bb217089f6a749cceea4b160a0ce6834beefa5c",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -2110,13 +2224,13 @@
    "kind": "move",
    "sabotage": "withdraw-value",
    "gate": null,
-   "txBytes": 100074,
-   "txSha256": "764a41d0f9d3696dd2910e32edb1fad7a52b3323d9176ea19888f436d4854142",
+   "txBytes": 100090,
+   "txSha256": "0b9dacf5a158d9e8f7b716809ec84b4471d0cad26647ffcf3333b6fb48e5c62d",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62710
+     "lockBytes": 37093,
+     "unlockBytes": 62718
     },
     {
      "input": 1,
@@ -2124,7 +2238,7 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "2a9e8f8e799db7a02047c1e6a160a99cb96efdafa316008f2870ab02aa003462",
+   "txid": "3fa2fa7e9f5c0f47e4a8d7d5c98e6fb40869337fd9fb369d3f83af518a16585f",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_NUMEQUALVERIFY",
@@ -2143,27 +2257,27 @@
    "kind": "move",
    "sabotage": "outputs",
    "gate": null,
-   "txBytes": 100074,
-   "txSha256": "c04aefeb60962f3f6289bcc9b28cbaf5fa6d3de45d48df06b8a4c79a0b8b84b4",
+   "txBytes": 100091,
+   "txSha256": "6b4dfb9537da2e08b119713b2737cb618b8ab27141e67982ba1fa4674005d30b",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62710
+     "lockBytes": 37093,
+     "unlockBytes": 62718
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "502b3c631ea0b34a0a80ee94f3e44de30d8f1f03b0e5ea8186b35031f6a4fed8",
+   "txid": "e92261107334dfc1437a6b4acb9ba4acbc2d03eeb3c4ee4a765a23a5209f89d5",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 31619
+    "steps": 31625
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -2175,13 +2289,13 @@
    "kind": "move",
    "sabotage": "outputs",
    "gate": null,
-   "txBytes": 100074,
-   "txSha256": "f15c641e37532b44fa04bd4d6dcc4fa0ce59a62535f377305602a1c0ef702147",
+   "txBytes": 100090,
+   "txSha256": "8ab85e9686233aac637191e0fe9cef9644ba4066675d5f78295de7b45eff3a03",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62710
+     "lockBytes": 37093,
+     "unlockBytes": 62718
     },
     {
      "input": 1,
@@ -2189,13 +2303,13 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "e97fd8fd87cdf2bc570f31a95bcf2e624681e89d696205c6988b5eecc54d29b1",
+   "txid": "80e726c9a1705c7767100e60a0d3acaae0443cc553122a742c71e66458d7cde9",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 31619
+    "steps": 31625
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -2207,13 +2321,13 @@
    "kind": "move",
    "sabotage": "addvalue-value",
    "gate": null,
-   "txBytes": 100040,
-   "txSha256": "3dc5476b246d5cf41ab2bca9a19126fa46e8dfcc01ded58e452f5a195a16f5a8",
+   "txBytes": 100056,
+   "txSha256": "b9c8de57b00401e2755b349dbda81b3f64f18c765cf9c3a3b433b565554f8db0",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62710
+     "lockBytes": 37093,
+     "unlockBytes": 62718
     },
     {
      "input": 1,
@@ -2221,7 +2335,7 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "20dd68ef9dac5c412e1a5511aadc88e9bac43cb1e86097493e80caae0b133fbe",
+   "txid": "14a2df2b698cfd88a8ac7fba5b65edcfd808f003922b9f399890edba31282036",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_NUMEQUALVERIFY",
@@ -2240,21 +2354,21 @@
    "kind": "move",
    "sabotage": "addvalue-min",
    "gate": null,
-   "txBytes": 100038,
-   "txSha256": "fdaa6795f8973a05a8c95985868ef0a0c77e7459fed7ab74e5ab056a0074c8fb",
+   "txBytes": 100055,
+   "txSha256": "cbc758f182b69daa152a722c19a84970a863fc45900c690b2b527534bcc2cabe",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "ef4fbbf122dba2cc4dbf989e5ece5171230391cc33b487586b4efb468b62d1d6",
+   "txid": "382ee58a83ed4bede15de60310d4340c2365abb68548ff74cbf2c8cd962298f0",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -2273,13 +2387,13 @@
    "kind": "move",
    "sabotage": "outputs",
    "gate": null,
-   "txBytes": 100056,
-   "txSha256": "ab39930f1b6422cf76e86871968da70a943896090f5160f73034ca2e352722ea",
+   "txBytes": 100072,
+   "txSha256": "4da1ddf5068a33c41ed232fc4bcaa8010c38360bea18fe7218248d223b818a7c",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62710
+     "lockBytes": 37093,
+     "unlockBytes": 62718
     },
     {
      "input": 1,
@@ -2287,13 +2401,13 @@
      "unlockBytes": 107
     }
    ],
-   "txid": "600bb35ba61ebf9f6c81b26ceef1c8bb9d2187b4f9035ed3330d73efc76deeff",
+   "txid": "3b5099f0db53afc144968e88fc58d5004959267d23462def438411d6b607f549",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 31619
+    "steps": 31625
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -2305,21 +2419,21 @@
    "kind": "move",
    "sabotage": "value-preserved",
    "gate": null,
-   "txBytes": 100038,
-   "txSha256": "933f44f829cfead218500299b3a21d5e1ab2c5ceebe64e060bfce14fac0bc0a0",
+   "txBytes": 100055,
+   "txSha256": "a621d9ff3f43651a852c793be0a9005c931b946f374eee91071caf6d5b98898b",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "c31a65031d0157519fb197c0de7427cd8c7a370e8ff3108181e46f8e8ec88924",
+   "txid": "c39fe262109c4a1847d3746dde335314db1a8fe91915fdb755cde9acc30dd9f3",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_NUMEQUALVERIFY",
@@ -2338,13 +2452,13 @@
    "kind": "move",
    "sabotage": "outputs",
    "gate": null,
-   "txBytes": 100038,
-   "txSha256": "81ee303e58d698886d2f00d2a848ec126f25d8e15bdc797ce0290f7309e818e0",
+   "txBytes": 100054,
+   "txSha256": "2a2eeec8f6d09b41c32e19c5e868d571652d01674b5b8582932b9fe4cae00f38",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
@@ -2352,13 +2466,13 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "c14574a5692baf996df271d096fc053378d30faf1251714d5b5794328fdd0724",
+   "txid": "198c49af5ec2dddbd742339d30433089700d857127c95ac227c34f3602f7cce4",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 31619
+    "steps": 31625
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -2370,13 +2484,13 @@
    "kind": "move",
    "sabotage": "addvalue-min",
    "gate": null,
-   "txBytes": 100038,
-   "txSha256": "eb6ccd6d30b4de22f6cd32c30ff4407159f8d9a41792354e4c28e78083f07106",
+   "txBytes": 100054,
+   "txSha256": "7e1236d6af59a4acc114229e78e6670f1f508d98b75bfb53e1ab5887edd149a7",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
@@ -2384,7 +2498,7 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "5ea95c1a116244851618ce9b1e1db6a5f57aef43925310c911bee92cbc761d98",
+   "txid": "65644415cd9a1337cf7d6ae088f154acf76bcc1e066969bdb56f029dce39a9f7",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -2403,13 +2517,13 @@
    "kind": "move",
    "sabotage": "phase-reseal",
    "gate": null,
-   "txBytes": 100038,
-   "txSha256": "d98b3f2c82f6f3f8ed57dde63ff94898be8e7375e4b2a48f4ebf37251029b56c",
+   "txBytes": 100054,
+   "txSha256": "f61303497bf539316a8e67f5ea4cb49546571d3871ca41fd50ffc787f237c43b",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
@@ -2417,7 +2531,7 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "88d8d06029c8b29713d48eacaa387c597f627b2ccabfb3a7b727606d4b7eff3f",
+   "txid": "dbad232e0d508e336707d61e504e3b5f897076c03ceadfbcdeca22955f1fc972",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_NUMEQUALVERIFY",
@@ -2436,13 +2550,13 @@
    "kind": "move",
    "sabotage": "manifest-reseal",
    "gate": null,
-   "txBytes": 100038,
-   "txSha256": "fb28778885a28dce9274a5eea2bdf0b015dd5d601d2096af30edd1dbe7139a34",
+   "txBytes": 100054,
+   "txSha256": "22f1c3657880b8ae9fa98c3b7af18a2dffa42f1db670d905c51753231db24b7f",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
@@ -2450,7 +2564,7 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "c87352ed761713660aa07fafd2703ef70118e64d945c5d8a67aae3db443057e9",
+   "txid": "d355e4768ba4f1752e3b073a600aa971e077c047c96d79333afb355295853625",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -2469,27 +2583,27 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 100038,
-   "txSha256": "6ff2466e05fdca64602fa343b1bfad2db0563694b2c8dce29352ab4a4b7c307f",
+   "txBytes": 100055,
+   "txSha256": "2afac712b720e3fb6179c7e7c9ef3fcd45e1b5a738ebf9a20bf20ac05a4ee1d5",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "b019ae63280c1f166b4340b55eb6fbc22dcc01ac0f94e2763b2bf3ea8a5431e1",
+   "txid": "3f21f2516a041ce477949ae3f721ce86d95452d863a965b8148088e865967e9a",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 31619
+    "steps": 31625
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -2501,27 +2615,27 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 100038,
-   "txSha256": "4f5252df24ef015f41a8a5c78b98f89be77d60bd2f63b0d2f5548e6d63ce903e",
+   "txBytes": 100055,
+   "txSha256": "0ce054fd6869748ae03d3b660b10a67404b3ad5dee0bc28ec419a8a1f7bffb11",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "99951ce96084bf625d3f17222274cf9e58fb4567f1009f781f1dd39f20f60638",
+   "txid": "f3234ff4bb49b78d66a31b95450e6f3b68c38eac03ee69174aaaeb410a9f80af",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 31619
+    "steps": 31625
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -2533,21 +2647,21 @@
    "kind": "move",
    "sabotage": "price-positive",
    "gate": null,
-   "txBytes": 100038,
-   "txSha256": "c4c2719078a8cb35750f8bc885fc3e3103ab27095e5af3ddb6631126962c9c9d",
+   "txBytes": 100055,
+   "txSha256": "0d4cf0de5943ecbd8c708af08d648a7325c3df7f6db1ce2e9a7c130731b1d168",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "7030d42dd72515ed1a6571a3ee7f412d0a28847663b7f76ea73b07c030dab0f5",
+   "txid": "04f366e0e8fee0fe793a455389f2d0867a71d32d98160880301abc8df69565c8",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -2566,21 +2680,21 @@
    "kind": "move",
    "sabotage": "phase-list",
    "gate": null,
-   "txBytes": 99961,
-   "txSha256": "7da3045a2592b14e530de609c22f6c2eddf17621215379bd4b9a09c954cb81d3",
+   "txBytes": 99976,
+   "txSha256": "df9d79d0c3ec89a6b55d740b9d92ce67b2afc74790d8f5e4defce146b163eeef",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62629
+     "lockBytes": 37012,
+     "unlockBytes": 62637
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "01e27ae53441ccde48eb13d87efc4fbcead07fbc2a7d7388f64b0f5b6cec37d5",
+   "txid": "1f5aedf7d34225eec73d28bc5e26db19df5dbefff8dc904d4cb0fad5919f9475",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -2599,21 +2713,21 @@
    "kind": "move",
    "sabotage": "owner-binding",
    "gate": null,
-   "txBytes": 100039,
-   "txSha256": "5809224cbf8a7009fe10604e9ff51e7073e4615a2c8a1e00a265fea2703aa7e1",
+   "txBytes": 100056,
+   "txSha256": "4d9ab00273f559a13f4518045de48d10740384cda3d327caffa4ce80b4f78e2a",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 62709
+     "lockBytes": 37094,
+     "unlockBytes": 62717
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "be12a1699f125c531ef20ee1b77b1e96c08dd3423c85d9bebbf882309c867b03",
+   "txid": "3cc5c06e14ff950fa0d7d1d59221ab12b61d70489eedd3dfc885ba3dc61894cc",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
@@ -2631,21 +2745,21 @@
    "kind": "move",
    "sabotage": "phase-list",
    "gate": null,
-   "txBytes": 99957,
-   "txSha256": "2b719918ecec83759f7ed434a05a88a3e8e93add885317956c41c3763d3d459e",
+   "txBytes": 99974,
+   "txSha256": "f53654158d40f28821712a8512ffb018f0c894fcca4cc98faf569f1e995eb005",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37004,
-     "unlockBytes": 62627
+     "lockBytes": 37012,
+     "unlockBytes": 62635
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "3d524fd7fe08dc418a7c1584369184c738248bcfe59fd97d8216daf476e113b3",
+   "txid": "ca9a366cf6f59408f6bea97c50968b280b329416ccc511e3ba0287d934ec5bd9",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -2664,13 +2778,13 @@
    "kind": "move",
    "sabotage": null,
    "gate": null,
-   "txBytes": 100042,
-   "txSha256": "d8795ef1ddcefc40bc119d917e2266809036dc6eb7a2910d38ef341a0c184124",
+   "txBytes": 100058,
+   "txSha256": "f1bc453f925024accd2bdaa263801e0062e812a01bde3f5f32248bad25a9c1eb",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62710
+     "lockBytes": 37093,
+     "unlockBytes": 62718
     },
     {
      "input": 1,
@@ -2678,13 +2792,13 @@
      "unlockBytes": 107
     }
    ],
-   "txid": "e9f3c6ac9af3546cc5b02ffa414eb80c87c3057942538260c065adb0d70d98f1",
+   "txid": "0805b318bfc08a2115ecf61c311a5aae28408b4f8fb52fae359a1cfd7f71ab54",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 31619
+    "steps": 31625
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -2696,13 +2810,13 @@
    "kind": "claim",
    "sabotage": "claim-outputs",
    "gate": null,
-   "txBytes": 74637,
-   "txSha256": "c0b0a1c1b1873375233d93aa5db2a33dd746ce7b4f749451e04574b3556ef3f3",
+   "txBytes": 74653,
+   "txSha256": "1cc2376be0761b08b0cb161e6e130391f8d54656c882666d68721524daa98367",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 37307
+     "lockBytes": 37094,
+     "unlockBytes": 37315
     },
     {
      "input": 1,
@@ -2710,13 +2824,13 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "f41fdf287ab0c3195206bd1cd99639993e4953a7ab01ebd4753c6249a15df075",
+   "txid": "2b9fd4d66c57fa3b45f20f841ecbd7e4af5f0d2fb77de72ba94d74d04fd58f19",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 30847
+    "steps": 30853
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -2728,13 +2842,13 @@
    "kind": "claim",
    "sabotage": "claim-outputs",
    "gate": null,
-   "txBytes": 74672,
-   "txSha256": "6c35dff13e89033a3dc2696c4c79330dabf71fc28f9ea681b5ea32cc1da830e9",
+   "txBytes": 74688,
+   "txSha256": "fe49f43d36c3b69dac0e9f682abd3045b8367df5761c56f6fbf123edce3d0b24",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 37307
+     "lockBytes": 37094,
+     "unlockBytes": 37315
     },
     {
      "input": 1,
@@ -2742,13 +2856,13 @@
      "unlockBytes": 107
     }
    ],
-   "txid": "b3234c10bad59388f45be3082af5d5326bf0d8066daa417415f62da4d2497c4d",
+   "txid": "7946fb75467460e9a50eb10c3a6085a18fe96a11d0a6af6bd09564c417393fa5",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 30847
+    "steps": 30853
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -2760,13 +2874,13 @@
    "kind": "claim",
    "sabotage": "claim-outputs",
    "gate": null,
-   "txBytes": 74671,
-   "txSha256": "3a769d847e70128de024513a22cb2109f7f14903230203599b97c9727a60f280",
+   "txBytes": 74687,
+   "txSha256": "f326f63e6e391b928f7fafb9d1dde2723c1e1d93dabef4d2ceda9a4e07f0e578",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 37307
+     "lockBytes": 37094,
+     "unlockBytes": 37315
     },
     {
      "input": 1,
@@ -2774,13 +2888,13 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "45d76c480c5daba828786ff17dcc674733d6c36682d3b571b5e50b231e293218",
+   "txid": "04f20087559f60b8ccb9f78d3b998d1cce1fae4ce7946e47289e409143014dcf",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 30847
+    "steps": 30853
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -2792,13 +2906,13 @@
    "kind": "claim",
    "sabotage": "claim-price",
    "gate": null,
-   "txBytes": 74670,
-   "txSha256": "d80e9b0b287d6548a9a278d92c97f574f49131a5882e31c34d7941694f168219",
+   "txBytes": 74686,
+   "txSha256": "90ce4692ef25a1e859687acf1f8f2c4b5f5a580e726cb94cb02c7a00f0e732c1",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 37306
+     "lockBytes": 37093,
+     "unlockBytes": 37314
     },
     {
      "input": 1,
@@ -2806,13 +2920,13 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "7487ad06aeb124e1a751b9d9b04d18513cf99cb70c7ca030606f9816f380af93",
+   "txid": "30bd46d58acc8d638b822e4406adc06eb6a16b9db5fddd607e2510cf43ac26af",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
-    "pc": 29253,
+    "pc": 29259,
     "opcode": "OP_VERIFY",
-    "steps": 29260
+    "steps": 29266
    },
    "check": "claim: price > 0",
    "derived": true,
@@ -2825,27 +2939,27 @@
    "kind": "claim",
    "sabotage": null,
    "gate": null,
-   "txBytes": 74671,
-   "txSha256": "ba9695fc6e10310312ff5f288b4ddb761a8e4baf947b664f47cf04a22ca8de98",
+   "txBytes": 74686,
+   "txSha256": "9a22c019738f31875e110d75996655a7f46ee2bf7672aec9bd16901592a4ea03",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 37306
+     "lockBytes": 37093,
+     "unlockBytes": 37314
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "8e4e7fc207531456edc04573560338900ff89224603788e81a05b3674a603bc4",
+   "txid": "8ff54991686de221303b9666b5f505b8c8186ead1c3423e3879a9b284a395dec",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
-    "pc": 29253,
+    "pc": 29259,
     "opcode": "OP_VERIFY",
-    "steps": 29260
+    "steps": 29266
    },
    "check": "claim: price > 0",
    "derived": true,
@@ -2858,13 +2972,13 @@
    "kind": "claim",
    "sabotage": "claim-outputs",
    "gate": null,
-   "txBytes": 74671,
-   "txSha256": "a7da576ad7b2eb73e259c5c9d5952ffd37ff7edf6d3b4460c1aaba21109209a8",
+   "txBytes": 74687,
+   "txSha256": "d8f3e7a6707750a83ebe9309c218fd59ff91ed57982afe084a6f24b8b765d9d6",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 37307
+     "lockBytes": 37094,
+     "unlockBytes": 37315
     },
     {
      "input": 1,
@@ -2872,13 +2986,13 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "a268e4c49e23772064c53c25b0a3200a7f7efa83cbedf1855c9252d01cd4af19",
+   "txid": "7ace46974aafd9583ce0f5604c43cfcaf38fd4c5a0f65fba6160374971a0b17e",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 30847
+    "steps": 30853
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -2890,27 +3004,27 @@
    "kind": "claim",
    "sabotage": "claim-outputs",
    "gate": null,
-   "txBytes": 74673,
-   "txSha256": "4d2aa7ebcebf721eb41be5d9ac73cd4002abd672c1d8be65f47e321ef62f8a07",
+   "txBytes": 74688,
+   "txSha256": "cf153cee7b4008473ba88966b2565055bb2d0411a2cc726cf5843d11e2c7df5e",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 37307
+     "lockBytes": 37094,
+     "unlockBytes": 37315
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "adc984be3e28790654afe8dbe8a828bce35deef72160422cc78a1a2276da4d7c",
+   "txid": "4b85d06377217669ad0e7f88bc0230ffba61a48de95a9bc4eaddc7ed1ec8cf49",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EVAL_FALSE_IN_STACK",
-    "pc": 30840,
+    "pc": 30846,
     "opcode": "OP_RETURN",
-    "steps": 30847
+    "steps": 30853
    },
    "check": "outputs rebuild (hashOutputs)",
    "ok": true,
@@ -2922,21 +3036,21 @@
    "kind": "claim",
    "sabotage": "move-selector",
    "gate": null,
-   "txBytes": 100040,
-   "txSha256": "9bed00bd2946028d25017b97204290215cb4800e5c64964a4f612188c99190ed",
+   "txBytes": 100056,
+   "txSha256": "4474cd04fb531a14660e911cb7d373a24debda7af930dbbbddb2bbaf86daf747",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 62709
+     "lockBytes": 37094,
+     "unlockBytes": 62717
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "a4e21055fcb12efb99e19cb83eccbb2cdad9649937b9f8ad7815df6bff7facee",
+   "txid": "909162ad45b96f315c265927710867fea25c61ab684b8e3bc5c28334f43605e1",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -2955,21 +3069,21 @@
    "kind": "claim",
    "sabotage": null,
    "gate": null,
-   "txBytes": 100040,
-   "txSha256": "0272cdb07ebf0a743fb018b4e53a8b7deaaaab12e95255def58fa150d4412eb8",
+   "txBytes": 100056,
+   "txSha256": "fff46f4a16b4f646837bc61e3d170103533e1751bfc5c613046b891a16b54354",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 62709
+     "lockBytes": 37094,
+     "unlockBytes": 62717
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 106
+     "unlockBytes": 107
     }
    ],
-   "txid": "00813ce07257f0e763bcacae743edf81fb6e97b4c53eafb35b077fea25ecc7a9",
+   "txid": "bc9d39a49323749c65f14ae9e50d313bdb2307a7e5c3dface6ae790efa848764",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -2988,13 +3102,13 @@
    "kind": "claim",
    "sabotage": "claim-selector",
    "gate": null,
-   "txBytes": 74672,
-   "txSha256": "c43e6def1e6829603155a5fc1d9fb0f4cd6b81757d88ba4690709c57a915aac5",
+   "txBytes": 74688,
+   "txSha256": "dab88d392e618f458fef91bcc65e89d42dc9e5bdac16ee52e81afb28ea5031c6",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 37307
+     "lockBytes": 37094,
+     "unlockBytes": 37315
     },
     {
      "input": 1,
@@ -3002,13 +3116,13 @@
      "unlockBytes": 107
     }
    ],
-   "txid": "0a5d6771e705cf687ae04fcec0cb7530b47cb403c8e5ac9db03e12fca13edbd5",
+   "txid": "cf2466561de4c8b773d8c991d8155e77a02b5ce8c6c01d09a4c5f2313819b13c",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_NUMEQUALVERIFY",
-    "pc": 29240,
+    "pc": 29246,
     "opcode": "OP_NUMEQUALVERIFY",
-    "steps": 29247
+    "steps": 29253
    },
    "check": "claim path: selector == 09",
    "derived": true,
@@ -3021,13 +3135,13 @@
    "kind": "move",
    "sabotage": "owner-binding",
    "gate": null,
-   "txBytes": 100039,
-   "txSha256": "2fd8d013bf0adf1dfa93418716a0bb466d318105f3e6ab7a65c55ac76c024947",
+   "txBytes": 100055,
+   "txSha256": "de7f7b09643fecb27823de0c90c11e36fe82d9cbda84df1483ae289507c17d8a",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62708
+     "lockBytes": 37093,
+     "unlockBytes": 62716
     },
     {
      "input": 1,
@@ -3035,7 +3149,7 @@
      "unlockBytes": 107
     }
    ],
-   "txid": "ae9b3fe440510be3ce1595d872c9c7c59950e20207fa34217280c3cc4c29aa8d",
+   "txid": "9b37aa53e22623f97e891a3e0e9ff6c85d7619c9b3b13681b3c6c54cd4fccde2",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
@@ -3053,27 +3167,27 @@
    "kind": "claim",
    "sabotage": "claim-target-nonzero",
    "gate": null,
-   "txBytes": 74672,
-   "txSha256": "cc3830002188d866601bf1da578150a6d29e43399d7d34bbc0e7a28d3e939b83",
+   "txBytes": 74687,
+   "txSha256": "fb3e6995485a77ac555bd1efb5972bdfa583cdb0b487f942bbc6441c6fb4d97d",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 37307
+     "lockBytes": 37094,
+     "unlockBytes": 37315
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "1890779bcce04ba3bac1e2ae897b53f887ce35c11c40cc5017ceea5a667502b4",
+   "txid": "48fa0f56108ff98d16130ee1202c394127f3a1725d6d10ab553bd0c07fe221f1",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
-    "pc": 29279,
+    "pc": 29285,
     "opcode": "OP_VERIFY",
-    "steps": 29286
+    "steps": 29292
    },
    "check": "claim: target != 0",
    "derived": true,
@@ -3086,13 +3200,13 @@
    "kind": "claim",
    "sabotage": "claim-target-not-owner",
    "gate": null,
-   "txBytes": 74671,
-   "txSha256": "7b64a63792c0038f430839fef7fa521e7b12474242eeaa113d80c7b12efc2a49",
+   "txBytes": 74687,
+   "txSha256": "7bc61f7d36a48b1e3b99e22c1fe151e02ef62e8dd2981a79516506f2823f9305",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 37307
+     "lockBytes": 37094,
+     "unlockBytes": 37315
     },
     {
      "input": 1,
@@ -3100,13 +3214,13 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "a5d38eb6c7361577c7aa618a67ffc7a08cf3f5238612b19bca2d3eca1bc55f0f",
+   "txid": "10d858dc75b2aa59e9b8315c06373c229a729f95b2d8fb8cf73510d75e4d67ed",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
-    "pc": 29286,
+    "pc": 29292,
     "opcode": "OP_VERIFY",
-    "steps": 29293
+    "steps": 29299
    },
    "check": "claim: target != seller key",
    "derived": true,
@@ -3119,27 +3233,27 @@
    "kind": "claim",
    "sabotage": "claim-tx-version",
    "gate": null,
-   "txBytes": 74672,
-   "txSha256": "9e288913e1808edb1d1b032764ff55e22df1d95490edd3c2a8a86748879c7f48",
+   "txBytes": 74687,
+   "txSha256": "d7e285d290f1f6c7fe91b4bf61247e4b0500b852e21d1d0b352065188d92bae3",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 37307
+     "lockBytes": 37094,
+     "unlockBytes": 37315
     },
     {
      "input": 1,
      "lockBytes": 25,
-     "unlockBytes": 107
+     "unlockBytes": 106
     }
    ],
-   "txid": "558732d078d4b03ee89942cbfcea8e70f823b284a162f8e91331fa07dba6f212",
+   "txid": "6e57d57834f1307c3da7311b476404de8822d07afc7b835b7f4f8d8fbb948d19",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_EQUALVERIFY",
-    "pc": 29248,
+    "pc": 29254,
     "opcode": "OP_EQUALVERIFY",
-    "steps": 29255
+    "steps": 29261
    },
    "check": "claim: tx version 02000000",
    "derived": true,
@@ -3152,13 +3266,13 @@
    "kind": "move",
    "sabotage": "phase-max",
    "gate": null,
-   "txBytes": 100040,
-   "txSha256": "8d478f76258e9617ec449d2216c6aa26a168168efe5fdfc633392718a1188b67",
+   "txBytes": 100056,
+   "txSha256": "fbe5a513604e1bccbc74ae301edcf76a6a8948b915722801dee182709d4ea86c",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37085,
-     "unlockBytes": 62710
+     "lockBytes": 37093,
+     "unlockBytes": 62718
     },
     {
      "input": 1,
@@ -3166,7 +3280,7 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "f2688b3080fc3d22729dfe97ad9583a23b12cb84e0bfd7a1603f738ee6a8245e",
+   "txid": "680852b9728868280053e0260c2bad223569df6a85c9fdc4e13475cdd4576135",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
@@ -3185,13 +3299,13 @@
    "kind": "claim",
    "sabotage": "claim-phase",
    "gate": null,
-   "txBytes": 74671,
-   "txSha256": "23ce13a21ddd7ef268e0a6eae9e0c7774bb0c420116daeaddb55224a7cd3059f",
+   "txBytes": 74687,
+   "txSha256": "5c054da1c5c9b74b9707e229aebd6eb4fd835721810ad870d96ea9dcbbe25e8a",
    "inputs": [
     {
      "input": 0,
-     "lockBytes": 37086,
-     "unlockBytes": 37307
+     "lockBytes": 37094,
+     "unlockBytes": 37315
     },
     {
      "input": 1,
@@ -3199,15 +3313,180 @@
      "unlockBytes": 106
     }
    ],
-   "txid": "88bd1c588b3e7ea6071310894bbc74cfaf30c7461c7e145e3230328fb97ded88",
+   "txid": "9da24ac965a8b79bea7acbf569b6306f99b11ee02717e6b5cdf9376e4b29cab9",
    "rule": {
     "success": false,
     "error": "SCRIPT_ERR_VERIFY",
-    "pc": 29266,
+    "pc": 29272,
     "opcode": "OP_VERIFY",
-    "steps": 29273
+    "steps": 29279
    },
    "check": "claim: phase is SEALED or OPENED",
+   "derived": true,
+   "ok": true,
+   "why": null
+  },
+  {
+   "id": "N74",
+   "name": "claim after list -> transfer: the move ended the listing (successor price 0)",
+   "kind": "claim",
+   "sabotage": "listing-ends-on-move",
+   "gate": null,
+   "txBytes": 74687,
+   "txSha256": "0fbe848b7efed039662d09dbdcd661c30f4b30385b523ef9f564de1779089765",
+   "inputs": [
+    {
+     "input": 0,
+     "lockBytes": 37093,
+     "unlockBytes": 37314
+    },
+    {
+     "input": 1,
+     "lockBytes": 25,
+     "unlockBytes": 107
+    }
+   ],
+   "txid": "7a2294e7775f456da224af93c7071d8c851e69a1a897fd9319f430027bfd0b30",
+   "rule": {
+    "success": false,
+    "error": "SCRIPT_ERR_VERIFY",
+    "pc": 29259,
+    "opcode": "OP_VERIFY",
+    "steps": 29266
+   },
+   "check": "claim: price > 0",
+   "derived": true,
+   "ok": true,
+   "why": null
+  },
+  {
+   "id": "N75",
+   "name": "claim after list -> open: the move ended the listing (successor price 0)",
+   "kind": "claim",
+   "sabotage": "listing-ends-on-move",
+   "gate": null,
+   "txBytes": 74686,
+   "txSha256": "ef574fa3b6e5f6c5d4b1fa5cfec2aea50bf63d4ddf2b34a39b0b23f48fab7a9f",
+   "inputs": [
+    {
+     "input": 0,
+     "lockBytes": 37093,
+     "unlockBytes": 37314
+    },
+    {
+     "input": 1,
+     "lockBytes": 25,
+     "unlockBytes": 106
+    }
+   ],
+   "txid": "033a0d0676b515104a95401c03f4ba38c884c521fa8ffc723f336f564f497585",
+   "rule": {
+    "success": false,
+    "error": "SCRIPT_ERR_VERIFY",
+    "pc": 29259,
+    "opcode": "OP_VERIFY",
+    "steps": 29266
+   },
+   "check": "claim: price > 0",
+   "derived": true,
+   "ok": true,
+   "why": null
+  },
+  {
+   "id": "N76",
+   "name": "claim after list -> open -> reseal: the move ended the listing (successor price 0)",
+   "kind": "claim",
+   "sabotage": "listing-ends-on-move",
+   "gate": null,
+   "txBytes": 74686,
+   "txSha256": "0e90e603a5d53c0f455f4570c4661f6a853a347bb2a094dcc9392a9b7ebf55f0",
+   "inputs": [
+    {
+     "input": 0,
+     "lockBytes": 37093,
+     "unlockBytes": 37314
+    },
+    {
+     "input": 1,
+     "lockBytes": 25,
+     "unlockBytes": 106
+    }
+   ],
+   "txid": "7428de565f46cd04f9dcd4a76a0ce6308cf8abbd9b12cfa17631ab01481fdaab",
+   "rule": {
+    "success": false,
+    "error": "SCRIPT_ERR_VERIFY",
+    "pc": 29259,
+    "opcode": "OP_VERIFY",
+    "steps": 29266
+   },
+   "check": "claim: price > 0",
+   "derived": true,
+   "ok": true,
+   "why": null
+  },
+  {
+   "id": "N77",
+   "name": "claim after list -> addValue: the move ended the listing (successor price 0)",
+   "kind": "claim",
+   "sabotage": "listing-ends-on-move",
+   "gate": null,
+   "txBytes": 74686,
+   "txSha256": "bb307153fc598b70ec1101352885043d1848ebf72fabc2f92e200656c98c9673",
+   "inputs": [
+    {
+     "input": 0,
+     "lockBytes": 37093,
+     "unlockBytes": 37314
+    },
+    {
+     "input": 1,
+     "lockBytes": 25,
+     "unlockBytes": 106
+    }
+   ],
+   "txid": "6f7a64131eb1fa95dbb93efdb2ff97e0be28e9d489ca0bcfff3089d051c19af7",
+   "rule": {
+    "success": false,
+    "error": "SCRIPT_ERR_VERIFY",
+    "pc": 29259,
+    "opcode": "OP_VERIFY",
+    "steps": 29266
+   },
+   "check": "claim: price > 0",
+   "derived": true,
+   "ok": true,
+   "why": null
+  },
+  {
+   "id": "N78",
+   "name": "claim after list -> open -> withdraw: the move ended the listing (successor price 0)",
+   "kind": "claim",
+   "sabotage": "listing-ends-on-move",
+   "gate": null,
+   "txBytes": 74687,
+   "txSha256": "25a5b699bc322618784b401d42419efd487d32ffaa819f4718d1e905bdf5cd1d",
+   "inputs": [
+    {
+     "input": 0,
+     "lockBytes": 37093,
+     "unlockBytes": 37314
+    },
+    {
+     "input": 1,
+     "lockBytes": 25,
+     "unlockBytes": 107
+    }
+   ],
+   "txid": "6d9e188db45a75d7e456ef69d4f2f532a419b0e8f715f61871846ccad38a451f",
+   "rule": {
+    "success": false,
+    "error": "SCRIPT_ERR_VERIFY",
+    "pc": 29259,
+    "opcode": "OP_VERIFY",
+    "steps": 29266
+   },
+   "check": "claim: price > 0",
    "derived": true,
    "ok": true,
    "why": null
@@ -3237,14 +3516,14 @@
   "python": "Python 3.14.9",
   "selftest": "SELFTEST OK python 3.14.9 Windows: MSB-first order, key id, message layout, 6 changed-field rejections",
   "signPyVerify": "VERIFY OK 5/5 vectors re-signed and re-verified by sign.py alone",
-  "regeneratedIdentical": true,
+  "regeneratedIdentical": "rewritten",
   "results": [
    {
     "id": "X1",
     "name": "seal at gen 0, Python key P1",
     "ok": true,
-    "txBytes": 100039,
-    "txid": "21a5103d87bd4cd797d6d3a0677a8798195755086a89fa5e92331afebcb8f41a",
+    "txBytes": 100055,
+    "txid": "4af48ce96d46c8801585f075498b5d72e0e1fb4b6e8b0635d471c1634d0ec879",
     "verdict": "ACCEPTED",
     "policy": "OK",
     "alters": [],
@@ -3254,8 +3533,8 @@
     "id": "X2",
     "name": "transfer at gen 1, Python key P2",
     "ok": true,
-    "txBytes": 100038,
-    "txid": "38ed319c378926c367bcebdbd7354dced2fe5aca453cdd02627321d088a18444",
+    "txBytes": 100053,
+    "txid": "8bad0df216b2404c33770f9111bd523d18d16c83d1d03b68fe6e76af9c71bbf0",
     "verdict": "ACCEPTED",
     "policy": "OK",
     "alters": [],
@@ -3265,9 +3544,9 @@
     "id": "X3",
     "name": "Python signature over a stale generation (gen 0 on a gen-1 Box)",
     "ok": true,
-    "txBytes": 100038,
-    "txid": "873bb6d4d8662d7887bc0e608b5b33bd5e5f3342644ed72d3674922aee363855",
-    "verdict": "rejected [Lamport bit 6]",
+    "txBytes": 100053,
+    "txid": "18a0368c5c5fa8695846a8028ff4887971e93b78e71c2048276dce8b3bc2856e",
+    "verdict": "rejected [Lamport bit 0]",
     "policy": "skipped",
     "alters": [
      "gen"
@@ -3278,9 +3557,9 @@
     "id": "X4",
     "name": "Python signature over other outputs (hashOutputs rewritten), true preimage presented",
     "ok": true,
-    "txBytes": 100038,
-    "txid": "d9c96f53758c3058fea215def7d9d4165950979098b82fb346ec585d47571d5b",
-    "verdict": "rejected [Lamport bit 5]",
+    "txBytes": 100053,
+    "txid": "7e7c07cb571d80f0ce28fb89ae164b3b0c68f5216d7947a7bc6bf01c51834363",
+    "verdict": "rejected [Lamport bit 6]",
     "policy": "skipped",
     "alters": [
      "preimage"
@@ -3291,9 +3570,9 @@
     "id": "X5",
     "name": "Python signature issued for \"transfer\", used to call \"seal\"",
     "ok": true,
-    "txBytes": 100039,
-    "txid": "f2ce1574cbf8456ce0fcd20a0f86c2c68fbba0346ba24aa3dbb4686acb1eb71b",
-    "verdict": "rejected [Lamport bit 0]",
+    "txBytes": 100055,
+    "txid": "0460f2aba2ea5306c13267bee2e0a3cf869c212ef7d525d2b0c3026104c426a0",
+    "verdict": "rejected [Lamport bit 1]",
     "policy": "skipped",
     "alters": [
      "action"
@@ -3301,7 +3580,9 @@
     "why": null
    }
   ],
-  "notes": []
+  "notes": [
+   "xlang/vectors.json rewritten from xlang/sign.py"
+  ]
  },
  "checkPcs": {
   "target-not-owner": [
@@ -3322,13 +3603,13 @@
    24102
   ],
   "phase-transfer": [
-   24676
+   24594
   ],
   "manifest-nonzero": [
    24109
   ],
   "gen-overflow": [
-   24687
+   24693
   ],
   "value-min": [
    23860
@@ -3364,28 +3645,28 @@
    24083
   ],
   "claim-price": [
-   29253
+   29259
   ],
   "move-selector": [
    3448
   ],
   "claim-selector": [
-   29240
+   29246
   ],
   "claim-target-nonzero": [
-   29279
+   29285
   ],
   "claim-target-not-owner": [
-   29286
+   29292
   ],
   "claim-tx-version": [
-   29248
+   29254
   ],
   "phase-max": [
    3435
   ],
   "claim-phase": [
-   29266
+   29272
   ]
  },
  "sabotage": [
@@ -3397,7 +3678,7 @@
    "removedCheckPc": null,
    "ok": true,
    "line": "SABOTAGE bit-order OK N01 accepted as expected; valid moves are now rejected at the Lamport loop removedCheck -",
-   "ms": 6847
+   "ms": 8180
   },
   {
    "id": "domain",
@@ -3407,7 +3688,7 @@
    "removedCheckPc": null,
    "ok": true,
    "line": "SABOTAGE domain OK N02 accepted as expected; valid moves are now rejected at the Lamport loop removedCheck -",
-   "ms": 8123
+   "ms": 7939
   },
   {
    "id": "gen-binding",
@@ -3417,7 +3698,7 @@
    "removedCheckPc": null,
    "ok": true,
    "line": "SABOTAGE gen-binding OK N03 accepted as expected; valid moves are now rejected at the Lamport loop removedCheck -",
-   "ms": 10777
+   "ms": 13631
   },
   {
    "id": "target-not-owner",
@@ -3429,7 +3710,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE target-not-owner OK N05 accepted as expected; the valid chain still passes removedCheck 3467",
-   "ms": 14191
+   "ms": 17430
   },
   {
    "id": "owner-binding",
@@ -3441,7 +3722,7 @@
    "removedCheckPc": null,
    "ok": true,
    "line": "SABOTAGE owner-binding OK N06,N55,N68 accepted as expected; the valid chain still passes removedCheck -",
-   "ms": 11682
+   "ms": 14508
   },
   {
    "id": "phase-open",
@@ -3453,7 +3734,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE phase-open OK N08 accepted as expected; the valid chain still passes removedCheck 24262",
-   "ms": 11743
+   "ms": 14034
   },
   {
    "id": "network-binding",
@@ -3463,7 +3744,7 @@
    "removedCheckPc": null,
    "ok": true,
    "line": "SABOTAGE network-binding OK N13 accepted as expected; valid moves are now rejected at the Lamport loop removedCheck -",
-   "ms": 6695
+   "ms": 7780
   },
   {
    "id": "target-nonzero",
@@ -3475,7 +3756,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE target-nonzero OK N14 accepted as expected; the valid chain still passes removedCheck 3460",
-   "ms": 11265
+   "ms": 13843
   },
   {
    "id": "tx-version",
@@ -3487,7 +3768,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE tx-version OK N15 accepted as expected; the valid chain still passes removedCheck 3402",
-   "ms": 11281
+   "ms": 13673
   },
   {
    "id": "outputs",
@@ -3501,7 +3782,7 @@
    "removedCheckPc": null,
    "ok": true,
    "line": "SABOTAGE outputs OK N17,N41,N42,N45,N47 accepted as expected; the valid chain still passes removedCheck -",
-   "ms": 12628
+   "ms": 17039
   },
   {
    "id": "seal-fresh",
@@ -3515,7 +3796,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE seal-fresh OK N19 accepted as expected; the valid chain still passes removedCheck 24093,24097,24102",
-   "ms": 14140
+   "ms": 14870
   },
   {
    "id": "phase-transfer",
@@ -3523,11 +3804,11 @@
     "N20"
    ],
    "removedCheckPc": [
-    24676
+    24594
    ],
    "ok": true,
-   "line": "SABOTAGE phase-transfer OK N20 accepted as expected; the valid chain still passes removedCheck 24676",
-   "ms": 13555
+   "line": "SABOTAGE phase-transfer OK N20 accepted as expected; the valid chain still passes removedCheck 24594",
+   "ms": 13064
   },
   {
    "id": "action-binding",
@@ -3537,7 +3818,7 @@
    "removedCheckPc": null,
    "ok": true,
    "line": "SABOTAGE action-binding OK N21 accepted as expected; valid moves are now rejected at the Lamport loop removedCheck -",
-   "ms": 8364
+   "ms": 9328
   },
   {
    "id": "target-binding",
@@ -3547,7 +3828,7 @@
    "removedCheckPc": null,
    "ok": true,
    "line": "SABOTAGE target-binding OK N22 accepted as expected; valid moves are now rejected at the Lamport loop removedCheck -",
-   "ms": 6850
+   "ms": 7628
   },
   {
    "id": "role-binding",
@@ -3557,7 +3838,7 @@
    "removedCheckPc": null,
    "ok": true,
    "line": "SABOTAGE role-binding OK N23 accepted as expected; valid moves are now rejected at the Lamport loop removedCheck -",
-   "ms": 6823
+   "ms": 7537
   },
   {
    "id": "contentref-seal",
@@ -3566,8 +3847,8 @@
    ],
    "removedCheckPc": null,
    "ok": true,
-   "line": "SABOTAGE contentref-seal OK N24 accepted as expected; the valid chain no longer passes either removedCheck -",
-   "ms": 10804
+   "line": "SABOTAGE contentref-seal OK N24 accepted as expected; the valid chain no longer passes either state write: no removed check to locate; removedCheck -",
+   "ms": 12492
   },
   {
    "id": "manifest-nonzero",
@@ -3579,7 +3860,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE manifest-nonzero OK N32 accepted as expected; the valid chain still passes removedCheck 24109",
-   "ms": 11786
+   "ms": 12924
   },
   {
    "id": "gen-overflow",
@@ -3587,11 +3868,11 @@
     "N34"
    ],
    "removedCheckPc": [
-    24687
+    24693
    ],
    "ok": true,
-   "line": "SABOTAGE gen-overflow OK N34 accepted as expected; the valid chain still passes removedCheck 24687",
-   "ms": 11431
+   "line": "SABOTAGE gen-overflow OK N34 accepted as expected; the valid chain still passes removedCheck 24693",
+   "ms": 14886
   },
   {
    "id": "value-min",
@@ -3604,7 +3885,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE value-min OK N36,N38 accepted as expected; the valid chain still passes removedCheck 23860",
-   "ms": 11529
+   "ms": 15008
   },
   {
    "id": "phase-withdraw",
@@ -3616,7 +3897,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE phase-withdraw OK N37 accepted as expected; the valid chain still passes removedCheck 23871",
-   "ms": 13282
+   "ms": 12770
   },
   {
    "id": "withdraw-min",
@@ -3628,7 +3909,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE withdraw-min OK N39 accepted as expected; the valid chain still passes removedCheck 23876",
-   "ms": 13512
+   "ms": 12685
   },
   {
    "id": "withdraw-value",
@@ -3640,7 +3921,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE withdraw-value OK N40 accepted as expected; the valid chain still passes removedCheck 23884",
-   "ms": 11459
+   "ms": 13557
   },
   {
    "id": "addvalue-value",
@@ -3652,7 +3933,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE addvalue-value OK N43 accepted as expected; the valid chain still passes removedCheck 24044",
-   "ms": 11555
+   "ms": 13603
   },
   {
    "id": "addvalue-min",
@@ -3665,7 +3946,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE addvalue-min OK N44,N48 accepted as expected; the valid chain still passes removedCheck 24036",
-   "ms": 11462
+   "ms": 17624
   },
   {
    "id": "value-preserved",
@@ -3677,7 +3958,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE value-preserved OK N46 located as expected; the vector is still rejected by the second guard, the outputs rebuild removedCheck 24055",
-   "ms": 11625
+   "ms": 16514
   },
   {
    "id": "phase-reseal",
@@ -3689,7 +3970,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE phase-reseal OK N49 accepted as expected; the valid chain still passes removedCheck 24322",
-   "ms": 11742
+   "ms": 16711
   },
   {
    "id": "manifest-reseal",
@@ -3701,7 +3982,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE manifest-reseal OK N50 accepted as expected; the valid chain still passes removedCheck 24329",
-   "ms": 11740
+   "ms": 13984
   },
   {
    "id": "price-positive",
@@ -3713,7 +3994,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE price-positive OK N53 accepted as expected; the valid chain still passes removedCheck 24485",
-   "ms": 14508
+   "ms": 13581
   },
   {
    "id": "phase-list",
@@ -3726,7 +4007,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE phase-list OK N54,N56 accepted as expected; the valid chain still passes removedCheck 24083",
-   "ms": 12520
+   "ms": 13520
   },
   {
    "id": "claim-outputs",
@@ -3740,7 +4021,7 @@
    "removedCheckPc": null,
    "ok": true,
    "line": "SABOTAGE claim-outputs OK N58,N59,N60,N63,N64 accepted as expected; the valid chain still passes removedCheck -",
-   "ms": 12328
+   "ms": 13213
   },
   {
    "id": "claim-price",
@@ -3748,11 +4029,11 @@
     "N61"
    ],
    "removedCheckPc": [
-    29253
+    29259
    ],
    "ok": true,
-   "line": "SABOTAGE claim-price OK N61 accepted as expected; the valid chain still passes removedCheck 29253",
-   "ms": 12083
+   "line": "SABOTAGE claim-price OK N61 accepted as expected; the valid chain still passes removedCheck 29259",
+   "ms": 14081
   },
   {
    "id": "move-selector",
@@ -3764,7 +4045,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE move-selector OK N65 accepted as expected; the valid chain still passes removedCheck 3448",
-   "ms": 11323
+   "ms": 16898
   },
   {
    "id": "claim-selector",
@@ -3772,11 +4053,11 @@
     "N67"
    ],
    "removedCheckPc": [
-    29240
+    29246
    ],
    "ok": true,
-   "line": "SABOTAGE claim-selector OK N67 accepted as expected; the valid chain still passes removedCheck 29240",
-   "ms": 11580
+   "line": "SABOTAGE claim-selector OK N67 accepted as expected; the valid chain still passes removedCheck 29246",
+   "ms": 13004
   },
   {
    "id": "claim-target-nonzero",
@@ -3784,11 +4065,11 @@
     "N69"
    ],
    "removedCheckPc": [
-    29279
+    29285
    ],
    "ok": true,
-   "line": "SABOTAGE claim-target-nonzero OK N69 accepted as expected; the valid chain still passes removedCheck 29279",
-   "ms": 11257
+   "line": "SABOTAGE claim-target-nonzero OK N69 accepted as expected; the valid chain still passes removedCheck 29285",
+   "ms": 12483
   },
   {
    "id": "claim-target-not-owner",
@@ -3796,11 +4077,11 @@
     "N70"
    ],
    "removedCheckPc": [
-    29286
+    29292
    ],
    "ok": true,
-   "line": "SABOTAGE claim-target-not-owner OK N70 accepted as expected; the valid chain still passes removedCheck 29286",
-   "ms": 11804
+   "line": "SABOTAGE claim-target-not-owner OK N70 accepted as expected; the valid chain still passes removedCheck 29292",
+   "ms": 13560
   },
   {
    "id": "claim-tx-version",
@@ -3808,11 +4089,11 @@
     "N71"
    ],
    "removedCheckPc": [
-    29248
+    29254
    ],
    "ok": true,
-   "line": "SABOTAGE claim-tx-version OK N71 accepted as expected; the valid chain still passes removedCheck 29248",
-   "ms": 14654
+   "line": "SABOTAGE claim-tx-version OK N71 accepted as expected; the valid chain still passes removedCheck 29254",
+   "ms": 12811
   },
   {
    "id": "phase-max",
@@ -3824,7 +4105,7 @@
    ],
    "ok": true,
    "line": "SABOTAGE phase-max OK N72 accepted as expected; the valid chain still passes removedCheck 3435",
-   "ms": 11479
+   "ms": 12961
   },
   {
    "id": "claim-phase",
@@ -3832,26 +4113,40 @@
     "N73"
    ],
    "removedCheckPc": [
-    29266
+    29272
    ],
    "ok": true,
-   "line": "SABOTAGE claim-phase OK N73 accepted as expected; the valid chain still passes removedCheck 29266",
-   "ms": 10893
+   "line": "SABOTAGE claim-phase OK N73 accepted as expected; the valid chain still passes removedCheck 29272",
+   "ms": 13455
+  },
+  {
+   "id": "listing-ends-on-move",
+   "vectors": [
+    "N74",
+    "N75",
+    "N76",
+    "N77",
+    "N78"
+   ],
+   "removedCheckPc": null,
+   "ok": true,
+   "line": "SABOTAGE listing-ends-on-move OK N74,N75,N76,N77,N78 accepted as expected; the valid chain no longer passes either state write: no removed check to locate; removedCheck -",
+   "ms": 17031
   }
  ],
  "alternatives": [
   {
    "id": "bit-order-le",
    "ok": true,
-   "line": "ALT bit-order-le OK positives 22/22 (rule and policy flags), negatives 73/73 (rule checks by error class), release-order signature rejected [Lamport bit 7], python MSB-first signature rejected at the Lamport loop",
-   "ms": 25970
+   "line": "ALT bit-order-le OK positives 25/25 (rule and policy flags), negatives 78/78 (rule checks by error class), release-order signature rejected [Lamport bit 0], python MSB-first signature rejected at the Lamport loop",
+   "ms": 27727
   }
  ],
  "summary": {
-  "positives": "22/22",
-  "negatives": "73/73",
+  "positives": "25/25",
+  "negatives": "78/78",
   "ruleChecksLocated": "27/27",
-  "sabotage": "38/38",
+  "sabotage": "39/39",
   "alternatives": "1/1",
   "xlang": "5/5",
   "builders": "3/3"

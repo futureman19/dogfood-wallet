@@ -471,7 +471,9 @@ export interface TransitionParams {
  * construction only: the on-chain rules live in the contract and the wallet rules in plan.ts.
  */
 export function successorState(spent: BoxState, action: OwnerAction | "claim", params: TransitionParams): BoxState {
-  const next: BoxState = { ...spent, owner: params.target, gen: spent.gen + 1n };
+  // D22 / bsv-vault-box#51: only list carries a listing into the successor. Clearing both fields
+  // before dispatch mirrors the contract, so no owner action can accidentally preserve the old terms.
+  const next: BoxState = { ...spent, owner: params.target, gen: spent.gen + 1n, price: 0n, sellerHash: ZERO20 };
   switch (action) {
     case "seal":
       next.phase = PHASE.SEALED; next.sealNo = 1n; next.contentRef = params.manifest ?? ZERO32;

@@ -158,7 +158,7 @@ touches your real Electron profile.
 - No automatic recovery from a race: if the chain shows the Box was spent by another transaction, the
   Box is marked lost and explained; nothing is re-signed, re-sent or retried.
 - No real collection constants: the template is the network-0 fixture
-  (`testdata/boxsv/qps2box.json`, md5 `60ef81e5d2e34bff430588ecaba34dd0`). A testnet or mainnet
+  (`testdata/boxsv/qps2box.json`, md5 `db24a72ba5f80c5209fef6f5fddbb1bd`). A testnet or mainnet
   collection needs its own artifact, its own pin in `collection.ts` and a re-run of the core's gates.
 - No code signing and no auto-update. There is a Windows installer and a portable build (see
   [Windows installer](#windows-installer)); both are **unsigned**, and no update server is configured.

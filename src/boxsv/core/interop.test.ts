@@ -36,7 +36,7 @@ const MANIFEST_2 = fixtureHash("boxsv42-g2-slice2b-manifest-2");
 const SELLER = fixtureHash("boxsv42-g2-slice2b-seller").slice(0, 40);
 const EXIT = fixtureHash("boxsv42-g2-slice2b-exit").slice(0, 40);
 /** Disposable deterministic test keys. NEVER FUND. */
-const keys = Array.from({ length: 14 }, (_, i) => testKey(`interop-key-${i}`));
+const keys = Array.from({ length: 28 }, (_, i) => testKey(`interop-key-${i}`));
 const keyId = (i: number) => keys[i]!.keyId;
 
 interface Step {
@@ -142,12 +142,12 @@ describe("interop gate: wallet-built transactions against the pinned compiled co
     expect(evidence.artifact).toBe("artifacts/qps2box.json");
     expect(evidence.template.artifactMd5).toBe(template.artifactMd5);
     expect(evidence.template.codePartBytes).toBe(template.codeRegion.length);
-    expect(evidence.template.continuationLockBytes).toBe(37085);
-    expect(evidence.summary.positives).toBe("22/22");
-    expect(evidence.summary.negatives).toBe("73/73");
-    expect(JSON.parse(artifactText()).md5).toBe("19ffe336d4e2426683f390f30f6fb96b");
+    expect(evidence.template.continuationLockBytes).toBe(37093);
+    expect(evidence.summary.positives).toBe("25/25");
+    expect(evidence.summary.negatives).toBe("78/78");
+    expect(JSON.parse(artifactText()).md5).toBe("bfa1fd12a63e4d48aaad4ead6eca60ee");
     expect(evidence.checkPcs["move-selector"]).toEqual([3448]);
-    expect(evidence.checkPcs["claim-selector"]).toEqual([29240]);
+    expect(evidence.checkPcs["claim-selector"]).toEqual([29246]);
   });
 
   test("deposit -> seal -> transfer -> open -> reseal -> list -> claim -> open -> withdraw -> addValue are ACCEPTED", async () => {
@@ -222,6 +222,51 @@ describe("interop gate: wallet-built transactions against the pinned compiled co
       expect(feeUnlock[0]).toBeLessThanOrEqual(73);
     }
   });
+
+  test("D22: transfer -> relist -> claim works, and every old listing is unclaimable after a move", async () => {
+    const [, , , opened, , listed, , claimedOpen] = chain as Step[];
+    const rejected: string[] = [];
+    const rejectOldClaim = async (spent: Step, target: number, fee: number, id: string): Promise<void> => {
+      const state = stateOf(spent);
+      expect(state).toMatchObject({ price: 0n, sellerHash: "00".repeat(20) });
+      const built = await rawMove({
+        template, parent: toParent(spent.receipt.txHex), vout: 0, action: 9, target: keyId(target),
+        successor: { ...state, owner: keyId(target), gen: state.gen + 1n, price: 0n, sellerHash: "00".repeat(20) },
+        successorSats: spent.satoshis, payout: { satoshis: 700n, hash160: SELLER }, funding: fundingFor(fee),
+      });
+      const result = verifyInVm(built.txHex, [spent.receipt.txHex, feeParent(fee)]);
+      rejected.push(rejectedAt(result, id));
+    };
+
+    const transferred = await move("transfer", listed, 5, 14, 500);
+    expect(stateOf(transferred)).toMatchObject({ owner: keyId(14), price: 0n, sellerHash: "00".repeat(20) });
+    accepted(transferred, 778, "P19 transfer from listed", listed);
+    const relisted = await move("list", transferred, 14, 15, 501, { amount: 700n, payHash160: SELLER });
+    accepted(relisted, 778, "P20 relist by new owner", transferred);
+    const claimed = await claim(relisted, 16, 502);
+    accepted(claimed, 6, "P21 buyer claim after relist", relisted);
+    await rejectOldClaim(transferred, 17, 503, "N74");
+
+    const openedFromListed = await move("open", listed, 5, 18, 504);
+    accepted(openedFromListed, 778, "D22 open from listed", listed);
+    await rejectOldClaim(openedFromListed, 19, 505, "N75");
+
+    const addedFromListed = await move("addValue", listed, 5, 20, 506, { amount: 500n });
+    accepted(addedFromListed, 778, "D22 addValue from listed", listed);
+    await rejectOldClaim(addedFromListed, 21, 507, "N77");
+
+    const listedForReseal = await move("list", opened, 3, 22, 508, { amount: 700n, payHash160: SELLER });
+    const resealed = await move("reseal", listedForReseal, 22, 23, 509, { manifestHash: MANIFEST_2 });
+    accepted(resealed, 778, "D22 reseal from listed", listedForReseal);
+    await rejectOldClaim(resealed, 24, 510, "N76");
+
+    const listedForWithdraw = await move("list", claimedOpen, 7, 25, 511, { amount: 700n, payHash160: SELLER });
+    const withdrawn = await move("withdraw", listedForWithdraw, 25, 26, 512, { amount: 250n, payHash160: EXIT });
+    accepted(withdrawn, 778, "D22 withdraw from listed", listedForWithdraw);
+    await rejectOldClaim(withdrawn, 27, 513, "N78");
+    expect(rejected).toEqual(["N74", "N75", "N77", "N76", "N78"].map((id) => expect.stringContaining(id)));
+    console.log(`INTEROP GATE D22: 9 successors accepted; ${rejected.length}/5 old-listing claims rejected at claim price > 0`);
+  }, 240_000);
 
   test("NEGATIVES are REJECTED at the named check of the published evidence", async () => {
     const [deposit, sealed, transferred, , , listed, , claimedOpen] = chain as Step[];
