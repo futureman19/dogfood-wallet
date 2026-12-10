@@ -2381,6 +2381,7 @@ function walletBoxRecord(box: StoredBox): WalletBoxRecord {
       feeSats: pending.feeSats, targetKeyId: pending.targetKeyId, successor: { ...pending.successor }, claimTxHex: pending.claimTxHex, signedAt: pending.signedAt,
       exportedTo: pending.exportedTo, exportedAt: pending.exportedAt, broadcastAt: pending.broadcastAt,
       ...(pending.watch ? { watch: pending.watch } : {}),
+      ...(pending.handoffOutcome ? { handoffOutcome: pending.handoffOutcome } : {}),
     } : null,
     ...(box.lost ? { lost: { kind: "raced" as const, reason: box.lost.reason, at: box.lost.at, outpoint: { txid: box.lost.outpoint.txid, vout: box.lost.outpoint.vout }, byTxid: box.lost.byTxid, spentBy: box.lost.spentBy } } : {}),
     history: box.history.map((entry) => ({
@@ -2407,6 +2408,7 @@ function storedBoxFromRecord(record: WalletBoxRecord): StoredBox {
       feeSats: pending.feeSats, targetKeyId: pending.targetKeyId, successor: { ...pending.successor }, claimTxHex: pending.claimTxHex, signedAt: pending.signedAt,
       exportedTo: pending.exportedTo, exportedAt: pending.exportedAt, broadcastAt: pending.broadcastAt,
       ...(pending.watch ? { watch: pending.watch } : {}),
+      ...(pending.handoffOutcome ? { handoffOutcome: pending.handoffOutcome } : {}),
     } : null,
     ...(record.lost ? { lost: { ...record.lost, outpoint: { ...record.lost.outpoint } } } : {}),
     binding: null,

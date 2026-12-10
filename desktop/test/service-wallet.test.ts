@@ -107,7 +107,7 @@ function openStore(dataDir: string, idleMs?: () => number): WalletStore {
 function world(name: string, idleMs?: () => number): World {
   const dataDir = temp(`boxsv-desktop-wallet-${name}-data-`);
   const files = temp(`boxsv-desktop-wallet-${name}-files-`);
-  const reader = new ScriptedReader();
+  const reader = new WalletSendReader();
   const store = openStore(dataDir, idleMs);
   const service = open(name, dataDir, store, reader);
   const made_: World = { name, dataDir, files, store, service, reader };
@@ -115,8 +115,16 @@ function world(name: string, idleMs?: () => number): World {
   return made_;
 }
 
+/** The scripted reader with the one read a send makes before the bytes leave (the wallet file tests never touch a chain). */
+class WalletSendReader extends ScriptedReader {
+  async outpointSpendStatus(txid: string, vout: number) {
+    const result = await this.outpointSpent(txid, vout);
+    return result.spent ? "spent" as const : "unspent" as const;
+  }
+}
+
 function open(name: string, dataDir: string, store: WalletStore, reader: ScriptedReader | undefined): BoxsvService {
-  return BoxsvService.open({ dataDir, artifactText: ARTIFACT, freshContext, now: CLOCK, ...(reader ? { chainReader: reader } : {}), wallet: { openStore: () => store } });
+  return BoxsvService.open({ dataDir, artifactText: ARTIFACT, freshContext, now: CLOCK, scriptedExampleSend: true, ...(reader ? { chainReader: reader } : {}), wallet: { openStore: () => store } });
 }
 
 let feeN = 500;
@@ -1139,6 +1147,8 @@ describe("wallet mode: a move this app sent is followed one owner-requested step
     await w.service.exportSigned(W.boxId, exporter(w.files, "seal"));
     w.service.setAllowBroadcast(true);
     w.reader.broadcastAnswer = { txid: signed.txid };
+    // the one read before the bytes leave: the Box has not moved
+    w.reader.spent.set(`${genesis.txid}:0`, UNSPENT);
     const sent = await w.service.sendNow(W.boxId);
     expect(sent).toMatchObject({ outcome: "accepted", broadcastAt: CLOCK().toISOString() });
     // the call returned with the wallet holding the watch record already
