@@ -102,9 +102,7 @@ export function Ledger() {
           </table>
         )}
       </details>
-      <p className="muted small mono">
-        {status.ledgerDir}
-      </p>
+
     </div>
   );
 }

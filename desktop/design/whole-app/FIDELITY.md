@@ -23,3 +23,13 @@ Baseline `3ff7fbe` (merged #8), not held slice 2. Compare [approved offline scre
 | `settings`, `testnet`, `enabled` → `17-settings-off`, `18-settings-on` | Main has one checkbox plus Chain text; designs separate default-off explanation, testnet enable review and enabled state, with data folder and About. Restore that hierarchy. Keep test-only scope, real switch state and the fact that enabling sends nothing. |
 
 **Merge evidence required from now on:** for every touched screen and conditional state, pair the approved frame and actual capture at the same viewport, record copy/layout/action differences and why, and identify the test or UI drive covering the behavior. A missing capture or unexplained deviation is not a pass. This list neither reopens #9 nor signs off future screens.
+
+## Slice 10 rulings (glm, 2026-12-09)
+
+- A refused pre-send read: nothing reached the network, so the confirmation ticket STAYS as `sendconfirm.html` draws it and ONE sentence sits in an ember warning box. A read that throws: "Nothing was sent. This wallet could not read the chain, so it did not send." Any answer but a clean unspent: "Nothing was sent. The chain's answer was not clear, so this wallet did not send." "Check the chain" is not offered there (D18: only while a move is tracked). No recheck button, no retry, no timer.
+- The identity and example refusals use the same ticket state: "Nothing was sent. This wallet cannot tell which collection this Box belongs to, so it did not send." / "Nothing was sent. This is an example Box: it is not on a chain, so there is nothing to send."
+- The switch off (the default): the offer is drawn as the design draws it; the press shows "Nothing was sent. Broadcasting is switched off. ..." on the page where it was pressed and calls no bridge method (Ruling 17).
+- The fee line on the app's ticket is "Network fee: {real fee} sats." (DESIGN ANSWER 2); the page's "· paid." returns together with the buyer-owned checkout fee.
+- The network named on the ticket is the network of the press (today "BSV testnet"); the design's "the real network" comes together with the real-network sender.
+- The key-use sentences print for owner moves only, never for a claim.
+- The signed page's title leaves out the page's stray full stop after the question mark.
