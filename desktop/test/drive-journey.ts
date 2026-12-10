@@ -283,7 +283,7 @@ export const waitingScreens: DriveStep[]=[{text:'Waiting for confirmation'},{sho
 
 const WALLET_FIXTURE = 'disposable journey wallet';
 const frames = (name:string):DriveStep[] => [{shot:name},{viewport:'narrow'},{shot:name+'-narrow'},{viewport:'restore'}];
-export function unlockJourney():DriveStep[] { return [{text:'Unlock your wallet'},...frames('unlock'),{eval:`(async()=>{try {await window.boxsv.invoke('listBoxes')} catch(e){if(e.message==='The wallet is locked. Unlock it first; nothing was read or written.')return;}throw Error('Locked read was not refused as expected')})()`},{fill:['Password',WALLET_FIXTURE]},{click:'Unlock'},{text:'Backup is up to date'}]; }
+export function unlockJourney():DriveStep[] { return [{text:'Unlock your wallet'},...frames('unlock'),{eval:`(async()=>{try {await window.boxsv.invoke('listBoxes')} catch(e){if(e.message==='The wallet is locked. Unlock it first; nothing was read or written.')return;}throw Error('Locked read was not refused as expected')})()`},{fill:['Password',WALLET_FIXTURE]},{click:'Unlock'},{text:'BACKUP IS UP TO DATE'}]; }
 function setupJourney():DriveStep[] { return [{text:'Set up your wallet'},{fill:['Password',WALLET_FIXTURE]},{fill:['Repeat password',WALLET_FIXTURE]},{click:'I understand that no one'},{click:'Continue'},{text:'Save your backup'},...frames('setup-2'),{click:'Save backup'},{text:'Your backup works'},...frames('setup-3'),{click:'Open my wallet'},...unlockJourney(),...frames('wallet')]; }
 function steps(): DriveStep[] {
   return [
