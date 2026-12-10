@@ -104,7 +104,7 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
     <div>
       <Back to={{ name: "boxes" }} />
       <p className="eyebrow">{box.state.price !== '0' ? 'Listed Box' : 'Box record'}</p>
-      <Title sub="Not checked on the chain">{box.label || 'Box'}</Title>
+      {box.state.phase==='OPENED'?<><Title>{box.label || 'Box'}</Title><span className="badge">Not checked on the chain</span></>:<Title sub="Not checked on the chain">{box.label || 'Box'}</Title>}
       <button onClick={() => setCertificate(true)}>View certificate</button>
       {box.state.price !== '0' && <p>{box.state.phase === 'SEALED' ? 'Sealed' : 'Opened'} · Listed for {box.state.price} sats. Buying pays the listed seller and moves the Box to your verified receiving key.</p>}
       <div className="row" style={{ marginBottom: 12 }}>
@@ -143,7 +143,7 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
       ) : null}
       <section className="panel"><span className="box-seal" aria-hidden="true">◇</span><h2>{({PACKED:"Packed · Not sealed yet",SEALED:`Sealed · Seal #${box.state.sealNo} intact`,OPENED:`Opened · Seal #${box.state.sealNo} permanently broken`})[box.state.phase]}</h2>
         <h3>Inside this Box</h3><p>{BigInt(box.outpoint.satoshis).toLocaleString('en-US')} sats. No item list supplied; a contents fingerprint is not proof that a particular card is inside.</p>
-        <p>{box.official?'Matches the official fixture collection':'Does not match the official fixture collection'} · Not a real collectible</p><p>Tier: Quantum-Sealed design · Value inside: {BigInt(box.outpoint.satoshis).toLocaleString('en-US')} sats · {box.state.price === '0' ? 'Not listed' : `Listed for ${box.state.price} sats`}</p>{box.state.phase==='OPENED' && <p>{box.backupVerified?'Current key backup verified on this device.':'No verified backup for the current key on this device.'}</p>}<p className="muted small">Certificate and chain history not verified.</p>
+        <p>{box.official?'Matches the official fixture collection':'Does not match the official fixture collection'} · Not a real collectible</p><p>Tier: Quantum-Sealed design · Value inside: {BigInt(box.outpoint.satoshis).toLocaleString('en-US')} sats · {box.state.price === '0' ? 'Not listed' : `Listed for ${box.state.price} sats`}</p>{box.state.phase==='OPENED' && <p>{box.backupVerified?'Current key backup verified on this device.':'No verified backup for the current key on this device.'}</p>}{box.state.phase==='OPENED'?<span className="badge">Certificate and chain history not verified.</span>:<p className="muted small">Certificate and chain history not verified.</p>}
       </section>
       {box.official && box.state.phase === 'SEALED' && <div className="actions"><button onClick={() => setExplainer('unavailable')}>Why can't I withdraw?</button><button onClick={() => setExplainer('protection')}>Understand the protection</button></div>}
       <details className="panel">
@@ -160,7 +160,7 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
           <dd className="mono">{box.state.sellerHash}</dd>
           <dt>Collection</dt>
           <dd className="mono">
-            network {box.network} · {short(box.collectionId, 12, 8)}
+            network {box.network} · {box.collectionId ? short(box.collectionId, 12, 8) : 'Collection not recorded'}
           </dd>
         </dl>
       </details>
