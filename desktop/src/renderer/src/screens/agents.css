@@ -14,3 +14,11 @@
 .agent-ticket .agent-stamp {position:absolute;right:16px;top:16px;border:2px solid currentColor;padding:4px 8px;transform:rotate(5deg);text-transform:uppercase;font-weight:750}
 .agent-ticket p {color:inherit}
 @media(max-width:980px){.safety-view.decision .agent-ticket{padding:80px 22px 22px}.agent-ticket.move-ticket::before{display:block;top:14px;left:20px}.agent-ticket .agent-stub{position:absolute;left:76px;top:30px;bottom:auto;width:auto;border:0;padding:0}.agent-ticket .agent-quote{margin-right:0}}
+
+@media(min-width:981px){
+.safety-view.decision:not([data-safety=request]) .agent-ticket{padding:26px 150px 26px 112px;min-height:0}
+.safety-view.decision:not([data-safety=request]) .agent-ticket .agent-stub{left:30px;top:86px;bottom:auto;width:52px;padding:0;border:0;color:rgba(11,16,13,.85);font:500 10.5px/1.15 var(--mono);text-transform:uppercase;letter-spacing:.1em;overflow-wrap:normal;word-break:normal}
+.safety-view.decision:not([data-safety=request]) .agent-ticket .agent-stamp{top:16px;right:16px;border:2px solid #0b100d;color:#0b100d;opacity:.9;border-radius:6px;font:500 11.5px/1 var(--mono);letter-spacing:.18em;padding:6px 10px 5px;transform:rotate(-7deg)}
+.safety-view.decision:not([data-safety=request]) .agent-ticket>p{margin:0}
+.safety-view.decision:not([data-safety=request]) .agent-ticket>p+p{margin-top:10px}
+}
