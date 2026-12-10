@@ -7,6 +7,7 @@ import type { ApiMap, ApiMethod, BoxsvBridge } from "../shared/api";
 // Nothing else of Node or Electron is exposed (contextIsolation on, nodeIntegration off, sandbox on).
 
 const CHANNEL = "boxsv:invoke";
+ipcRenderer.on('boxsv:locked', () => window.dispatchEvent(new Event('boxsv:locked')));
 
 type Envelope = { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } };
 

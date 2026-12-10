@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import {agentJourney,safetyJourney,restartSafety} from './drive-journey';
+import {agentJourney,safetyJourney,restartSafety,unlockJourney} from './drive-journey';
 import { assertDriveJourney, launchDrive, prepareDriveJourney, ownerMoveJourney, prepareStatusRecords, waitingScreens } from "./drive-journey";
 
 // End-to-end UI drive (opt-in: BOXSV_SMOKE=1 after `bun run build`): the real Electron binary runs
@@ -71,11 +71,12 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         writeFileSync(owners.stepsPath, JSON.stringify([{wait:600},...extra,{click:watched.label},{click:'Where is my move?'},{text:'Check the chain'},{notext:apply},{shot:'status-watched'},...waitingScreens,{click:'Back to the Box'},{click:'Boxes'},{click:outside.label},{click:'Where is my move?'},{text:apply},{notext:'Check the chain'},{click:apply},{text:provenance},{text:'Download signed file'},{shot:'status-owner-applied'},{click:'Ledger'},{click:'Inspect local key records'},{text:provenance}]));
         const statusResult = join(parent,'status-result.json');
         const [startup,...remainder]=JSON.parse(readFileSync(owners.stepsPath,'utf8'));
-        writeFileSync(owners.stepsPath,JSON.stringify([startup,...restartSafety,...remainder]));
+        writeFileSync(owners.stepsPath,JSON.stringify([startup,...unlockJourney(),...restartSafety,...remainder]));
         const statusCode = await launchDrive(ELECTRON,[...OFFLINE,ENTRY],{dataDir:ownerDir,resultPath:statusResult,journey:owners,shots});
         const status = JSON.parse(readFileSync(statusResult,'utf8'));
         if (status.checks.drive !== 'ok') console.error(status);
         expect(statusCode).toBe(0);
+        expect(status.checks).toMatchObject({boxes:'locked', keys:'locked', ledgerLock:'locked'});
         expect(status.checks.drive).toBe('ok');
         const applied = JSON.parse(readFileSync(registryPath,'utf8')).boxes[1];
         expect(applied.history.at(-1).signedHex).toBe(readFileSync(outside.pending.exportedTo,'utf8'));

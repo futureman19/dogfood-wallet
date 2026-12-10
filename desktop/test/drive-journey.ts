@@ -120,7 +120,7 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
   writeFileSync(stepsPath, JSON.stringify(steps()).replace(/\{\{(\w+)\}\}/g, (m, name: string) => values[name] ?? m));
   // every dialog in order: receive key (backup + 3 plain shares), the Box key's new password backup, the export
   writeFileSync(queuePath, JSON.stringify([
-    join(files, "cancelled.json"), "",
+    files, join(files, "cancelled.json"), "",
     join(files, "receive-backup.json"), join(files, "share-1.json"), join(files, "share-2.json"), join(files, "share-3.json"),
     ...["sealed.json", "sealed-1.json", "sealed-2.json", "sealed-3.json", "wrong-password.json", "mismatch.json", "box-backup.json", "seal.tx.hex"].map(n => join(files,n)),
   ].map(fwd)));
@@ -167,7 +167,10 @@ export function assertDriveJourney(result: { code: number; checks: Record<string
   expect(result.code).toBe(0);
   expect(result.checks.drive).toBe("ok");
   // what the journey left on disk, in the temporary file area only
-  expect(readdirSync(files).map(fwd).sort()).toEqual(["box-backup.json", "fixture-proof.json", "receive-backup.json", "seal.tx.hex", "share-1.json", "share-2.json", "share-3.json", "source-backup.json", "sealed.json", "sealed-1.json", "sealed-2.json", "sealed-3.json", "unrelated.json"].sort());
+  const outputs = readdirSync(files).map(fwd);
+  const walletBackups = outputs.filter(n => /^dogfood-wallet-backup-\d{8}\.boxw$/.test(n));
+  expect(walletBackups).toHaveLength(1);
+  expect(outputs.sort()).toEqual([...walletBackups, "box-backup.json", "fixture-proof.json", "receive-backup.json", "seal.tx.hex", "share-1.json", "share-2.json", "share-3.json", "source-backup.json", "sealed.json", "sealed-1.json", "sealed-2.json", "sealed-3.json", "unrelated.json"].sort());
   expect(readFileSync(join(files, "seal.tx.hex"), "utf8")).toMatch(/^[0-9a-f]+$/);
   // one ledger record (the key that signed) and the archived signed bytes, in the temporary data dir
   const ledgerFiles = readdirSync(join(dataDir, "keys"));
@@ -188,8 +191,8 @@ export function assertDriveJourney(result: { code: number; checks: Record<string
 export async function ownerMoveJourney(base: string, dataDir: string): Promise<DriveJourney> {
   const service = BoxsvService.open({dataDir,artifactText:artifactText(),freshContext:workerThreadsFreshContext(new URL('../src/main/fresh-context-worker.ts',import.meta.url))});
   const password = 'offline-fixture-password';
-  const drive: DriveStep[] = [{wait:600}];
-  const exports: string[] = [];
+  const drive: DriveStep[] = [{wait:600}, ...setupJourney(), {click:'BoxSV'}];
+  const exports: string[] = [base];
   try {
     service.acknowledgeFirstRun();
     for (const [i,action] of (['transfer','open','reseal','withdraw','addValue','list','delist'] as const).entries()) {
@@ -278,14 +281,20 @@ export async function prepareStatusRecords(dataDir: string): Promise<DriveStep[]
 
 export const waitingScreens: DriveStep[]=[{text:'Waiting for confirmation'},{shot:'waiting'},{click:'What if I cannot reach the chain?'},{text:'Your local records do not change.'},{shot:'offline'}];
 
+const WALLET_FIXTURE = 'disposable journey wallet';
+const frames = (name:string):DriveStep[] => [{shot:name},{viewport:'narrow'},{shot:name+'-narrow'},{viewport:'restore'}];
+export function unlockJourney():DriveStep[] { return [{text:'Unlock your wallet'},...frames('unlock'),{eval:`(async()=>{try {await window.boxsv.invoke('listBoxes')} catch(e){if(e.message==='The wallet is locked. Unlock it first; nothing was read or written.')return;}throw Error('Locked read was not refused as expected')})()`},{fill:['Password',WALLET_FIXTURE]},{click:'Unlock'},{text:'BACKUP IS UP TO DATE'}]; }
+function setupJourney():DriveStep[] { return [{text:'Set up your wallet'},{fill:['Password',WALLET_FIXTURE]},{fill:['Repeat password',WALLET_FIXTURE]},{click:'I understand that no one'},{click:'Continue'},{text:'Save your backup'},...frames('setup-2'),{click:'Save backup'},{text:'Your backup works'},...frames('setup-3'),{click:'Open my wallet'},...unlockJourney(),...frames('wallet')]; }
 function steps(): DriveStep[] {
   return [
     { wait: 600 },
+    {text:'Set up your wallet'}, ...frames('setup-1'), {click:'BoxSV'},
     { text: "Lost device + lost backup = locked forever" },
     { shot: "01-first-run" },
     { click: "I understand that lost device" },
     { click: "Open my wallet" },
     { text: "A place for your first Box." },
+    {click:'Receive'},{text:'BoxSV needs your wallet first. Set up your wallet here.'},...frames('setup-1-redirect'),{eval:`(async()=>{const [w,k,b]=await Promise.all(['walletStatus','listKeys','listBoxes'].map(m=>window.boxsv.invoke(m)));if(w.exists||k.length||b.length)throw Error('Unexpected records before setup')})()`},...setupJourney(),{click:'BoxSV'},{text:'A place for your first Box.'},
     { shot: "02-boxes-empty" },
     {click:'Find by chain ID'},{text:'Find a Box by its chain ID'},{shot:'chainid'},{fill:['0000…','ab']},{click:'Look up this Box'},{text:'This ID is incomplete'},{shot:'shortid'},{click:'← Back'},
     {click:'Find by chain ID'},{fill:['Name on this device','Field Notes']},{fill:['0000…','{{chainId}}']},{click:'Look up this Box'},{text:'Add Field Notes?'},{text:'This does not give you its key.'},{text:'Official fixture collection · Packed · '},paperType,{shot:'found'},...narrowShot('found'),

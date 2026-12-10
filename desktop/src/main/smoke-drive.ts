@@ -32,7 +32,7 @@ window.__drive = {
   },
   fill(label, value) {
     const els = [...document.querySelectorAll("input, textarea, select")];
-    const el = els.find((e) => (e.placeholder || "").includes(label) || ((e.closest("label")?.querySelector("span")?.textContent) || "").includes(label));
+    const el = els.find((e) => Array.from(e.labels || []).some(l => l.textContent.trim() === label) || (e.placeholder || "").includes(label) || ((e.closest("label")?.querySelector("span")?.textContent) || "").includes(label));
     if (!el) return "no input for: " + label;
     const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : el.tagName === "SELECT" ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
@@ -117,8 +117,8 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
       if ("click" in step) failure = await win.webContents.executeJavaScript(`window.__drive.click(${JSON.stringify(step.click)})`, true);
       else if ("fill" in step) failure = await win.webContents.executeJavaScript(`window.__drive.fill(${JSON.stringify(step.fill[0])}, ${JSON.stringify(step.fill[1])})`, true);
       if (failure) return `${where}: ${failure}`;
-    } catch (error) {
-      return `${where}: renderer operation failed: ${error instanceof Error ? error.message : String(error)}`;
+    } catch {
+      return `${where}: renderer operation failed`;
     }
   }
   return null;
