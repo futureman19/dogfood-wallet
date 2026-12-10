@@ -68,7 +68,7 @@ describe("derive robustness: deterministic malformed inputs", () => {
     const receive = deriveKeyId(seedA(), 0, 0);
     const next = deriveKeyId(seedA(), 0, 1);
     const history = [output(receive, 0n), output(next, 1n)];
-    const held = { kind: "held", lineIndex: 0, startGen: 0n, keyIndex: 1 };
+    const held = { kind: "held", lineIndex: 0, startGen: 0n, keyIndex: 1 } as const;
     expect(matchBoxLine(seedA(), history, [3, 0, 1, 0])).toEqual(held);
     expect(matchBoxLine(seedA(), history, [0, 0])).toEqual(held);
     expect(matchBoxLine(seedA(), history, [])).toEqual({ kind: "none" });
