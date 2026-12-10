@@ -491,6 +491,14 @@ describe("the payload inside: its version and shape are checked before anything 
     const watch = { version: 1, status: "pending", note: "whatever the core wrote" };
     const withWatch = edited((v) => { v.registry.find((box: { pending: unknown }) => box.pending).pending.watch = watch; });
     expect<unknown>(pendingOf(await openByKey(handSeal(withWatch)))!.watch).toEqual(watch);
+    // the hand-over outcome of a sent move is carried the same way: one of its two words, or nothing
+    for (const outcome of ["accepted", "unclear"] as const) {
+      const withOutcome = edited((v) => { v.registry.find((box: { pending: unknown }) => box.pending).pending.handoffOutcome = outcome; });
+      expect(pendingOf(await openByKey(handSeal(withOutcome)))!.handoffOutcome).toBe(outcome);
+      expect(validateWalletPayload(JSON.parse(new TextDecoder().decode(withOutcome)))).toEqual(JSON.parse(new TextDecoder().decode(withOutcome)));
+    }
+    const notAnOutcome = edited((v) => { v.registry.find((box: { pending: unknown }) => box.pending).pending.handoffOutcome = "maybe"; });
+    await refusal(openByKey(handSeal(notAnOutcome)), "CONTAINER_PAYLOAD", /handoffOutcome must be one of accepted, unclear/, "a hand-over outcome that is not one of its two words");
   });
 
   test("the reader leaves the caller's file and key exactly as they were", async () => {

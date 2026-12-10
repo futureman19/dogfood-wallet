@@ -16,7 +16,7 @@ import {
   MIN_SCRYPT_N, SCRYPT_COST, WRAP_HEADER_BYTES, WalletContainerError, openWalletContainer, openWalletContainerSession, readWalletContainerInfo,
   type WalletBoxRecord, type WalletPayload,
 } from "../../src/boxsv/core/wallet-container";
-import { WalletStore, WalletStoreError, idleLockMs, type LockMinutes, type WalletSealer, type WalletStoreErrorCode, type WalletStoreTestOptions, type WalletUpdate } from "../src/main/wallet-store";
+import { FILE_ID_BYTES, WalletStore, WalletStoreError, idleLockMs, type LockMinutes, type ReceiveIdOptions, type WalletRecords, type WalletSealer, type WalletStoreErrorCode, type WalletStoreTestOptions, type WalletUpdate } from "../src/main/wallet-store";
 
 // The wallet store of the desktop app (decision D20; derived-keys-spec.md sections 4, 5 and 7). Every
 // wallet here is made in a temporary directory from fresh random keys and thrown away: nothing is
@@ -266,7 +266,7 @@ describe("setup", () => {
     const dataDir = temp();
     const backups = temp();
     const store = openStore(dataDir);
-    expect(store.status()).toEqual({ exists: false, unlocked: false, address: null, backup: null, lockAfterMinutes: 15 });
+    expect(store.status()).toEqual({ exists: false, unlocked: false, address: null, backup: null, lockAfterMinutes: 15, publicRecordExists: false });
     const backup = join(backups, "dogfood-wallet-backup-20261209.boxw");
     const status = await store.create(PASSPHRASE, backup);
     const device = deviceBytes(dataDir);
@@ -277,7 +277,7 @@ describe("setup", () => {
       kdf: { name: "scrypt", n: MIN_SCRYPT_N, r: SCRYPT_COST.r, p: SCRYPT_COST.p },
     });
     const opened = await openWalletContainer(saved, PASSPHRASE);
-    expect(status).toEqual({ exists: true, unlocked: true, address: opened.bsv.address, backup: { savedAt: NOW, path: resolve(backup), changesBehind: 0 }, lockAfterMinutes: 15 });
+    expect(status).toEqual({ exists: true, unlocked: true, address: opened.bsv.address, backup: { savedAt: NOW, path: resolve(backup), changesBehind: 0 }, lockAfterMinutes: 15, publicRecordExists: true });
     expect(publicView(opened)).toEqual({
       archive: [], boxSeed: "<taken out>", bsv: { address: opened.bsv.address }, createdAt: NOW, ledger: [], lines: [], nextLine: 0, payloadVersion: 1, registry: [], revision: 0,
     });
@@ -344,7 +344,7 @@ describe("unlock and lock", () => {
     const before = toHex(deviceBytes(dataDir));
     const recordBefore = readFileSync(join(dataDir, RECORD), "utf8");
     store.lock();
-    expect(store.status()).toEqual({ exists: true, unlocked: false, address: null, backup: { savedAt: NOW, path: expect.any(String), changesBehind: 0 }, lockAfterMinutes: 15 });
+    expect(store.status()).toEqual({ exists: true, unlocked: false, address: null, backup: { savedAt: NOW, path: expect.any(String), changesBehind: 0 }, lockAfterMinutes: 15, publicRecordExists: true });
     await refusal(store.unlock(WRONG), "WRONG_PASSWORD", /Wrong password, or the wallet file on this computer is damaged/, "a wrong password");
     expect(toHex(deviceBytes(dataDir))).toBe(before);
     expect(readFileSync(join(dataDir, RECORD), "utf8")).toBe(recordBefore);
@@ -611,6 +611,237 @@ describe("receiveId", () => {
     writeFileSync(devicePath, good);
     expect((await store.receiveId()).line).toBe(0);
     await refusal(store.receiveId(7 as unknown as string), "ARGUMENT", /a line label is text/, "a label that is not text");
+  });
+});
+
+// ---- receiveId under the check of specification 5.3 -----------------------------------------------------------
+
+describe("receiveId never issues a key ID that is already in a Box history (specification 5.3)", () => {
+  const byBox = (a: WalletBoxRecord, b: WalletBoxRecord): number => (a.boxId < b.boxId ? -1 : a.boxId > b.boxId ? 1 : 0);
+
+  test("an index whose receive key the caller forbids is recorded excluded, and the counter never reuses it: not after lock and unlock, not after a restore", async () => {
+    const { dataDir, backups, backup } = await wallet();
+    const seed = fromHex((await openOnes(dataDir)).boxSeed);
+    // line 0 of this wallet was issued already, by a copy of it (a second device, or this one after a copy was taken)
+    const used = keyIdByHand(seed, 0);
+    // a stale copy: restored from the setup backup, so its counter still stands on 0
+    const staleDir = temp();
+    const stale = openStore(staleDir);
+    await stale.restoreFrom(backup, PASSPHRASE);
+    const issued = await stale.receiveId("fresh", { extraForbidden: [used] });
+    expect(issued.line).toBe(1);
+    expect(sameBytes(utf8(issued.keyId), utf8(keyIdByHand(seed, 1)))).toBe(true);
+    expect(publicView(await openOnes(staleDir))).toMatchObject({
+      nextLine: 2,
+      revision: 2,
+      lines: [
+        { boxId: null, index: 0, keyIds: [], label: "", receiveKeyId: used, startGen: null, state: "excluded" },
+        { boxId: null, index: 1, keyIds: [], label: "fresh", receiveKeyId: issued.keyId, startGen: null, state: "issued" },
+      ],
+    });
+    // one rewrite per index: the excluded one was on the disk before the next was tried
+    expect(recordOf(staleDir).lastRevision).toBe(2);
+    // after lock and unlock the counter stands past the index it spent: line 0 is never issued
+    stale.lock();
+    await stale.unlock(PASSPHRASE);
+    const next = await stale.receiveId("later", { extraForbidden: [keyIdByHand(seed, 2)] });
+    expect(next.line).toBe(3);
+    expect(sameBytes(utf8(next.keyId), utf8(keyIdByHand(seed, 3)))).toBe(true);
+    // and after a restore: the excluded indices stay excluded, and the counter stays where it was
+    const later = join(backups, "later.boxw");
+    await stale.backupAgain(later);
+    const restoredDir = temp();
+    const restored = openStore(restoredDir);
+    await restored.restoreFrom(later, PASSPHRASE);
+    const after = await restored.receiveId();
+    expect(after.line).toBe(4);
+    expect((await openOnes(restoredDir)).lines.map((line) => [line.index, line.state])).toEqual([[0, "excluded"], [1, "issued"], [2, "excluded"], [3, "issued"], [4, "issued"]]);
+    zero(seed);
+  });
+
+  test("what the caller forbids holds for the call it is given in: the wallet keeps what it spent, so a caller that knows more says so every time", async () => {
+    const { dataDir, backup } = await wallet();
+    const seed = fromHex((await openOnes(dataDir)).boxSeed);
+    const taken = [keyIdByHand(seed, 0), keyIdByHand(seed, 2)];
+    // index 2 is never reached while index 1 is free, so nothing about it is kept
+    const told = openStore(temp());
+    await told.restoreFrom(backup, PASSPHRASE);
+    expect((await told.receiveId("a", { extraForbidden: taken })).line).toBe(1);
+    expect(told.records().lines.map((line) => line.state)).toEqual(["excluded", "issued"]);
+    // said again, index 2 is excluded; the line map and the Box records are what the wallet holds by itself
+    expect((await told.receiveId("b", { extraForbidden: [taken[1]] })).line).toBe(3);
+    expect(told.records().lines.map((line) => line.state)).toEqual(["excluded", "issued", "excluded", "issued"]);
+    // not said again on a copy that never reached index 2: nothing in this wallet knows it is taken
+    const untold = openStore(temp());
+    await untold.restoreFrom(backup, PASSPHRASE);
+    expect((await untold.receiveId("a", { extraForbidden: taken })).line).toBe(1);
+    expect((await untold.receiveId("b")).line).toBe(2);
+    zero(seed);
+  });
+
+  test("a key ID in the Box records the wallet mirrors excludes the index: one a history names, one a pending move names", async () => {
+    const { store, dataDir } = await wallet();
+    const seed = fromHex((await openOnes(dataDir)).boxSeed);
+    const inHistory = keyIdByHand(seed, 0);
+    const inPending = keyIdByHand(seed, 1);
+    const arrived: WalletBoxRecord = {
+      ...boxRecord(1),
+      history: [{ action: "transfer", txid: fixtureHash("wallet-store-history-txid-1"), fromTxid: fixtureHash("wallet-store-history-from-1"), fromVout: 0, toKeyId: inHistory, at: NOW }],
+    };
+    const claimed: WalletBoxRecord = {
+      ...boxRecord(2),
+      pending: {
+        action: "claim", planDigest: fixtureHash("wallet-store-plan-digest-2"), keyId: null, intentId: null, txid: fixtureHash("wallet-store-claim-txid-2"), bytes: 5000, feeSats: "300",
+        targetKeyId: inPending, successor: { owner: inPending, phase: "PACKED", phaseCode: 0, sealNo: "0", gen: "1", contentRef: "00".repeat(32), price: "0", sellerHash: "00".repeat(20) },
+        claimTxHex: "02000000", signedAt: NOW, exportedTo: null, exportedAt: null, broadcastAt: null,
+      },
+    };
+    await store.update({ registry: [arrived, claimed].sort(byBox) });
+    const issued = await store.receiveId();
+    expect(issued.line).toBe(2);
+    expect(sameBytes(utf8(issued.keyId), utf8(keyIdByHand(seed, 2)))).toBe(true);
+    expect(store.records().lines.map((line) => line.state)).toEqual(["excluded", "excluded", "issued"]);
+    zero(seed);
+  });
+
+  test("the key that signed a recorded move owned the Box before it: it is in the Box's history, and it excludes the index", async () => {
+    const { store, dataDir } = await wallet();
+    const seed = fromHex((await openOnes(dataDir)).boxSeed);
+    const signer = keyIdByHand(seed, 0);
+    const signed: WalletBoxRecord = {
+      ...boxRecord(3),
+      history: [{
+        action: "seal", txid: fixtureHash("wallet-store-history-txid-3"), fromTxid: fixtureHash("wallet-store-history-from-3"), fromVout: 0,
+        toKeyId: fixtureHash("wallet-store-history-target-3"), at: NOW, signingKey: signer,
+      }],
+    };
+    await store.update({ registry: [signed] });
+    const issued = await store.receiveId();
+    expect(issued.line).toBe(1);
+    expect(sameBytes(utf8(issued.keyId), utf8(keyIdByHand(seed, 1)))).toBe(true);
+    expect(store.records().lines.map((line) => line.state)).toEqual(["excluded", "issued"]);
+    zero(seed);
+  });
+
+  test("the caller's list is checked before anything is spent: a value that is not a key ID refuses the call", async () => {
+    const { store } = await wallet();
+    await refusal(store.receiveId("x", { extraForbidden: ["not a key id"] }), "ARGUMENT", /extraForbidden\[0\] is not a key ID/, "a forbidden list holding a value that is not a key ID");
+    await refusal(store.receiveId("x", { extraForbidden: "00".repeat(32) } as unknown as { extraForbidden: string[] }), "ARGUMENT", /extraForbidden is a list of key IDs/, "a forbidden list that is not a list");
+    await refusal(store.receiveId("x", { extraForbidden: [], other: 1 } as unknown as ReceiveIdOptions), "ARGUMENT", /name extraForbidden only, not other/, "an option nobody reads");
+    await refusal(store.receiveId("x", [] as unknown as ReceiveIdOptions), "ARGUMENT", /an options object, or nothing/, "options that are not an object");
+    expect(store.records()).toEqual({ nextLine: 0, lines: [], registry: [], ledger: [], archive: [] });
+    expect((await store.receiveId()).line).toBe(0);
+  });
+
+  test("the loop is bounded: after 4,096 excluded line indices in a row nothing more is excluded, nothing is issued, and the refusal says so", async () => {
+    const { dataDir, backups } = await wallet();
+    const payload = await openOnes(dataDir);
+    const seed = fromHex(payload.boxSeed);
+    // a wallet whose line map ends in 4,093 excluded lines, sealed in one file. It is what a wallet that
+    // excluded them one by one holds; making them one by one here would be 4,093 rewrites of a growing wallet
+    const long: WalletPayload = {
+      ...payload,
+      lines: Array.from({ length: 4093 }, (_, index): WalletPayload["lines"][number] => ({ boxId: null, index, keyIds: [], label: "", receiveKeyId: keyIdByHand(seed, index), startGen: null, state: "excluded" })),
+      nextLine: 4093,
+      revision: payload.revision + 1,
+    };
+    const file = join(backups, "long-run.boxw");
+    writeFileSync(file, await floorSeal(long, PASSPHRASE, randomBytes(FILE_ID_BYTES)));
+    const dir = temp();
+    const store = openStore(dir);
+    await store.restoreFrom(file, PASSPHRASE);
+    const start = store.records();
+    expect([start.nextLine, start.lines.length, start.lines.at(-1)!.state]).toEqual([4093, 4093, "excluded"]);
+    // the next three indices are excluded and written, as specification 5.2 says; the 4,097th in a row is not
+    const taken = [4093, 4094, 4095, 4096].map((index) => keyIdByHand(seed, index));
+    await refusal(
+      store.receiveId("x", { extraForbidden: taken }),
+      "PAYLOAD",
+      /^No receive ID was issued: 4096 line indices in a row are excluded because their receive keys are already in a Box history, and this wallet excludes no more in a row\. The excluded indices stay recorded in the wallet\.$/,
+      "a run of excluded lines at its limit",
+    );
+    const after = store.records();
+    expect([after.nextLine, after.lines.length]).toEqual([4096, 4096]);
+    expect(after.lines.every((line) => line.state === "excluded")).toBe(true);
+    expect(after.lines.slice(4093).map((line) => line.receiveKeyId)).toEqual(taken.slice(0, 3));
+    expect(publicView(await openOnes(dir))).toMatchObject({ nextLine: 4096, revision: payload.revision + 4 });
+    // said again: refused at once, and nothing is written
+    const before = deviceBytes(dir);
+    await refusal(store.receiveId("x", { extraForbidden: taken }), "PAYLOAD", /^No receive ID was issued: 4096 line indices in a row/, "the same run again");
+    expect(sameBytes(deviceBytes(dir), before)).toBe(true);
+    // an index that is free ends the run and is issued; a new run starts after it
+    const issued = await store.receiveId("free", { extraForbidden: [keyIdByHand(seed, 4097)] });
+    expect([issued.line, store.records().lines.length]).toEqual([4096, 4097]);
+    expect(store.records().lines.at(-1)).toMatchObject({ index: 4096, label: "free", state: "issued" });
+    const next = await store.receiveId("after", { extraForbidden: [keyIdByHand(seed, 4097)] });
+    expect(next.line).toBe(4098);
+    expect(store.records().lines.slice(-2).map((line) => [line.index, line.state])).toEqual([[4097, "excluded"], [4098, "issued"]]);
+    zero(seed);
+  }, 120_000);
+});
+
+// ---- bindLine ---------------------------------------------------------------------------------------------------
+
+describe("bindLine", () => {
+  test("binds a line to the Box that arrived on it, at the generation it arrived at; the wallet is written, and a restored copy holds it", async () => {
+    const { store, dataDir, backups } = await wallet();
+    const first = await store.receiveId("first");
+    const second = await store.receiveId("second");
+    const box = boxRecord(7).boxId;
+    store.bindLine(second.line, box, 4);
+    expect(store.records().lines).toEqual([
+      { boxId: null, index: 0, keyIds: [], label: "first", receiveKeyId: first.keyId, startGen: null, state: "issued" },
+      { boxId: box, index: 1, keyIds: [], label: "second", receiveKeyId: second.keyId, startGen: 4, state: "bound" },
+    ]);
+    expect(publicView(await openOnes(dataDir))).toMatchObject({ revision: 3 });
+    // said again for the same Box at the same generation: nothing changes, not even the file
+    const before = deviceBytes(dataDir);
+    store.bindLine(second.line, box, 4);
+    expect(sameBytes(deviceBytes(dataDir), before)).toBe(true);
+    // a backup taken after it, restored elsewhere, holds the binding
+    const backup = join(backups, "bound.boxw");
+    await store.backupAgain(backup);
+    store.lock();
+    const copy = openStore(temp());
+    await copy.restoreFrom(backup, PASSPHRASE);
+    expect(copy.records().lines[1]).toEqual({ boxId: box, index: 1, keyIds: [], label: "second", receiveKeyId: second.keyId, startGen: 4, state: "bound" });
+  });
+
+  test("a line this copy excluded, because another copy of the wallet issued it, is bound like any other when its Box arrives", async () => {
+    const { dataDir, backup } = await wallet();
+    const seed = fromHex((await openOnes(dataDir)).boxSeed);
+    const stale = openStore(temp());
+    await stale.restoreFrom(backup, PASSPHRASE);
+    const issued = await stale.receiveId("fresh", { extraForbidden: [keyIdByHand(seed, 0)] });
+    expect(issued.line).toBe(1);
+    // the Box the other copy received on line 0 is located here too: line 0 is its line
+    stale.bindLine(0, boxRecord(8).boxId, 0);
+    expect(stale.records().lines[0]).toEqual({ boxId: boxRecord(8).boxId, index: 0, keyIds: [], label: "", receiveKeyId: keyIdByHand(seed, 0), startGen: 0, state: "bound" });
+    zero(seed);
+  });
+
+  test("refuses what it must and writes nothing", async () => {
+    const { store, dataDir } = await wallet();
+    const first = await store.receiveId("first");
+    const second = await store.receiveId("second");
+    const mine = boxRecord(1).boxId;
+    const theirs = boxRecord(2).boxId;
+    store.bindLine(first.line, mine, 0);
+    const before = deviceBytes(dataDir);
+    const unchanged = (): void => expect(sameBytes(deviceBytes(dataDir), before)).toBe(true);
+    refusalNow(() => store.bindLine(9, mine, 0), "ARGUMENT", /line 9 was never issued/, "a line that was never issued");
+    refusalNow(() => store.bindLine(first.line, theirs, 0), "ARGUMENT", /bound to another Box already/, "a line that is another Box's");
+    refusalNow(() => store.bindLine(first.line, mine, 1), "ARGUMENT", /bound to this Box at generation 0 already, not at 1/, "the same Box at another generation");
+    refusalNow(() => store.bindLine(second.line, "not a box", 0), "ARGUMENT", /a Box id is 32 bytes of lowercase hex/, "a Box id that is not one");
+    refusalNow(() => store.bindLine(second.line, mine, -1), "ARGUMENT", /must be a non-negative integer/, "a negative generation");
+    refusalNow(() => store.bindLine(second.line, mine, 1.5), "ARGUMENT", /must be a non-negative integer/, "a generation that is not an integer");
+    refusalNow(() => store.bindLine(-1, mine, 0), "ARGUMENT", /must be a uint32 integer/, "a negative line index");
+    refusalNow(() => store.bindLine(0x1_0000_0000, mine, 0), "ARGUMENT", /must be a uint32 integer/, "a line index past uint32");
+    unchanged();
+    expect(store.records().lines.map((line) => line.state)).toEqual(["bound", "issued"]);
+    store.lock();
+    refusalNow(() => store.bindLine(second.line, mine, 0), "LOCKED", /locked/, "a line while the wallet is locked");
+    unchanged();
   });
 });
 
@@ -942,7 +1173,7 @@ describe("restoreFrom", () => {
       { boxId: null, index: 1, keyIds: [], label: "", receiveKeyId: keyIdByHand(seed, 1), startGen: null, state: "issued" },
     ]);
     expect(publicView(reopened)).toMatchObject({ nextLine: 2, revision: 3, registry: [boxRecord(3)] });
-    expect(store2.status()).toEqual({ exists: true, unlocked: true, address, backup: { savedAt: NOW, path: resolve(backup), changesBehind: 0 }, lockAfterMinutes: 15 });
+    expect(store2.status()).toEqual({ exists: true, unlocked: true, address, backup: { savedAt: NOW, path: resolve(backup), changesBehind: 0 }, lockAfterMinutes: 15, publicRecordExists: true });
     const next = await store2.receiveId("after the restore");
     expect(next.line).toBe(2);
     expect(sameBytes(utf8(next.keyId), utf8(keyIdByHand(seed, 2)))).toBe(true);
@@ -1203,7 +1434,7 @@ describe("erase", () => {
     });
     expect(store.erase()).toEqual([]);
     expect(told).toBe(1);
-    expect(store.status()).toEqual({ exists: false, unlocked: false, address: null, backup: null, lockAfterMinutes: 15 });
+    expect(store.status()).toEqual({ exists: false, unlocked: false, address: null, backup: null, lockAfterMinutes: 15, publicRecordExists: false });
     expect(existsSync(join(dataDir, DEVICE))).toBe(false);
     expect(existsSync(join(dataDir, RECORD))).toBe(false);
     expect(readdirSync(dataDir)).toEqual(["copies"]);
@@ -1265,7 +1496,7 @@ describe("a setup that fails leaves nothing behind", () => {
     await refusal(store.create(PASSPHRASE, backup), "PROOF_FAILED", /The backup did not restore: .*did not read back as it was written.*No wallet was kept/s, "a backup changed after it was written");
     expect(readdirSync(dataDir)).toEqual([]);
     expect(readdirSync(backups)).toEqual([]);
-    expect(store.status()).toEqual({ exists: false, unlocked: false, address: null, backup: null, lockAfterMinutes: 15 });
+    expect(store.status()).toEqual({ exists: false, unlocked: false, address: null, backup: null, lockAfterMinutes: 15, publicRecordExists: false });
     refusalNow(() => store.withSeed(() => 1), "LOCKED", /locked/, "the seed after a failed setup");
     // the data directory is usable again
     const again = openStore(dataDir);
@@ -1340,6 +1571,67 @@ describe("a setup that fails leaves nothing behind", () => {
     await refusal(store.create(PASSPHRASE, backup), "LOCKED", /locked while/, "a lock during the proof");
     expect(readdirSync(dataDir)).toEqual([]);
     expect(existsSync(backup)).toBe(false);
+  });
+});
+
+// ---- what the service reads -------------------------------------------------------------------------------------
+
+describe("what the service reads from the store", () => {
+  test("status says whether the public record exists: none before setup and after an erase, one after setup, a lock and a restore", async () => {
+    const dataDir = temp();
+    const store = openStore(dataDir);
+    expect(store.status().publicRecordExists).toBe(false);
+    const backup = join(temp(), "w.boxw");
+    expect((await store.create(PASSPHRASE, backup)).publicRecordExists).toBe(true);
+    store.lock();
+    expect(store.status().publicRecordExists).toBe(true);
+    // the record removed behind the wallet file's back: a store opened after that says there is none
+    unlinkSync(join(dataDir, RECORD));
+    expect(store.status().publicRecordExists).toBe(true);
+    const reopened = openStore(dataDir);
+    expect(reopened.status().publicRecordExists).toBe(false);
+    expect((await reopened.unlock(PASSPHRASE)).publicRecordExists).toBe(false);
+    reopened.erase();
+    expect(reopened.status().publicRecordExists).toBe(false);
+    // a restored wallet has its record
+    const other = temp();
+    const restored = openStore(other);
+    await restored.restoreFrom(backup, PASSPHRASE);
+    expect(restored.status().publicRecordExists).toBe(true);
+  });
+
+  test("records hands out the key counter, the line map and the mirrored lists, as copies, only while unlocked", async () => {
+    const { store, dataDir } = await wallet();
+    store.lock();
+    refusalNow(() => store.records(), "LOCKED", /locked/, "records while locked");
+    await store.unlock(PASSPHRASE);
+    expect(store.records()).toEqual({ nextLine: 0, lines: [], registry: [], ledger: [], archive: [] });
+    const id = await store.receiveId("first");
+    const move = signedMove(1);
+    await store.update({ registry: [boxRecord(1)], ledger: [move.ledger], archive: [move.archive] });
+    const records = store.records();
+    const expected: WalletRecords = {
+      nextLine: 1,
+      lines: [{ boxId: null, index: 0, keyIds: [], label: "first", receiveKeyId: id.keyId, startGen: null, state: "issued" }],
+      registry: [boxRecord(1)],
+      ledger: [move.ledger],
+      archive: [move.archive],
+    };
+    expect(records).toEqual(expected);
+    // nothing secret is among them
+    const opened = await openOnes(dataDir);
+    const shown = JSON.stringify(records);
+    expect(shown.includes(opened.boxSeed)).toBe(false);
+    expect(shown.includes(opened.bsv.wif)).toBe(false);
+    expect(shown.includes(toHex(fromHex(opened.boxSeed)))).toBe(false);
+    // copies: what the caller does with them does not reach the wallet
+    records.lines.push({ boxId: null, index: 9, keyIds: [], label: "changed", receiveKeyId: "00".repeat(32), startGen: null, state: "issued" });
+    records.registry.length = 0;
+    records.ledger.length = 0;
+    records.archive[0]!.tx = "00";
+    records.nextLine = 99;
+    expect(store.records()).toEqual(expected);
+    expect((await openOnes(dataDir)).ledger).toEqual([move.ledger]);
   });
 });
 

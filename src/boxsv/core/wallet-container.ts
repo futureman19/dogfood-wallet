@@ -147,6 +147,8 @@ export interface PendingMoveRecord {
   broadcastAt: string | null;
   /** The core's watch record once the bytes were handed to the chain. Only its presence is checked here: the app already shows a watch record it cannot read as unreadable, and that must not lock an owner out of the whole backup. */
   watch?: WatchState | null;
+  /** What the hand-over came to once this app sent the bytes: `accepted`, or `unclear`. Absent while the move was not sent by this app, and after a refused send. */
+  handoffOutcome?: "accepted" | "unclear";
 }
 
 /** One move of a Box's history. Its signed bytes are not here: they are re-read from the chain or taken from the archive. */
@@ -588,7 +590,7 @@ function boxStateRecord(value: unknown, where: string): void {
 
 function pendingMove(value: unknown, where: string): void {
   const pending = asRecord(value, where);
-  hasExactFields(pending, ["action", "planDigest", "keyId", "intentId", "txid", "bytes", "feeSats", "targetKeyId", "successor", "claimTxHex", "signedAt", "exportedTo", "exportedAt", "broadcastAt"], ["watch"], where);
+  hasExactFields(pending, ["action", "planDigest", "keyId", "intentId", "txid", "bytes", "feeSats", "targetKeyId", "successor", "claimTxHex", "signedAt", "exportedTo", "exportedAt", "broadcastAt"], ["watch", "handoffOutcome"], where);
   asOneOf(pending.action, BOX_MOVE_NAMES, field(where, "action"));
   asHex(pending.planDigest, field(where, "planDigest"), 32);
   if (pending.keyId !== null) asHex(pending.keyId, field(where, "keyId"), 32);
@@ -604,6 +606,7 @@ function pendingMove(value: unknown, where: string): void {
   if (pending.exportedAt !== null) asTime(pending.exportedAt, field(where, "exportedAt"));
   if (pending.broadcastAt !== null) asTime(pending.broadcastAt, field(where, "broadcastAt"));
   if (pending.watch !== undefined && pending.watch !== null && !isRecord(pending.watch)) bad(field(where, "watch"), "must be a watch record or null");
+  if (pending.handoffOutcome !== undefined) asOneOf(pending.handoffOutcome, ["accepted", "unclear"], field(where, "handoffOutcome"));
 }
 
 function boxHistoryEntry(value: unknown, where: string): void {
