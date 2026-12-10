@@ -5,7 +5,8 @@
 .safety-view .btn.danger{background:#f0744f;color:#1f0c06;border-color:#f0744f}
 .safety-view .btn.danger-ghost{background:transparent;color:#f0744f;border-color:rgba(240,116,79,.55)}
 .safety-view .btn.text{background:transparent;color:var(--muted);border-color:transparent}
-.safety-view.decision .agent-ticket{padding-right:135px;min-height:125px}
+.safety-view .btn.danger,.safety-view .btn.ghost{font-weight:500}
+.safety-view.decision .agent-ticket{padding-right:135px;min-height:125px;box-shadow:0 18px 40px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.45)}
 .agent-ticket .agent-stub { position:absolute;left:0;top:0;bottom:0;width:96px;padding-top:86px;text-align:center;border-right:2px dashed #0b100d55;font-weight:700; }
 .agent-ticket .agent-quote {font-size:24px;font-weight:700;margin-right:80px;color:inherit}
 .agent-ticket dl {display:grid;grid-template-columns:max-content 1fr;gap:8px 16px}

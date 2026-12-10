@@ -16,7 +16,7 @@ import { ComingSoon, soonTitles, isSoon, type SoonPage } from './screens/ComingS
 export type Screen =
   | { name: 'safety'|'agents'|'boxes'|'settings'|SoonPage }
   | { name: "import"; chain?: boolean }
-  | { name: "box"; boxId: string }
+  | { name: "box"; boxId: string; ticket?: boolean }
   | { name: "action"; boxId: string; action: BoxAction }
   | { name: "backup"; boxId: string }
   | { name: "receive" }
@@ -72,7 +72,7 @@ export function App() {
           ) : screen.name === "import" ? (
             <ImportBox chain={screen.chain} />
           ) : screen.name === "box" ? (
-            <BoxDetail boxId={screen.boxId} />
+            <BoxDetail boxId={screen.boxId} initialTicket={screen.ticket} />
           ) : screen.name === "action" ? (
             <ActionFlow key={`${screen.boxId}-${screen.action}`} boxId={screen.boxId} action={screen.action} />
           ) : screen.name === "backup" ? (

@@ -212,7 +212,12 @@ export interface WocReaderOptions {
   maxResponseBytes?: number;
 }
 
-export class WocReader implements ChainReader {
+export type OutpointSpendStatus = "unspent" | "spent" | "unknown";
+export interface PreSendReader {
+  outpointSpendStatus(txid: string, vout: number): Promise<OutpointSpendStatus>;
+}
+
+export class WocReader implements ChainReader, PreSendReader {
   readonly network: WocNetwork;
   private readonly fetchFn: typeof fetch;
   private readonly retryDelays: number[];
@@ -245,6 +250,19 @@ export class WocReader implements ChainReader {
     let json: unknown;
     try { json = JSON.parse(answer.text); } catch { return unreadable("transaction details (the body is not JSON)"); }
     return parseTxStatusBody(json, txid);
+  }
+
+  /** Unlike a watch, a send needs an explicit answer on this press. Never enter the retry loop. */
+  async outpointSpendStatus(txid: string, vout: number): Promise<OutpointSpendStatus> {
+    try {
+      const answer = await this.send(outpointSpentRequest(this.network, txid, vout), "read");
+      if (answer.status === 404) return "unspent";
+      if (answer.status !== 200) return "unknown";
+      const row = JSON.parse(answer.text);
+      if (!row || typeof row !== "object" || Array.isArray(row) || row.spent === false) return "unknown";
+      return typeof row.txid === "string" && /^[0-9a-f]{64}$/.test(row.txid) &&
+        Number.isInteger(row.vin) && row.vin >= 0 ? "spent" : "unknown";
+    } catch { return "unknown"; }
   }
 
   /** Who spent the outpoint; an outpoint the node shows nobody as having spent is reported unspent. */

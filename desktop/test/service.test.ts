@@ -174,7 +174,7 @@ describe("plan: a human-readable plan with the fee quote, no signing", () => {
     expect(plan.successor).toMatchObject({ phase: "SEALED", sealNo: "1", gen: "1", owner: receive.keyId });
     expect(plan.targetIsOurs).toBe(true);
     expect(plan.human.join("\n")).toMatch(/Miner fee \d+ sats/);
-    expect(plan.human.join("\n")).toMatch(/does NOT broadcast/);
+    expect(plan.human.join("\n")).toContain('only when you allow it in Settings and press Send now');
     // no verified backup of the CURRENT key yet: the plan is shown, signing is blocked
     expect(plan.canSign).toBe(false);
     expect(plan.blockers.join("\n")).toMatch(/no verified backup/);
@@ -409,6 +409,8 @@ describe("open -> list -> claim -> withdraw: more rotations, the claim path, the
       expect(plan.canSign).toBe(true);
       const signed = await service.signAction({ planId: plan.planId, fee: feeInput(n), password });
       const out = await service.exportSigned(boxId(), exporter(name));
+      expect(plan.method).toBe(request.action === 'claim' ? 'claim' : 'move');
+      expect(service.boxDetail(boxId()).pending?.action).toBe(request.action);
       exported[name] = out.txHex;
       expect(readFileSync(out.path, "utf8")).toBe(signed.txHex);
       const box = service.applyConfirmedMove(boxId());

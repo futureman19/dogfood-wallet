@@ -34,8 +34,8 @@ export interface ApiMap {
   exportSigned: { req: { boxId: string }; res: ExportedDto };
   archivedBytes: { req: { boxId: string }; res: { txid: string; txHex: string; ledgerState: string | null } | null };
   applyConfirmedMove: { req: { boxId: string }; res: BoxDto };
-  /** Sends the exported signed bytes once. Refused while the broadcast switch is off. */
-  broadcastSigned: { req: { boxId: string }; res: BroadcastDto };
+  /** Sends archived signed bytes once; no export required. Refused while the switch is off. */
+  sendNow: { req: { boxId: string }; res: BroadcastDto };
   /** ONE step of the watch of a move this app broadcast (nothing polls). */
   applyAfterConfirmation: { req: { boxId: string }; res: BoxDto };
   ledgerStatus: { req: void; res: LedgerStatusDto };
@@ -63,6 +63,6 @@ export interface BridgeError extends Error {
 export const API_METHODS: readonly ApiMethod[] = [
   'fixtureRules','fixtureDecision','previewBoxFromChain',
   "info", "settings", "acknowledgeFirstRun", "setAllowBroadcast", "importBox", "importBoxFromChain", "listBoxes", "boxDetail", "setBoxLabel", "forgetBox", "listKeys",
-  "prepareReceive", "backupBox", "planAction", "signAction", "exportSigned", "archivedBytes", "applyConfirmedMove", "broadcastSigned", "applyAfterConfirmation", "ledgerStatus",
+  "prepareReceive", "backupBox", "planAction", "signAction", "exportSigned", "archivedBytes", "applyConfirmedMove", "sendNow", "applyAfterConfirmation", "ledgerStatus",
   "pickOpenPath", "pickSavePath", "readTextFile", "copyReceivingId",
 ];

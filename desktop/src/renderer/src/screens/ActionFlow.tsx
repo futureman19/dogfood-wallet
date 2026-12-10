@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { BoxAction, BoxDto, FeeInputRequest, KeyDto, PlanDto, SignedDto, ExportedDto } from "../../../shared/types";
 import { api, errorMessage, errorCode, isHex } from "../api";
 import { Back, Title, useNav } from "../App";
-import { Danger, ErrorBox, Field, Info, MoveStatus, OkBox, SIGNED_NOT_BROADCAST, Steps, Warning, useLoad, BROADCAST_LABEL, CHECK_CHAIN_LABEL, canBroadcast, canCheckChain } from "../ui";
+import { Danger, ErrorBox, Field, Info, MoveStatus, OkBox, SIGNED_NOT_BROADCAST, Steps, Warning, useLoad, SWITCH_OFF, CHECK_CHAIN_LABEL, canBroadcast, canCheckChain } from "../ui";
 
 const ACTION_TITLE: Record<BoxAction, string> = {
   seal: "Seal",
@@ -88,6 +88,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
       setWif("");
       setStep(2);
       refreshBoxes();
+      reload();
     } catch (e) {
       setRefusal(e);
     } finally {
@@ -109,19 +110,9 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
     }
   };
 
-  // The archived, exported bytes go to the chain ONCE (only with the switch on); the answer is one sentence.
-  const doBroadcast = async () => {
-    setBusy(true);
-    setRefusal(null);
-    try {
-      setChainNote((await api.invoke("broadcastSigned", { boxId })).note);
-      refreshBoxes();
-      reload();
-    } catch (e) {
-      setRefusal(e);
-    } finally {
-      setBusy(false);
-    }
+  const doBroadcast = () => {
+    if (!allowBroadcast) return setRefusal(SWITCH_OFF);
+    go({name:'box',boxId,ticket:true});
   };
 
   // One watch step. When it applied the move, the Box screen shows the new outpoint and key.
@@ -180,7 +171,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
     <div>
       {shortFlow && step === 0 ? <button onClick={() => go({name:'box', boxId})}>Cancel</button> : <Back to={{ name: "box", boxId }} label="Back to the Box" />}
       <p className="eyebrow">Move / {exported ? '4 · Exported' : ['1 · Prepare','2 · Review','3 · Archived'][step]}</p>
-      <Title>{step < 2 ? `${moveTitle}${step === 1 ? '?' : ''}` : exported ? box.pending?.watch || chainNote ? 'File saved.' : 'File saved. Not broadcast.' : 'Signed, not broadcast.'}</Title>
+      <Title>{step < 2 ? `${moveTitle}${step === 1 ? '?' : ''}` : exported ? box.pending?.watch || chainNote ? 'File saved.' : 'File saved. Not broadcast.' : 'Signed. Send it now?'}</Title>
       {step < 2 && outcome && <p>{outcome}</p>}
 
       {step === 0 ? (
@@ -313,7 +304,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
       {step === 2 && signed && !exported ? (
         <div className="panel">
           <OkBox>
-            {moveTitle} · {shortFlow ? 'The exact signed file is ready. The Box has not changed on chain.' : 'Exact signed bytes are archived. Save a copy to a file you choose. Nothing has been sent and the Box has not changed on chain.'}
+            {name} · Exact signed bytes are archived. Nothing has been sent yet. Send it from here, or save the file and send it another way.
           </OkBox>
           <dl className="kv">
             <dt>Transaction</dt>
@@ -328,37 +319,29 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
             <dd>{signed.ledgerState ?? "no owner key involved"}</dd>
           </dl>
           {refusal ? <ErrorBox error={refusal} /> : null}
-          <section aria-labelledby="handover-title">
-            <p className="eyebrow">Handover / File export</p>
-            <h2 id="handover-title">Save the signed transaction</h2>
-            <p>Save the exact archived file. No new signature is needed. Hand the file to your chosen broadcaster. QR handover is not offered for these large transactions.</p>
-          </section>
           <div className="actions">
-            <button className="primary" disabled={busy} onClick={doExport}>
-              Export signed file
+            {canBroadcast(box.pending) && <button className="primary" disabled={busy} onClick={doBroadcast}>Send this move…</button>}
+            <button disabled={busy} onClick={doExport}>
+              Save the file instead
             </button>
           </div>
-          <p className="muted small">Nothing has been sent.</p>
+
         </div>
       ) : null}
 
       {step === 2 && exported ? (
         <div className="panel">
-          <h2>{moveTitle}</h2>
           <OkBox>
-            The exported bytes matched the archive. {!allowBroadcast && !box.pending?.watch && 'If you choose to broadcast, use a separate tool. Record the move here only after you independently confirm it.'} Written to <span className="mono">{exported.path}</span>.
+            {name} · The exported bytes matched the archive. {box.pending?.watch ? 'Use the check to follow the move until this wallet applies it.' : 'Send it from here, or with a separate tool. The move is recorded here once the network confirms it.'}
           </OkBox>
+          <p className="small muted">Written to <span className="mono">{exported.path}</span></p>
           {box.pending ? <MoveStatus pending={box.pending} /> : null}
           {chainNote ? <Info>{chainNote}</Info> : null}
           {refusal ? <ErrorBox error={refusal} /> : null}
           <div className="actions">
-            <button disabled={busy} onClick={() => go({ name: "box", boxId })}>
-              View move status
-            </button>
-            <button onClick={() => go({name:'ledger'})}>View key history</button><button onClick={() => go({name:'boxes'})}>Back to BoxSV</button>
-            {allowBroadcast && box.pending && !box.pending.watch ? (
-              <button className="danger" disabled={busy || !canBroadcast(box.pending, allowBroadcast)} onClick={doBroadcast}>
-                {BROADCAST_LABEL}
+            {canBroadcast(box.pending) ? (
+              <button className="primary" disabled={busy} onClick={doBroadcast}>
+                Send this saved move…
               </button>
             ) : null}
             {box.pending && canCheckChain(box.pending) ? (
@@ -366,13 +349,9 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
                 {CHECK_CHAIN_LABEL}
               </button>
             ) : null}
-
+            <button onClick={() => go({name:'ledger'})}>View key history</button><button onClick={() => go({name:'boxes'})}>Back to BoxSV</button>
+            <button disabled={busy} onClick={() => go({ name: "box", boxId })}>View move status</button>
           </div>
-          <p className="muted small">
-            {box.pending?.watch
-              ? "Use the check to follow the move until this wallet applies it; nothing is asked of the chain unless you press it."
-              : "Broadcast it with the tool you trust. When it has confirmed, come back and apply it so this wallet records the Box's new outpoint and key."}
-          </p>
         </div>
       ) : null}
     </div>

@@ -3,7 +3,7 @@ import type { BoxAction, BoxDto } from "../../../shared/types";
 import { OWNER_ACTIONS } from "../../../shared/types";
 import { api, short } from "../api";
 import { Back, Title, useNav } from "../App";
-import { ErrorBox, Danger, Info, MoveStatus, OkBox, StateBadge, Warning, useLoad, BROADCAST_LABEL, CHECK_CHAIN_LABEL, canBroadcast, canCheckChain } from "../ui";
+import { ErrorBox, Danger, Info, MoveStatus, OkBox, StateBadge, Warning, useLoad, SWITCH_OFF, CHECK_CHAIN_LABEL, canBroadcast, canCheckChain } from "../ui";
 
 const ACTION_HELP: Record<BoxAction, string> = {
   seal: "PACKED to SEALED: seal #1 with a manifest hash. Irreversible without opening.",
@@ -17,7 +17,10 @@ const ACTION_HELP: Record<BoxAction, string> = {
   claim: "No owner signature: you pay the price inside the transaction and the Box becomes yours.",
 };
 
-export function BoxDetail({ boxId }: { boxId: string }) {
+import {SendTicket, SentReceipt} from './SendTicket';
+export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initialTicket?: boolean }) {
+  const [ticket,setTicket]=useState(initialTicket);
+  const [sent,setSent]=useState(false);
   const { go, boxesTick, refreshBoxes, settings } = useNav();
   const { value: box, error, reload } = useLoad(() => api.invoke("boxDetail", { boxId }), [boxId, boxesTick]);
   const [label, setLabel] = useState("");
@@ -57,10 +60,13 @@ export function BoxDetail({ boxId }: { boxId: string }) {
     }
   };
 
-  // Broadcast sends the archived, exported bytes ONCE; what happened comes back as one sentence.
+  // Only the ticket's confirmation submits the archived bytes. No file export is needed.
   const broadcast = () =>
     run(async () => {
-      const result = await api.invoke("broadcastSigned", { boxId });
+      const result = await api.invoke("sendNow", { boxId });
+      setTicket(false);
+      setSent(result.outcome==='accepted');
+      setShowStatus(result.outcome!=='accepted');
       setChainNote(result.note);
     });
 
@@ -72,6 +78,8 @@ export function BoxDetail({ boxId }: { boxId: string }) {
 
   const forget = () => run(() => api.invoke("forgetBox", { boxId }).then(() => go({ name: "boxes" })));
 
+  if (ticket && pending && canBroadcast(pending)) return <SendTicket boxName={box.label || 'Box'} method={pending.action==='claim'?'claim':'move'} feeSats={pending.feeSats} network="BSV testnet" busy={busy} error={actionError} onSend={broadcast} onCancel={()=>{setActionError(null);setTicket(false);}}/>;
+  if (sent && pending) return <SentReceipt method={pending.action==='claim'?'claim':'move'} onStatus={()=>{setSent(false);setShowStatus(true);}} onBack={()=>go({name:'boxes'})}/>;
   if (showStatus && pending) return <section className="panel">
     <p className="eyebrow">History / Move status</p><Title>Where is my move?</Title>
     {pending.watch && !pending.watch.terminal && <h2>Waiting for confirmation</h2>}
@@ -104,7 +112,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
         <span className="badge info">{box.state.phase}</span>
         <span className="badge">seal #{box.state.sealNo}</span>
         <span className="badge">generation {box.state.gen}</span>
-        <span className="badge">{box.outpoint.satoshis} sats</span>
+        <span className="badge">{BigInt(box.outpoint.satoshis).toLocaleString('en-US')} sats</span>
         {box.state.price !== "0" ? <span className="badge warn">listed for {box.state.price} sats</span> : null}
         {box.holder === "self" ? <span className="badge ok">Key held on this device</span> : null}
 
@@ -134,8 +142,8 @@ export function BoxDetail({ boxId }: { boxId: string }) {
         </Danger>
       ) : null}
       <section className="panel"><span className="box-seal" aria-hidden="true">◇</span><h2>{({PACKED:"Packed · Not sealed yet",SEALED:`Sealed · Seal #${box.state.sealNo} intact`,OPENED:`Opened · Seal #${box.state.sealNo} permanently broken`})[box.state.phase]}</h2>
-        <h3>Inside this Box</h3><p>{box.outpoint.satoshis} sats. No item list supplied; a contents fingerprint is not proof that a particular card is inside.</p>
-        <p>{box.official?'Matches the official fixture collection':'Does not match the official fixture collection'} · Not a real collectible</p><p>Tier: Quantum-Sealed design · Value inside: {box.outpoint.satoshis} sats · {box.state.price === '0' ? 'Not listed' : `Listed for ${box.state.price} sats`}</p>{box.state.phase==='OPENED' && <p>{box.backupVerified?'Current key backup verified on this device.':'No verified backup for the current key on this device.'}</p>}<p className="muted small">Certificate and chain history not verified.</p>
+        <h3>Inside this Box</h3><p>{BigInt(box.outpoint.satoshis).toLocaleString('en-US')} sats. No item list supplied; a contents fingerprint is not proof that a particular card is inside.</p>
+        <p>{box.official?'Matches the official fixture collection':'Does not match the official fixture collection'} · Not a real collectible</p><p>Tier: Quantum-Sealed design · Value inside: {BigInt(box.outpoint.satoshis).toLocaleString('en-US')} sats · {box.state.price === '0' ? 'Not listed' : `Listed for ${box.state.price} sats`}</p>{box.state.phase==='OPENED' && <p>{box.backupVerified?'Current key backup verified on this device.':'No verified backup for the current key on this device.'}</p>}<p className="muted small">Certificate and chain history not verified.</p>
       </section>
       {box.official && box.state.phase === 'SEALED' && <div className="actions"><button onClick={() => setExplainer('unavailable')}>Why can't I withdraw?</button><button onClick={() => setExplainer('protection')}>Understand the protection</button></div>}
       <details className="panel">
@@ -196,7 +204,7 @@ export function BoxDetail({ boxId }: { boxId: string }) {
         <div className="panel">
           <h2>Signed move</h2>
           <button onClick={() => setShowStatus(true)}>Where is my move?</button>
-          {pending.exportedTo && !pending.watch && <><p className="eyebrow">Handover / Exported</p><h3>Not broadcast</h3><p>Your signed file is saved. Nothing has been submitted by this wallet.</p></>}
+          {pending.exportedTo && !pending.watch && <><p className="eyebrow">Handover / Exported</p><h3>Not broadcast</h3><p>Your signed file is saved. Nothing has been submitted.</p></>}
           <MoveStatus pending={pending} />
           <Info>
             <p>Network fee: {pending.feeSats} sats.</p>Transaction <span className="mono">{pending.txid}</span>, {pending.bytes} bytes. Ledger state:{" "}
@@ -211,9 +219,9 @@ export function BoxDetail({ boxId }: { boxId: string }) {
             <button className="primary" disabled={busy || !canExport} onClick={() => run(() => api.invoke("exportSigned", { boxId }))}>
               {pending.ledgerState === "released" || pending.keyId === null ? (pending.exportedTo ? "Export again (same bytes)" : "Export the signed file") : "Export the signed file"}
             </button>
-            {allowBroadcast && !pending.watch ? (
-              <button className="danger" disabled={busy || !canBroadcast(pending, allowBroadcast)} onClick={broadcast}>
-                {BROADCAST_LABEL}
+            {canBroadcast(pending) ? (
+              <button className="primary" disabled={busy} onClick={()=>{if (!allowBroadcast) return setActionError(SWITCH_OFF); setActionError(null);setTicket(true);}}>
+                {pending.exportedTo ? 'Send this saved move…' : 'Send this move…'}
               </button>
             ) : null}
             {pending.watch ? (

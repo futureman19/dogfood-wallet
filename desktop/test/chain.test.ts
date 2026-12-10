@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LockingScript, Transaction, UnlockingScript } from "@bsv/sdk";
 import { backupText, createBackup } from "../../src/boxsv/core/backup";
 import { fromHex } from "../../src/boxsv/core/bytes";
 import { ChainError } from "../../src/boxsv/core/chain";
+import { WocReader } from "../../src/boxsv/woc";
 import { executeGenesis } from "../../src/boxsv/core/build";
 import { feeUtxo } from "../../src/boxsv/core/test-support/chain";
 import { ABSENT, MEMPOOL, UNSPENT, ScriptedReader, inBlock, spentBy } from "../../src/boxsv/core/test-support/scripted-reader";
@@ -38,7 +39,13 @@ const freshContext: FreshContext = workerThreadsFreshContext(WORKER, { timeoutMs
 let dataDir = "";
 let files = "";
 let service: BoxsvService;
-const reader = new ScriptedReader();
+class SendReader extends ScriptedReader {
+  async outpointSpendStatus(txid: string, vout: number) {
+    const result = await this.outpointSpent(txid, vout);
+    return result.spent ? "spent" as const : "unspent" as const;
+  }
+}
+const reader = new SendReader();
 let clock = new Date("2026-12-08T00:00:00.000Z");
 const genesis = new Map<string, { txid: string; txHex: string }>();
 
@@ -56,7 +63,7 @@ function exporter(name: string) {
 }
 
 function open(over: Partial<ServiceOptions> = {}): BoxsvService {
-  return BoxsvService.open({ dataDir, artifactText: ARTIFACT, freshContext, chainReader: reader, now: () => clock, ...over });
+  return BoxsvService.open({ dataDir, artifactText: ARTIFACT, freshContext, chainReader: reader, scriptedExampleSend:true, now: () => clock, ...over });
 }
 
 /** Runs `run` and returns the refusal it threw, or undefined when it did not throw. */
@@ -203,13 +210,13 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
   let first = { txHex: "", txid: "" };
   const minConfirmations = MIN_CONFIRMATIONS;
 
-  test("a move is signed and exported; with the switch OFF, broadcastSigned REFUSES and nothing is sent", async () => {
+  test("a move is signed and exported; with the switch OFF, sendNow REFUSES and nothing is sent", async () => {
     next1 = (await service.prepareReceive({ variant: "password", password: NEXT_PASSWORD, backupPath: join(files, "next-1.json"), label: "chain next 1" })).keyId;
     next2 = (await service.prepareReceive({ variant: "password", password: NEXT_PASSWORD, backupPath: join(files, "next-2.json"), label: "chain next 2" })).keyId;
     next3 = (await service.prepareReceive({ variant: "password", password: NEXT_PASSWORD, backupPath: join(files, "next-3.json"), label: "chain next 3" })).keyId;
     const m = await move(BOX_A, "seal", next1, "pw-a", 920, { manifestHash: fixtureHash("desktop-chain-manifest") });
     first = { txHex: m.txHex, txid: m.signed.txid };
-    const off = await refusal(() => service.broadcastSigned(BOX_A));
+    const off = await refusal(() => service.sendNow(BOX_A));
     expect(off?.code).toBe("BROADCAST");
     expect(off?.message).toMatch(/switched off/);
     expect(reader.broadcasts).toEqual([]);
@@ -218,13 +225,127 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
     expect(service.listBoxes().find((b) => b.boxId === BOX_A)!.pending!.watch).toBeNull();
   });
 
+  test('normal service refuses the example before any read, send or persistent change', async () => {
+    service.close();
+    service = BoxsvService.open({dataDir,artifactText:ARTIFACT,freshContext,chainReader:reader});
+    try {
+      service.setAllowBroadcast(true);
+      const snapshot = () => [readFileSync(join(dataDir,'registry.json'),'utf8'), events(), service.archivedBytes(BOX_A)];
+      const before=snapshot(), calls=reader.calls.length;
+      expect(await refusal(() => service.sendNow(BOX_A))).toMatchObject({code:'BROADCAST',message:'Nothing was sent. This is an example Box: it is not on a chain, so there is nothing to send.'});
+      expect(reader.calls.slice(calls)).toEqual([]);
+      expect(reader.broadcasts).toEqual([]);
+      expect(snapshot()).toEqual(before);
+    } finally { service.close(); service=open(); }
+  });
+
+  for (const scriptedExampleSend of [false, true]) for (const id of [undefined, 'ab'.repeat(32)]) {
+    test(`unknown collection (${id ? 'different' : 'missing'}, smoke=${scriptedExampleSend}) refuses without a read, handoff or write`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'boxsv-identity-'));
+      let isolated: BoxsvService | undefined;
+      try {
+        cpSync(dataDir, dir, {recursive:true});
+        const path = join(dir,'registry.json'), registry = JSON.parse(readFileSync(path,'utf8'));
+        const box = registry.boxes.find((row: {boxId:string}) => row.boxId === BOX_A);
+        expect(box.collectionId).not.toBe(id);
+        if (id === undefined) delete box.collectionId; else box.collectionId = id;
+        writeFileSync(path,JSON.stringify(registry));
+        const fake = new SendReader();
+        const s = isolated = open({dataDir:dir, chainReader:fake, scriptedExampleSend});
+        expect(s.settings().allowBroadcast).toBe(true);
+        const snapshot = () => [readFileSync(path),readFileSync(join(dir,'events.jsonl')),s.archivedBytes(BOX_A)];
+        const before = snapshot();
+        expect(await refusal(() => s.sendNow(BOX_A))).toMatchObject({code:'BROADCAST',message:'Nothing was sent. This wallet cannot tell which collection this Box belongs to, so it did not send.'});
+        expect(fake.calls).toEqual([]);
+        expect(fake.broadcasts).toEqual([]);
+        expect(snapshot()).toEqual(before);
+      } finally { isolated?.close(); rmSync(dir,{recursive:true,force:true}); }
+    });
+  }
+
+  test("a thrown pre-send lookup makes one read, sends nothing and leaves the archive, registry and events unchanged", async () => {
+    service.setAllowBroadcast(true);
+    const { txid, vout } = service.boxDetail(BOX_A).outpoint;
+    const key = `${txid}:${vout}`;
+    const registry = () => readFileSync(join(dataDir, "registry.json"), "utf8");
+    const before = [registry(), events(), service.archivedBytes(BOX_A)];
+    const calls = reader.calls.length;
+    reader.spent.set(key, new ChainError("READ", "scripted failure"));
+    expect((await refusal(() => service.sendNow(BOX_A)))?.message).toBe("Nothing was sent. This wallet could not read the chain, so it did not send.");
+    expect(reader.calls.slice(calls)).toEqual([`spent ${key}`]);
+    expect(reader.broadcasts).toEqual([]);
+    expect([registry(), events(), service.archivedBytes(BOX_A)]).toEqual(before);
+    // A failed lookup did not start a watch. The existing watch action cannot recheck it.
+    expect((await refusal(() => service.applyAfterConfirmation(BOX_A)))?.message).toContain("nothing to follow here");
+    expect(reader.calls.slice(calls)).toEqual([`spent ${key}`]);
+    reader.spent.set(key, UNSPENT);
+  });
+
+  test("pre-send HTTP answers gate the archived bytes without retrying; legacy reader cannot send", async () => {
+    for (const [status, body, decision] of [
+      // WhatsOnChain main, 2026-12-09, #4 comment 7563482575: one existing unspent output.
+      [404, 'Not Found', 'unspent'],
+      // WhatsOnChain main, 2026-12-09, #4 comment 7563482575: unknown transaction.
+      [400, 'Bad Request', 'unknown'],
+      // WhatsOnChain main, 2026-12-09, #4 comment 7563482575: missing output on a known transaction.
+      [400, 'Bad Request', 'unknown'],
+      // WhatsOnChain main, 2026-12-09, #4 comment 7563482575: captured nginx throttle page.
+      [429, readFileSync(new URL('./fixtures/woc-main-429.html', import.meta.url), 'utf8'), 'unknown'],
+      // WhatsOnChain main, 2026-12-09, #4 comment 7563482575: identified spending input.
+      [200, '{"txid":"3f6eb7708619f08ced495e790b9bb343043f5d2f75a56a9098636579c8bd70c1","vin":0,"status":"confirmed"}', 'spent'],
+      [503, '', 'unknown'],
+      [200, 'broken', 'unknown'], [200, '{"spent":"false"}', 'unknown'], [0, '', 'unknown'],
+      [200, JSON.stringify({spent:false,txid:'22'.repeat(32),vin:0}), 'unknown'],
+      [200, '{"spent":true}', 'unknown'], [200, '{"spent":false}', 'unknown'], [-1, '', 'unknown'],
+    ] as const) {
+      const dir = mkdtempSync(join(tmpdir(), 'boxsv-pre-send-'));
+      try {
+        cpSync(dataDir, dir, { recursive: true });
+        let waits = 0;
+        const calls: string[] = [];
+        const sends: string[] = [];
+        const legacy = new ScriptedReader();
+        let retryPress = false;
+        const http = new WocReader({ network: 'test', sleep: async () => { waits++; }, fetchFn: (async (url, init) => {
+          calls.push(`${init?.method} ${url}`);
+          if (init?.method === 'POST') { sends.push(JSON.parse(String(init.body)).txhex); return Response.json(first.txid); }
+          if (retryPress) return new Response('Not Found', {status:404});
+          if (!status) throw new Error('offline transport error');
+          return new Response(body, { status });
+        }) as typeof fetch });
+        const instance = open({ dataDir: dir, chainReader: status === -1 ? legacy : http });
+        try {
+          const {txid, vout} = instance.boxDetail(BOX_A).outpoint;
+          const snap = () => [readFileSync(join(dir,'registry.json')),readFileSync(join(dir,'events.jsonl')),instance.archivedBytes(BOX_A)];
+          const before = snap();
+          const answer = await refusal(() => instance.sendNow(BOX_A));
+          const sent = decision === 'unspent';
+          expect(answer?.message).toBe(sent ? undefined : decision === 'spent' ? 'Nothing was sent. This Box has already moved.' : "Nothing was sent. The chain's answer was not clear, so this wallet did not send.");
+          expect(calls).toEqual(status === -1 ? [] : [`GET https://api.whatsonchain.com/v1/bsv/test/tx/${txid}/${vout}/spent`, ...(sent ? ['POST https://api.whatsonchain.com/v1/bsv/test/tx/raw'] : [])]);
+          expect(waits, 'no retry or wait timer').toBe(0);
+          expect(sends).toEqual(sent ? [first.txHex] : []);
+          expect(legacy.calls).toEqual([]);
+          if (!sent) expect(snap()).toEqual(before);
+          if (decision === 'unknown' && status !== -1) {
+            retryPress = true;
+            const pre = calls.length;
+            expect((await instance.sendNow(BOX_A)).outcome).toBe('accepted');
+            expect(calls.slice(pre)).toEqual([`GET https://api.whatsonchain.com/v1/bsv/test/tx/${txid}/${vout}/spent`,'POST https://api.whatsonchain.com/v1/bsv/test/tx/raw']);
+            expect(sends).toEqual([first.txHex]);
+          }
+        } finally { instance.close(); }
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    }
+  });
+
   test("with the switch ON the EXPORTED bytes are sent once, and the watch starts as pending", async () => {
     service.setAllowBroadcast(true);
     const before = reader.calls.length;
     reader.broadcastAnswer = { txid: first.txid };
-    const result = await service.broadcastSigned(BOX_A);
+    const result = await service.sendNow(BOX_A);
     expect(reader.broadcasts).toEqual([first.txHex]);
-    expect(reader.calls.slice(before)).toEqual(["broadcast"]);
+    const { txid, vout } = service.boxDetail(BOX_A).outpoint;
+    expect(reader.calls.slice(before)).toEqual([`spent ${txid}:${vout}`, "broadcast"]);
     expect(result).toMatchObject({ boxId: BOX_A, txid: first.txid, outcome: "accepted", broadcastAt: clock.toISOString(), watch: { status: "pending", terminal: false, confirmations: null, height: null, steps: 0, failure: null } });
     expect(result.note).toMatch(/NOT confirmed yet/);
     const pending = service.boxDetail(BOX_A).pending!;
@@ -233,13 +354,13 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
     expect(events().some((line) => line.includes('"event":"move.broadcast"'))).toBe(true);
   });
 
-  test("broadcastSigned refuses what the owner rule forbids: nothing exported, nothing twice, nothing after the watch ended", async () => {
+  test("sendNow refuses what the owner rule forbids: nothing exported, nothing twice, nothing after the watch ended", async () => {
     // already handed to the chain: the same bytes are never sent twice
-    const again = await refusal(() => service.broadcastSigned(BOX_A));
+    const again = await refusal(() => service.sendNow(BOX_A));
     expect(again?.code).toBe("BROADCAST");
     expect(again?.message).toMatch(/never sent twice/);
     // an unknown Box
-    expect((await refusal(() => service.broadcastSigned("00".repeat(32))))?.code).toBe("NOT_FOUND");
+    expect((await refusal(() => service.sendNow("00".repeat(32))))?.code).toBe("NOT_FOUND");
     expect(reader.broadcasts).toHaveLength(1);
   });
 
@@ -281,7 +402,7 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
     expect(events().some((line) => line.includes('"event":"move.applied"') && line.includes('"via":"chain"'))).toBe(true);
     // nothing left to follow
     expect((await refusal(() => service.applyAfterConfirmation(BOX_A)))?.code).toBe("STATE");
-    expect((await refusal(() => service.broadcastSigned(BOX_A)))?.code).toBe("STATE");
+    expect((await refusal(() => service.sendNow(BOX_A)))?.code).toBe("STATE");
   });
 
   test("a second move is signed, exported and sent; the chain shows ANOTHER spender: the Box is lost, explained, and nothing is offered again", async () => {
@@ -291,8 +412,19 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
     expect(notSent?.code).toBe("STATE");
     expect(notSent?.message).toMatch(/not sent by this app/);
     const outpoint = `${first.txid}:0`;
+    const snapshot = () => [readFileSync(join(dataDir, 'registry.json'), 'utf8'), events(), service.archivedBytes(BOX_A)];
+    const beforeRefusal = snapshot();
+    const press = reader.calls.length;
+    reader.spent.set(outpoint, spentBy(first.txid));
+    expect((await refusal(() => service.sendNow(BOX_A)))?.message).toBe("Nothing was sent. This Box has already moved.");
+    expect(reader.calls.slice(press)).toEqual([`spent ${outpoint}`]);
+    expect(reader.broadcasts).toEqual([first.txHex]);
+    expect(snapshot()).toEqual(beforeRefusal);
+    expect(service.boxDetail(BOX_A).pending!.watch).toBeNull();
+    reader.spent.set(outpoint, UNSPENT);
     reader.broadcastAnswer = { txid: m.signed.txid };
-    const result = await service.broadcastSigned(BOX_A);
+    const result = await service.sendNow(BOX_A);
+    expect(reader.calls.slice(press)).toEqual([`spent ${outpoint}`, `spent ${outpoint}`, 'broadcast']);
     expect(result.outcome).toBe("accepted");
     expect(reader.broadcasts).toEqual([first.txHex, m.txHex]);
     // a racer's transaction spent the Box first
@@ -315,7 +447,7 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
     const plan = await refusal(() => service.planAction({ boxId: BOX_A, action: "open", targetKeyId: next2, fee: feeInput(931) }));
     expect(plan?.code).toBe("LOST");
     expect((await refusal(() => service.signAction({ planId: "no-such-plan", fee: feeInput(931), password: NEXT_PASSWORD })))?.code).toBe("PLAN");
-    expect((await refusal(() => service.broadcastSigned(BOX_A)))?.code).toBe("LOST");
+    expect((await refusal(() => service.sendNow(BOX_A)))?.code).toBe("LOST");
     expect((await refusal(() => service.applyAfterConfirmation(BOX_A)))?.code).toBe("STATE");
     expect((await refusal(() => service.applyConfirmedMove(BOX_A)))?.code).toBe("LOST");
     expect((await refusal(() => service.backupBox({ boxId: BOX_A, source: { backupPath: join(files, "next-2.json"), password: NEXT_PASSWORD }, variant: "password", password: "x", backupPath: join(files, "never.json") })))?.code).toBe("LOST");
@@ -343,15 +475,18 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
     const plan = await service.planAction({ boxId: BOX_B, action: "seal", targetKeyId: next3, manifestHash: fixtureHash("desktop-chain-manifest"), fee: feeInput(940) });
     const signed = await service.signAction({ planId: plan.planId, fee: feeInput(940), password: "pw-b" });
     // signed but not exported: nothing leaves this wallet before the owner holds a copy
-    const notExported = await refusal(() => service.broadcastSigned(BOX_B));
+    const notExported = await refusal(() => service.applyConfirmedMove(BOX_B));
     expect(notExported?.code).toBe("STATE");
     expect(notExported?.message).toMatch(/export the signed bytes to a file first/);
     expect(reader.broadcasts).toHaveLength(2);
     await service.exportSigned(BOX_B, exporter("seal-940"));
     const m = { txHex: service.archivedBytes(BOX_B)!.txHex, signed };
     // the node refuses: nothing was accepted, the move stays exported-and-not-sent
+    const point = service.boxDetail(BOX_B).outpoint;
+    const unspentKey = `${point.txid}:${point.vout}`;
+    reader.spent.set(unspentKey, UNSPENT);
     reader.broadcastAnswer = new ChainError("BROADCAST_REJECTED", "WhatsOnChain (test) did not accept the transaction: HTTP 400.");
-    const refused = await refusal(() => service.broadcastSigned(BOX_B));
+    const refused = await refusal(() => service.sendNow(BOX_B));
     expect(refused?.code).toBe("BROADCAST");
     expect(refused?.message).toMatch(/HTTP 400/);
     expect(service.boxDetail(BOX_B).pending!.watch).toBeNull();
@@ -359,15 +494,37 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
     // two sends so far (Box A's two moves) plus this one: the node got it once and refused it
     expect(reader.broadcasts).toHaveLength(3);
     expect(reader.broadcasts[2]).toBe(m.txHex);
+    const diskPending = (dir: string) => JSON.parse(readFileSync(join(dir, "registry.json"), "utf8")).boxes.find((b: {boxId: string}) => b.boxId === BOX_B).pending;
+    expect(diskPending(dataDir)).toMatchObject({ watch: null, broadcastAt: null });
+    // An unexpected reader code after handoff is not a refusal. Fork the disposable
+    // fixture so the explicit UNCLEAR case below exercises exactly the same input.
+    const fork = mkdtempSync(join(tmpdir(), "boxsv-read-outcome-"));
+    try {
+      cpSync(dataDir, fork, { recursive: true });
+      const other = new SendReader();
+      other.spent.set(unspentKey, UNSPENT);
+      let atHandoff;
+      other.broadcast = async () => {
+        atHandoff = diskPending(fork);
+        throw new ChainError("READ", "scripted unexpected reader code");
+      };
+      const instance = open({ dataDir: fork, chainReader: other });
+      try {
+        expect((await instance.sendNow(BOX_B)).outcome).toBe("unclear");
+        expect(atHandoff).toMatchObject({ watch: { status: "pending", txid: signed.txid } });
+        expect(diskPending(fork)).toMatchObject({ handoffOutcome: "unclear", watch: { status: "pending" } });
+      } finally { instance.close(); }
+    } finally { rmSync(fork, { recursive: true, force: true }); }
     // no clear answer: it may or may not have been accepted, so the watch starts and nothing is sent twice
     reader.broadcastAnswer = new ChainError("BROADCAST_UNCLEAR", "WhatsOnChain did not answer.");
-    const unclear = await service.broadcastSigned(BOX_B);
+    const unclear = await service.sendNow(BOX_B);
     expect(unclear.outcome).toBe("unclear");
     expect(unclear.note).toMatch(/will not send it again/);
     expect(unclear.watch.status).toBe("pending");
+    expect(diskPending(dataDir)).toMatchObject({ handoffOutcome: "unclear", watch: { status: "pending" } });
     expect(reader.broadcasts).toHaveLength(4);
     expect(reader.broadcasts.slice(2)).toEqual([m.txHex, m.txHex]);
-    const twice = await refusal(() => service.broadcastSigned(BOX_B));
+    const twice = await refusal(() => service.sendNow(BOX_B));
     expect(twice?.code).toBe("BROADCAST");
     expect(twice?.message).toMatch(/never sent twice/);
     expect(reader.broadcasts).toHaveLength(4);
@@ -395,8 +552,8 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
     box = await service.applyAfterConfirmation(BOX_B);
     expect(reader.calls.length).toBe(before);
     expect(box.pending!.watch!.status).toBe("evicted");
-    expect((await refusal(() => service.broadcastSigned(BOX_B)))?.code).toBe("BROADCAST");
-    expect((await refusal(() => service.broadcastSigned(BOX_B)))?.message).toMatch(/watch ended \(evicted\)/);
+    expect((await refusal(() => service.sendNow(BOX_B)))?.code).toBe("BROADCAST");
+    expect((await refusal(() => service.sendNow(BOX_B)))?.message).toMatch(/watch ended \(evicted\)/);
     expect((await refusal(() => service.planAction({ boxId: BOX_B, action: "open", targetKeyId: next2, fee: feeInput(941) })))?.code).toBe("PENDING");
     expect((await refusal(() => service.signAction({ planId: "none", fee: feeInput(941), password: "pw-b" })))?.code).toBe("PLAN");
     expect(reader.broadcasts).toHaveLength(4);
@@ -426,7 +583,7 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
       expect(error?.code).toBe("CHAIN");
       expect(error?.message).toMatch(/no chain reader/);
       // the switch is off here: broadcasting is refused before anything else, for any Box
-      const off = await refusal(() => bare.broadcastSigned(BOX_A));
+      const off = await refusal(() => bare.sendNow(BOX_A));
       expect(off?.code).toBe("BROADCAST");
       expect(off?.message).toMatch(/switched off/);
       expect((await refusal(() => bare.applyAfterConfirmation(BOX_A)))?.code).toBe("NOT_FOUND");
@@ -459,7 +616,7 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
     expect(box.pending!.watch!.terminal).toBe(true);
     // the core's check needed nothing from the chain: an unreadable record is refused before any question
     expect(reader.calls.slice(before)).toEqual([]);
-    expect((await refusal(() => service.broadcastSigned(BOX_B)))?.code).toBe("BROADCAST");
+    expect((await refusal(() => service.sendNow(BOX_B)))?.code).toBe("BROADCAST");
     // the switch reads as ON only when the file says exactly true
     service.setAllowBroadcast(false);
     expect(JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8"))).toMatchObject({ allowBroadcast: false, allowBroadcastAt: null });

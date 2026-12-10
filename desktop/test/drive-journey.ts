@@ -17,10 +17,8 @@ import type { DriveStep } from "../src/main/smoke-drive";
 // the fixture Box and the scripted dialog answers, launches the app with `--smoke` and the drive
 // environment, and checks what the journey must leave on disk.
 //
-// The journey ends with the chain layer's screens: the broadcast switch in Settings (off by default,
-// turned on and off again) and the status line of the signed move ("Not broadcast"). The drive never
-// presses Broadcast or "Check the chain": nothing is sent, no chain is asked anything (and the
-// --smoke run's service has a chain reader without a fetch at all).
+// Send now is pressed only inside the smoke run against its scripted reader and sender.
+// Nothing reaches a real chain.
 //
 // Disposable deterministic test keys. NEVER FUND.
 
@@ -176,13 +174,14 @@ export function assertDriveJourney(result: { code: number; checks: Record<string
   expect(ledgerFiles.filter((name) => name.endsWith(".json"))).toHaveLength(1);
   expect(ledgerFiles.length).toBe(2);
   // the broadcast switch was turned on and off again through the real screen, and is off on disk;
-  // nothing was broadcast: the move is still exported-and-not-sent
+  // one scripted handoff was accepted and remains watched; no real network was used.
   expect(JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8"))).toMatchObject({ allowBroadcast: false, allowBroadcastAt: null });
   const events = readFileSync(join(dataDir, "events.jsonl"), "utf8");
   expect(events).toContain('"event":"broadcast.enabled"');
   expect(events).toContain('"event":"broadcast.disabled"');
-  expect(events).not.toContain('"event":"move.broadcast"');
-  expect(JSON.parse(readFileSync(join(dataDir, "registry.json"), "utf8")).boxes[0].pending).toMatchObject({ watch: null, broadcastAt: null });
+  expect(events.split('"event":"move.broadcast"').length-1).toBe(1);
+  expect(JSON.parse(readFileSync(join(dataDir,'smoke-send-counts.json'),'utf8'))).toEqual({reads:2,sends:1});
+  expect(JSON.parse(readFileSync(join(dataDir, "registry.json"), "utf8")).boxes[0].pending).toMatchObject({ watch: {status:'pending'}, handoffOutcome:'accepted' });
 }
 
 // Independent owner records: every signed plan consumes a different disposable key.
@@ -218,6 +217,7 @@ export async function ownerMoveJourney(base: string, dataDir: string): Promise<D
         }
         const page=action==='addValue'?'add':action;
         const long=action==='transfer'||action==='open'||action==='reseal';
+        if(action==='delist') drive.push({click:'Settings'},{click:'Allow broadcasting signed transactions (testnet only)'},{text:'Broadcasting to testnet is ON'},{click:'Boxes'});
         drive.push({click:label},{text:'Current key backup verified on this device.'});
         if(action==='open'||action==='reseal'||action==='delist') drive.push({text:action==='open'?'Plan opening seal #2':action==='reseal'?'Plan seal #3':'Remove listing'},{shot:action==='open'?'sealed':action==='reseal'?'opened':'listed-owner'});
         if(action==='open'||action==='reseal'||action==='delist') drive.push({shot:(action==='open'?'sealed':action==='reseal'?'opened':'listed')+'-actions'});
@@ -230,8 +230,9 @@ export async function ownerMoveJourney(base: string, dataDir: string): Promise<D
         if(action==='transfer') drive.push({shot:'params-transfer-own'},{click:'Review fee and plan'},{text:'Transfer to my own key?'},{text:'Seal #2 stays intact.'},{shot:'ownquote'},{click:'Edit plan'},{click:'Transfer to my own verified key'},{fill:["The recipient's key ID",fixtureHash('external offline recipient')]},{click:'The holder of that key'});
         drive.push({shot:page},{click:long?'Review fee and plan':'Review fee and outcome'},{text:'I approve this move.'},{text:'Signing uses the current key once. It cannot sign again, even if you never broadcast.'},
           {eval:`(()=>{const lines=document.body.innerText.split(String.fromCharCode(10)).filter(x=>x.startsWith('Network fee:'));if(lines.length!==1||!/^Network fee: [0-9]+ sats[.]$/.test(lines[0]))throw Error('Expected one owner fee');})()`},
-          {shot:page+'quote'},{fill:['Password of the current key',password]},{click:'I approve this move.'},{click:'Approve this plan and sign once'},{text:'Signed, not broadcast.'},{shot:page+(long?'signed':'done')},{click:'Export signed file'},{text:'Written to'},{shot:page+'export'},{click:'Back to BoxSV'});
-        exports.push(join(base,page+'.hex'));
+          {shot:page+'quote'},{fill:['Password of the current key',password]},{click:'I approve this move.'},{click:'Approve this plan and sign once'},{text:'Signed. Send it now?'},{shot:page+(long?'signed':'done')});
+        if(action==='delist') drive.push({text:'Save the file instead'},{click:'Send this move…'},{text:'Send this move?'},{click:'Send now'},{text:'Sent. Waiting for confirmation'},{click:'Back to BoxSV'},{click:'Settings'},{click:'Allow broadcasting signed transactions (testnet only)'},{text:'Signs only'},{click:'Boxes'});
+        else { drive.push({click:'Save the file instead'},{text:'Written to'},{shot:page+'export'},{click:'Back to BoxSV'}); exports.push(join(base,page+'.hex')); }
       } finally {owner.destroy();}
     }
   } finally {service.close();}
@@ -242,16 +243,16 @@ export async function ownerMoveJourney(base: string, dataDir: string): Promise<D
 
 // Prepare durable status records before starting Electron. The reader has no network methods.
 export async function prepareStatusRecords(dataDir: string): Promise<DriveStep[]> {
-  const reader = new ScriptedReader();
+  const reader = Object.assign(new ScriptedReader(), { outpointSpendStatus: async () => 'unspent' as const });
   const options = {dataDir, artifactText:artifactText(), chainReader:reader, freshContext:workerThreadsFreshContext(new URL('../src/main/fresh-context-worker.ts',import.meta.url))};
-  const s=BoxsvService.open(options);
+  const s=BoxsvService.open({...options, scriptedExampleSend:true});
   const [waiting,,applied,race,burn]=s.listBoxes();
   try {
     s.setAllowBroadcast(true);
     for(const box of [waiting,applied,race]) {
       const file=s.archivedBytes(box.boxId)!;
       reader.broadcastAnswer={txid:file.txid};
-      await s.broadcastSigned(box.boxId);
+      await s.sendNow(box.boxId);
       if(box===waiting) continue;
       const outpoint=`${box.outpoint.txid}:${box.outpoint.vout}`;
       if(box===applied){reader.spent.set(outpoint,spentBy(file.txid));reader.status.set(file.txid,inBlock(6,800000));reader.hex.set(file.txid,file.txHex);}
@@ -371,12 +372,13 @@ function steps(): DriveStep[] {
     { click: "I approve this move" },
     { fill: ["Password of the current key", "{{newPassword}}"] },
     { click: "Approve this plan and sign once" },
-    { text: "Signed, not broadcast." },
-    { shot: "13-action-signed" },
-    {text:'Save the signed transaction'}, {eval:"document.getElementById('handover-title').scrollIntoView({block:'center'})"}, {shot:'handover'},
-    { click: "Export signed file" },
+    { text: "Signed. Send it now?" }, {text:'Send this move…'},
+    { shot: "13-action-signed" }, ...narrowShot('13-action-signed'), {shot:'handover'},
+    { click: "Save the file instead" },
     { text: "Written to" },
-    { shot: "14-action-exported" },
+    {text:'File saved. Not broadcast.'},{text:'Send this saved move…'},
+    {eval:`(()=>{if(document.querySelector('main .panel .actions button')?.textContent.trim()!=='Send this saved move…') throw Error('Send offer must come first')})()`},
+    { shot: "14-action-exported" }, ...narrowShot('14-action-exported'),
     { click: "View move status" },
     { text: "Signed move" },
     {text:'Applying only records; it never signs.'},
@@ -418,8 +420,8 @@ function steps(): DriveStep[] {
     {fill:['One of your keys','{{keyId}}']},{fill:['02000000','{{feeHex}}']},{fill:['WIF private key','{{wif}}']},{click:'Review fee and outcome'},
     {text:'Buy Marsh Edition?'},{text:'500 sats to the listed seller.'},{notext:'Signing uses the current key'},{notext:'password is needed to sign'},
     {eval:`(()=>{const lines=document.body.innerText.split(String.fromCharCode(10)).filter(x=>x.startsWith('Network fee:'));if(lines.length!==1 || !/^Network fee: [0-9]+ sats[.]$/.test(lines[0])) throw Error('Expected one purchase fee')})()`},
-    {shot:'buyquote'},{click:'I approve this move'},{click:'Approve this plan and sign'},{text:'The exact signed file is ready.'},{shot:'buydone'},
-    // move. The drive never presses Broadcast or Check: nothing is sent and nothing is asked of any chain.
+    {shot:'buyquote'},{click:'I approve this move'},{click:'Approve this plan and sign'},{text:'Signed. Send it now?'},{shot:'buydone'},
+    // The confirmation below exercises the scripted sender only.
     { click: "Settings" },
     { text: "Allow broadcasting signed transactions (testnet only)" },
     { text: "Your installation" }, {text:"Keep the whole folder together, including payment records."},
@@ -434,7 +436,7 @@ function steps(): DriveStep[] {
     { click: "Boxes" },
     { click: "fixture 1" },
     { text: "Not broadcast" },
-    { text: "Broadcast to BSV testnet" },
+    { text: "Send this saved move…" },
     { notext: "Check the chain" },
     { eval: '(([...document.querySelectorAll("h2")].find((h) => (h.textContent || "").includes("Signed move")) || {}).scrollIntoView(), "scrolled")' },
     { shot: "19-box-move-not-broadcast" },
@@ -443,10 +445,19 @@ function steps(): DriveStep[] {
     { text: "Signs only" },
     { click: "Boxes" },
     { click: "fixture 1" },
-    { notext: "Broadcast to BSV testnet" },
+    { text: "Send this saved move…" },
     { text: "Not broadcast" },
     { eval: '(([...document.querySelectorAll("h2")].find((h) => (h.textContent || "").includes("Signed move")) || {}).scrollIntoView(), "scrolled")' },
     { shot: "20-box-move-switch-off" },
+    {click:'Send this saved move…'},{text:'Nothing was sent. Broadcasting is switched off.'},{notext:'Send this move?'},{notext:'Check the chain'},{shot:'send-off'},
+    {click:'Settings'},{click:'Allow broadcasting signed transactions (testnet only)'},{text:'Broadcasting to testnet is ON'},
+    {click:'Boxes'},{click:'fixture 1'},{click:'Send this saved move…'},{text:'Send this move?'},{text:'BSV testnet'},{text:'The key cannot sign again.'},
+    {eval:`(()=>{const t=document.querySelector('.move-ticket'),w=getComputedStyle(t.querySelector('.warning')); const actual=[w.backgroundColor,w.borderLeft,w.borderTopWidth,w.borderRightWidth,w.borderBottomWidth,w.borderRadius,w.padding,w.color,w.fontSize,getComputedStyle(t).boxShadow];const expected=['rgba(11, 16, 13, 0.1)','3px solid rgb(11, 16, 13)','0px','0px','0px','0px 8px 8px 0px','12px 14px','rgb(11, 16, 13)','15px','rgba(0, 0, 0, 0.45) 0px 18px 40px 0px, rgba(255, 255, 255, 0.45) 0px 1px 0px 0px inset'];if(String(actual)!==String(expected))throw Error(JSON.stringify(actual))})()`},
+    {shot:'sendconfirm'},...narrowShot('sendconfirm'),{click:'Not yet'},
+    {click:'Send this saved move…'},{click:'Send now'},{text:'Nothing was sent. This wallet could not read the chain, so it did not send.'},{text:'Send now'},{text:'Not yet'},{notext:'Check the chain'},{shot:'sendconfirm-refused'},...narrowShot('sendconfirm-refused'),
+    {click:'Send now'},{text:'Sent. Waiting for confirmation'},{text:'The key stays marked used: do not sign again.'},{shot:'sent'},...narrowShot('sent'),{click:'View move status'},{text:'Check the chain'},{notext:'Send this saved move…'},
+    {click:'Boxes'},{click:'Inspect backup warning: Marsh Edition'},{text:'One Box is waiting'},{click:'Inspect Marsh Edition'},{click:'Send this move…'},{text:'Send this move?'},{notext:'The key cannot sign again.'},{shot:'sendconfirm-claim'},{click:'Not yet'},{text:'Not broadcast'},
+    {click:'Settings'},{click:'Allow broadcasting signed transactions (testnet only)'},{text:'Signs only'},
     ...Object.entries({gryd:'Gryd',access:'Access & payments',makers:'Makers'}).flatMap(([page,title])=>[
       {eval:`(()=>{const button=[...document.querySelectorAll('.rail button.soon')].find(b=>b.textContent.startsWith(${JSON.stringify(title)})); button?.focus(); if(!button || button.disabled || button.tabIndex!==0 || document.activeElement!==button)throw Error('Rail focus failed: ${page}'); button.click()})()`},
       {text:'In the wallet later · Not available in this release'},
