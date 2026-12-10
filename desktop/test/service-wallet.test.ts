@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Transaction } from "@bsv/sdk";
@@ -63,6 +63,17 @@ const WORKER = new URL("../src/main/fresh-context-worker.ts", import.meta.url);
 const freshContext: FreshContext = workerThreadsFreshContext(WORKER, { timeoutMs: 60_000 });
 
 const made: string[] = [];
+// Avoid cpSync's 259-character Windows path limit: a ledger file name alone is 139 characters.
+function copyTree(from: string, to: string): void {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const source = join(from, entry.name);
+    const target = join(to, entry.name);
+    if (entry.isDirectory()) copyTree(source, target);
+    else writeFileSync(target, readFileSync(source));
+  }
+}
+
 function temp(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   made.push(dir);
@@ -1878,7 +1889,7 @@ describe("wallet mode: Box records are a union: a device that lost its registry 
     const { w, boxId } = await pendingWorld("registry-newer");
     // a copy of the device as it holds the pending move: the wallet holds the same
     const before = temp("boxsv-desktop-wallet-registry-newer-before-");
-    cpSync(w.dataDir, before, { recursive: true });
+    copyTree(w.dataDir, before);
     // the move is applied on the owner's word: the device's record and the wallet's record move on together
     const record = deviceLedger(w)[0]!;
     const sealed = held(toHex(new Uint8Array(readFileSync(join(keysDir(w), record.bytes!.file)))), 0);
@@ -1889,7 +1900,7 @@ describe("wallet mode: Box records are a union: a device that lost its registry 
     // the crash put in place: the device as it was, wallet file and all, with the newer registry file its write had already made
     const again = restarted(w, "registry-newer-again", () => {
       rmSync(w.dataDir, { recursive: true, force: true });
-      cpSync(before, w.dataDir, { recursive: true });
+      copyTree(before, w.dataDir);
       writeFileSync(join(w.dataDir, "registry.json"), newer);
     });
     expect(again.service.listBoxes()[0]!.pending).toBeNull();
