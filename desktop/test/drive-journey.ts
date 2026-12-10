@@ -49,6 +49,22 @@ function narrowShot(name:string):DriveStep[] {
       const right=el.getBoundingClientRect().right;
       if(right>innerWidth+1) throw Error('${name}: '+el.tagName+'.'+el.className+' ends at '+right);
     }
+    for(const el of main.querySelectorAll('*')) {
+      if(el.tagName==='INPUT'||el.tagName==='TEXTAREA') continue;
+      if(el.scrollWidth>el.clientWidth+1) throw Error('${name}: clipped or scrolling: '+el.tagName+'.'+el.className+' '+el.scrollWidth+'/'+el.clientWidth);
+    }
+    for(const pill of main.querySelectorAll('.state')) {
+      const box=pill.getBoundingClientRect(), panel=(pill.closest('.panel')||main).getBoundingClientRect();
+      const range=document.createRange(); range.selectNodeContents(pill);
+      for(const r of range.getClientRects()) if(r.right>box.right+1||r.right>panel.right+1) throw Error('${name}: status pill text cut');
+      if(box.right>panel.right+1) throw Error('${name}: status pill ends at '+box.right+' past its panel '+panel.right);
+    }
+    for(const ey of main.querySelectorAll('.ey')) {
+      const range=document.createRange(); range.selectNodeContents(ey);
+      const lines=new Set([...range.getClientRects()].map(r=>Math.round(r.top))).size;
+      const words=(ey.textContent||'').trim().split(/\\s+/).filter(Boolean).length;
+      if(lines>Math.max(words,1)) throw Error('${name}: eyebrow broken inside a word: '+ey.textContent);
+    }
   })()`}, {shot:name+'-narrow'}, {viewport:'restore'}];
 }
 export interface DriveJourney {
@@ -282,7 +298,7 @@ export async function prepareStatusRecords(dataDir: string): Promise<DriveStep[]
 export const waitingScreens: DriveStep[]=[{text:'Waiting for confirmation'},{shot:'waiting'},{click:'What if I cannot reach the chain?'},{text:'Your local records do not change.'},{shot:'offline'}];
 
 const WALLET_FIXTURE = 'disposable journey wallet';
-const frames = (name:string):DriveStep[] => [{shot:name},{viewport:'narrow'},{shot:name+'-narrow'},{viewport:'restore'}];
+const frames = (name:string):DriveStep[] => [{shot:name},...narrowShot(name)];
 export function unlockJourney():DriveStep[] { return [{text:'Unlock your wallet'},...frames('unlock'),{eval:`(async()=>{try {await window.boxsv.invoke('listBoxes')} catch(e){if(e.message==='The wallet is locked. Unlock it first; nothing was read or written.')return;}throw Error('Locked read was not refused as expected')})()`},{fill:['Password',WALLET_FIXTURE]},{click:'Unlock'},{text:'BACKUP IS UP TO DATE'}]; }
 function setupJourney():DriveStep[] { return [{text:'Set up your wallet'},{fill:['Password',WALLET_FIXTURE]},{fill:['Repeat password',WALLET_FIXTURE]},{click:'I understand that no one'},{click:'Continue'},{text:'Save your backup'},...frames('setup-2'),{click:'Save backup'},{text:'Your backup works'},...frames('setup-3'),{click:'Open my wallet'},...unlockJourney(),...frames('wallet')]; }
 function steps(): DriveStep[] {
