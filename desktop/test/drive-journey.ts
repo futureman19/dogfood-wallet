@@ -313,9 +313,27 @@ function frames(name:string):DriveStep[] {
     const margins=[p,acts,about].map(e=>getComputedStyle(e).marginTop), gap=(a,b)=>b.getBoundingClientRect().top-a.getBoundingClientRect().bottom;
     if(String(margins)!=='8px,18px,16px'||String([gap(h,p),gap(p,acts),gap(panel,about)])!=='8,18,16')throw Error('Settings gaps: '+margins);
   })()`}]:[];
-  return [...settings,...proof,{shot:name},...narrowShot(name).flatMap(step=>'shot' in step?[...proof,step]:[step])];
+  const actions:Record<string,string[]> = {'backup-again':['Save a fresh copy','Choose a folder…'],'backup-saved':['Done'],'restore-1':['Continue','Choose a file…'],'restore-2':['Restore'],'restore-2-wrong':['Try again','Choose another file'],'restore-3':['Open my wallet']};
+  if(actions[name]) proof.push({eval:`(()=>{
+    const [label,choose]=${JSON.stringify(actions[name])}, buttons=[...document.querySelectorAll('.wallet-view .form-panel button')];
+    const main=buttons.find(b=>b.textContent===label), style=main&&getComputedStyle(main);
+    if(main?.className!=='btn primary'||main.disabled||style.backgroundColor!=='rgb(221, 181, 100)'||style.color!=='rgb(26, 19, 5)'||style.height!=='40px'||style.borderRadius!=='10px')throw Error('Live primary: '+label);
+    if(choose){const ghost=buttons.find(b=>b.textContent===choose);if(ghost?.className!=='btn ghost')throw Error('Ghost: '+choose);}
+  })()`});
+  if(name==='backup-saved') proof.push({eval:`(()=>{
+    const rows=document.querySelector('.saved-inventory'), text=rows.lastElementChild.querySelector('dd').firstChild, range=document.createRange();
+    range.selectNodeContents(text);
+    if(![420,1104].includes(innerWidth)||range.getClientRects().length!==(innerWidth===420?2:1))throw Error('Inventory line count at '+innerWidth);
+    for(const word of text.data.matchAll(/\\S+/g)){
+      range.setStart(text,word.index);range.setEnd(text,word.index+word[0].length);
+      if(range.getClientRects().length!==1)throw Error('Split inventory word: '+word[0]);
+    }
+    if(rows.nextElementSibling.getBoundingClientRect().top-rows.getBoundingClientRect().bottom!==18)throw Error('Done gap');
+  })()`});
+  const scroll:DriveStep[]=name==='settings-backup-lock'?[{eval:`(()=>{const p=document.querySelector('.backup-lock');p.scrollIntoView({block:'start'});const r=p.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)throw Error('Settings panel outside narrow frame');})()`}]:[];
+  return [...settings,...proof,{shot:name},...narrowShot(name).flatMap(step=>'shot' in step?[...proof,...scroll,step]:[step])];
 }
-export function restoreJourney(address:string):DriveStep[] { return [{wait:600},{text:'Set up your wallet'},{click:'Settings'},{click:'I understand that lost device'},{click:'Open my wallet'},{text:'A place for your first Box.'},{click:'Settings'},{text:'Locks after 15 minutes idle'},...frames('settings-backup-lock'),{click:'Restore from a backup'},{text:'Restore your wallet'},{click:'Choose a file…'},...frames('restore-1'),{click:'Continue'},{text:'Enter the password for this backup'},...frames('restore-2'),{fill:['Password','wrong disposable password']},{click:'Restore'},{text:'There is no reset. Try again, or use a copy of the backup you are sure about.'},...frames('restore-2-wrong'),{click:'Try again'},{fill:['Password',WALLET_FIXTURE]},{click:'Restore'},{text:'This computer now holds your wallet.'},{text:address},...frames('restore-3'),{click:'Open my wallet'},{text:'Your wallet'},{text:address},...frames('wallet').filter(step=>!('shot' in step))]; }
+export function restoreJourney(address:string):DriveStep[] { return [{wait:600},{text:'Set up your wallet'},{click:'Settings'},{click:'I understand that lost device'},{click:'Open my wallet'},{text:'A place for your first Box.'},{click:'Settings'},{text:'Locks after 15 minutes idle'},...frames('settings-backup-lock'),{click:'Restore from a backup'},{text:'Restore your wallet'},{click:'Choose a file…'},{text:'copy.boxw'},...frames('restore-1'),{click:'Continue'},{text:'Enter the password for this backup'},{fill:['Password','wrong disposable password']},...frames('restore-2'),{click:'Restore'},{text:'There is no reset. Try again, or use a copy of the backup you are sure about.'},...frames('restore-2-wrong'),{click:'Try again'},{fill:['Password',WALLET_FIXTURE]},{click:'Restore'},{text:'This computer now holds your wallet.'},{text:address},...frames('restore-3'),{click:'Open my wallet'},{text:'Your wallet'},{text:address},...frames('wallet').filter(step=>!('shot' in step))]; }
 export function unlockJourney():DriveStep[] { return [{text:'Unlock your wallet'},...frames('unlock'),{eval:`(async()=>{try {await window.boxsv.invoke('listBoxes')} catch(e){if(e.message==='The wallet is locked. Unlock it first; nothing was read or written.')return;}throw Error('Locked read was not refused as expected')})()`},{fill:['Password',WALLET_FIXTURE]},{click:'Unlock'},{text:'BACKUP IS UP TO DATE'}]; }
 function setupJourney():DriveStep[] { return [{text:'Set up your wallet'},{fill:['Password',WALLET_FIXTURE]},{fill:['Repeat password',WALLET_FIXTURE]},{click:'I understand that no one'},{click:'Continue'},{text:'Save your backup'},...frames('setup-2'),{click:'Save backup'},{text:'Your backup works'},...frames('setup-3'),{click:'Open my wallet'},...unlockJourney(),...frames('wallet')]; }
 function steps(): DriveStep[] {
@@ -328,7 +346,7 @@ function steps(): DriveStep[] {
     { click: "Open my wallet" },
     { text: "A place for your first Box." },
     {click:'Receive'},{text:'BoxSV needs your wallet first. Set up your wallet here.'},...frames('setup-1-redirect'),{eval:`(async()=>{const [w,k,b]=await Promise.all(['walletStatus','listKeys','listBoxes'].map(m=>window.boxsv.invoke(m)));if(w.exists||k.length||b.length)throw Error('Unexpected records before setup')})()`},...setupJourney(),{click:'BoxSV'},{text:'A place for your first Box.'},
-    {click:'Wallet'},{click:'Back up again'},{text:'Save a fresh copy'},...frames('backup-again'),{click:'Choose a folder…'},{click:'Save a fresh copy'},{text:'copy.boxw.'},...frames('backup-saved'),{click:'Done'},{text:'Last saved'},{click:'BoxSV'},
+    {click:'Wallet'},{click:'Back up again'},{text:'Save a fresh copy'},{click:'Choose a folder…'},{text:'copy.boxw'},...frames('backup-again'),{click:'Save a fresh copy'},{text:'copy.boxw.'},...frames('backup-saved'),{click:'Done'},{text:'Last saved'},{click:'BoxSV'},
     { shot: "02-boxes-empty" },
     {click:'Find by chain ID'},{text:'Find a Box by its chain ID'},{shot:'chainid'},{fill:['0000…','ab']},{click:'Look up this Box'},{text:'This ID is incomplete'},{shot:'shortid'},{click:'← Back'},
     {click:'Find by chain ID'},{fill:['Name on this device','Field Notes']},{fill:['0000…','{{chainId}}']},{click:'Look up this Box'},{text:'Add Field Notes?'},{text:'This does not give you its key.'},{text:'Official fixture collection · Packed · '},paperType,{shot:'found'},...narrowShot('found'),
