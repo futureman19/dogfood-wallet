@@ -94,7 +94,7 @@ export async function chooseFeeInput(reader: WocReader, fetch: FetchLike, key: P
       // The row does not say whether its transaction is in a block: ask.
       const status = await reader.txStatus(row.txid);
       if (!status.confirmed) {
-        skipped.push(`${outpoint}: not in a block yet`);
+        skipped.push(`${outpoint}: ${status.exists?'known to the node, not in a block yet':'not known to the node'}`);
         continue;
       }
     }

@@ -128,7 +128,7 @@ describe("raced: the chain shows the Box spent by another transaction", () => {
       expect(result.state).toMatchObject({ status: "pending", seenAt: null, failure: null, missingSince: null });
       expect(result.reason).toMatch(
         new RegExp(`^The Box outpoint ${OUTPOINT()} is spent, but the chain does not say by whom, and the signed transaction ${short(f.move.txid)} `
-          + "(is known to the chain, not in a block yet|is in a block with 2 of the 3 confirmations needed)\\. The step is not marked seen until the chain says who "
+          + "(is known to the node, not in a block yet|is in a block with 2 of the 3 confirmations needed)\\. The step is not marked seen until the chain says who "
           + "spent the Box; nothing changed\\.$"));
     }
   });

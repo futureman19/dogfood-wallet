@@ -109,7 +109,7 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
       funding:{quote:{rate:{sats:1n,bytes:200n},maxFeeSats:2000n},input:input.input,key:input.key}
     });
     if (name === 'sealed') {
-      const seller = BoxsvService.open({dataDir:join(base,'seller'),artifactText:artifactText(),freshContext:workerThreadsFreshContext(new URL('../src/main/fresh-context-worker.ts',import.meta.url))});
+      const seller = BoxsvService.open({chainReader:Object.assign(new ScriptedReader(),{outpointSpendStatus:async()=> 'unspent' as const}),dataDir:join(base,'seller'),artifactText:artifactText(),freshContext:workerThreadsFreshContext(new URL('../src/main/fresh-context-worker.ts',import.meta.url))});
       const source = join(base,'seller-source.json');
       writeFileSync(source,backupText(createBackup(phaseKey,SOURCE_PASSWORD)));
       seller.importBox({parentTxHex:receipt.txHex,vout:0});
@@ -137,7 +137,7 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
   writeFileSync(stepsPath, JSON.stringify(steps()).replace(/\{\{(\w+)\}\}/g, (m, name: string) => values[name] ?? m));
   // every dialog in order: receive key (backup + 3 plain shares), the Box key's new password backup, the export
   writeFileSync(queuePath, JSON.stringify([
-    files, join(base,'second','copy.boxw'), join(files, "cancelled.json"), "",
+    files, join(base,'second','direct.boxw'), join(base,'second','copy.boxw'), join(files, "cancelled.json"), "",
     join(files, "receive-backup.json"), join(files, "share-1.json"), join(files, "share-2.json"), join(files, "share-3.json"),
     ...["sealed.json", "sealed-1.json", "sealed-2.json", "sealed-3.json", "wrong-password.json", "mismatch.json", "box-backup.json", "seal.tx.hex"].map(n => join(files,n)),
   ].map(fwd)));
@@ -200,13 +200,13 @@ export function assertDriveJourney(result: { code: number; checks: Record<string
   expect(events).toContain('"event":"broadcast.enabled"');
   expect(events).toContain('"event":"broadcast.disabled"');
   expect(events.split('"event":"move.broadcast"').length-1).toBe(1);
-  expect(JSON.parse(readFileSync(join(dataDir,'smoke-send-counts.json'),'utf8'))).toEqual({reads:2,sends:1});
+  expect(JSON.parse(readFileSync(join(dataDir,'smoke-send-counts.json'),'utf8'))).toMatchObject({reads:2,sends:1,feeReads:expect.any(Number)});
   expect(JSON.parse(readFileSync(join(dataDir, "registry.json"), "utf8")).boxes[0].pending).toMatchObject({ watch: {status:'pending'}, handoffOutcome:'accepted' });
 }
 
 // Independent owner records: every signed plan consumes a different disposable key.
 export async function ownerMoveJourney(base: string, dataDir: string): Promise<DriveJourney> {
-  const service = BoxsvService.open({dataDir,artifactText:artifactText(),freshContext:workerThreadsFreshContext(new URL('../src/main/fresh-context-worker.ts',import.meta.url))});
+  const service = BoxsvService.open({chainReader:Object.assign(new ScriptedReader(),{outpointSpendStatus:async()=> 'unspent' as const}),dataDir,artifactText:artifactText(),freshContext:workerThreadsFreshContext(new URL('../src/main/fresh-context-worker.ts',import.meta.url))});
   const password = 'offline-fixture-password';
   const drive: DriveStep[] = [{wait:600}, ...setupJourney(), {click:'BoxSV'}];
   const exports: string[] = [base];
@@ -314,6 +314,7 @@ function frames(name:string):DriveStep[] {
     if(String(margins)!=='8px,18px,16px'||String([gap(h,p),gap(p,acts),gap(panel,about)])!=='8,18,16')throw Error('Settings gaps: '+margins);
   })()`}]:[];
   const actions:Record<string,string[]> = {'backup-again':['Save a fresh copy','Choose a folder…'],'backup-saved':['Done'],'restore-1':['Continue','Choose a file…'],'restore-2':['Restore'],'restore-2-wrong':['Try again','Choose another file'],'restore-3':['Open my wallet']};
+  if(name==='backup-again'||name==='restore-1') proof.push({eval:`(()=>{const [file,folder]=document.querySelectorAll('.wallet-view .readonly'), narrow=innerWidth<=850;if(file.innerText!==(narrow?file.title:'copy.boxw')||!file.title.endsWith('copy.boxw'))throw Error('Backup file: '+file.innerText);if(folder){const path=folder.title, clean=path.replace(/[\\\\/]+$/,''), expected=narrow||path.length<=53?path:'…'+clean.slice(-7);if(folder.innerText!==expected||!clean.endsWith('second'))throw Error('Save to: '+folder.innerText);}})()`});
   if(actions[name]) proof.push({eval:`(()=>{
     const [label,choose]=${JSON.stringify(actions[name])}, buttons=[...document.querySelectorAll('.wallet-view .form-panel button')];
     const main=buttons.find(b=>b.textContent===label), style=main&&getComputedStyle(main);
@@ -346,7 +347,7 @@ function steps(): DriveStep[] {
     { click: "Open my wallet" },
     { text: "A place for your first Box." },
     {click:'Receive'},{text:'BoxSV needs your wallet first. Set up your wallet here.'},...frames('setup-1-redirect'),{eval:`(async()=>{const [w,k,b]=await Promise.all(['walletStatus','listKeys','listBoxes'].map(m=>window.boxsv.invoke(m)));if(w.exists||k.length||b.length)throw Error('Unexpected records before setup')})()`},...setupJourney(),{click:'BoxSV'},{text:'A place for your first Box.'},
-    {click:'Wallet'},{click:'Back up again'},{text:'Save a fresh copy'},{click:'Choose a folder…'},{text:'copy.boxw'},...frames('backup-again'),{click:'Save a fresh copy'},{text:'copy.boxw.'},...frames('backup-saved'),{click:'Done'},{text:'Last saved'},{click:'BoxSV'},
+    {click:'Wallet'},{click:'Back up again'},{text:'Save a fresh copy'},{eval:`(()=>{const fields=document.querySelectorAll('.readonly');if(fields[1].title)throw Error('folder already selected');const btn=[...document.querySelectorAll('button')].find(x=>x.textContent==='Save a fresh copy');if(btn.disabled)throw Error('direct save disabled');btn.click()})()`},{text:'direct.boxw.'},{click:'Done'},{click:'Back up again'},{click:'Choose a folder…'},{text:'copy.boxw'},...frames('backup-again'),{click:'Save a fresh copy'},{text:'copy.boxw.'},...frames('backup-saved'),{click:'Done'},{text:'Last saved'},{click:'BoxSV'},
     { shot: "02-boxes-empty" },
     {click:'Find by chain ID'},{text:'Find a Box by its chain ID'},{shot:'chainid'},{fill:['0000…','ab']},{click:'Look up this Box'},{text:'This ID is incomplete'},{shot:'shortid'},{click:'← Back'},
     {click:'Find by chain ID'},{fill:['Name on this device','Field Notes']},{fill:['0000…','{{chainId}}']},{click:'Look up this Box'},{text:'Add Field Notes?'},{text:'This does not give you its key.'},{text:'Official fixture collection · Packed · '},paperType,{shot:'found'},...narrowShot('found'),

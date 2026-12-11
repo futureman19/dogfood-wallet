@@ -7,7 +7,9 @@
 .wallet-view .field{display:grid;gap:6px;margin:0 0 16px}
 .wallet-view .field label{font:600 13.5px/1.2 var(--sans);color:var(--fog)}
 .wallet-view .field input,.wallet-view .field .value{display:flex;align-items:center;width:100%;max-width:520px;height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--night);color:var(--ivory);font:500 15.5px/1 var(--mono);overflow:hidden;white-space:nowrap}
-.wallet-view .field .value.readonly{color:var(--fog)}
+.wallet-view .field .value.readonly{display:block;align-content:center;color:var(--fog);overflow:hidden;text-overflow:ellipsis}
+.wallet-view .narrow-path{display:none}
+@media(max-width:850px){.wallet-view .wide-path{display:none}.wallet-view .narrow-path{display:inline}}
 .wallet-view .field small{color:var(--dim);font-size:13px}
 .wallet-view .check{display:flex;gap:12px;align-items:flex-start;margin:6px 0 18px;color:var(--ivory);font-size:14.5px;cursor:pointer}
 .wallet-view .check input{appearance:none;-webkit-appearance:none;flex:none;width:20px;height:20px;margin:1px 0 0;border-radius:6px;border:1px solid var(--line);background:var(--night)}

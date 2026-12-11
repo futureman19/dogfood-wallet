@@ -1,8 +1,8 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Transaction } from "@bsv/sdk";
+import { PrivateKey, Transaction } from "@bsv/sdk";
 import { executeGenesis, executeOwnerMove } from "../../src/boxsv/core/build";
 import { fromHex, randomBytes, toHex } from "../../src/boxsv/core/bytes";
 import { deriveBoxKey, deriveKeyId } from "../../src/boxsv/core/derive";
@@ -128,7 +128,9 @@ function world(name: string, idleMs?: () => number): World {
 
 /** The scripted reader with the one read a send makes before the bytes leave (the wallet file tests never touch a chain). */
 class WalletSendReader extends ScriptedReader {
+  feeAnswers = new Map<string,'unspent'|'spent'|'unknown'>();
   async outpointSpendStatus(txid: string, vout: number) {
+    if (fixtureFees.has(`${txid}:${vout}`)) return this.feeAnswers.get(`${txid}:${vout}`) ?? 'unspent';
     const result = await this.outpointSpent(txid, vout);
     return result.spent ? "spent" as const : "unspent" as const;
   }
@@ -139,9 +141,11 @@ function open(name: string, dataDir: string, store: WalletStore, reader: Scripte
 }
 
 let feeN = 500;
+const fixtureFees = new Set<string>();
 /** The fee input of a move: a never-funded P2PKH output of a disposable test key, with the quote. */
 function fee(): FeeInputRequest {
   const utxo = feeUtxo(20_000, feeN++);
+    fixtureFees.add(`${utxo.source.id('hex')}:0`);
   return { fundingTxHex: utxo.source.toHex(), outputIndex: 0, wif: utxo.key.toWif(), ...QUOTE };
 }
 
@@ -641,6 +645,7 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
   });
 
   test("the outpoint is spent: CHAIN_GATE (unspent)", async () => {
+    // A spent Box refuses independently of the fee.
     const racer = fixtureHash("boxsv-desktop-wallet-racer");
     w.reader.spent.set(`${outpoint.txid}:0`, spentBy(racer));
     const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
@@ -648,6 +653,21 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
     expect(refused?.code).toBe("CHAIN_GATE");
     expect(refused?.message).toMatch(new RegExp(`Chain check failed \\(unspent\\): .*spent by transaction ${racer}`));
     expectNothingSigned(w, N.boxId);
+  });
+
+  for(const status of ['spent','unknown'] as const) test(`fee output ${status}: no key access, signature or ledger reservation`,async()=>{
+    const input=fee();
+    (w.reader as WalletSendReader).feeAnswers.set(`${Transaction.fromHex(input.fundingTxHex).id('hex')}:0`,status);
+    const seed=spyOn(w.store,'withSeed'),wif=spyOn(PrivateKey,'fromWif');
+    let error:BoxsvRefused|undefined,seedCalls=0,wifCalls=0;
+    try{error=await refusal(()=>w.service.signAction({planId:plan.planId,fee:input}));seedCalls=seed.mock.calls.length;wifCalls=wif.mock.calls.length;}
+    finally{seed.mockRestore();wif.mockRestore();}
+    expect(error?.code).toBe('CHAIN_GATE');
+    expect(error?.message).toContain('coin that pays the fee');
+    expect(error?.message).toContain('Nothing was signed.');
+    expect(seedCalls).toBe(0);
+    expect(wifCalls).toBe(0);
+    expectNothingSigned(w,N.boxId);
   });
 
   test("another owner: a record whose key index is stale derives a key that does not own the Box: CHAIN_GATE (owner)", async () => {
@@ -792,6 +812,7 @@ describe("wallet mode: a Box this wallet cannot sign for is locked, and is never
   test("a Box that comes back to the receive key it already left (its receive key occurs twice): conflict, locked, never signed", async () => {
     // the new holder (a disposable test key, never funded) moves the Box back to this wallet's receive key, with the core
     const utxo = feeUtxo(20_000, feeN++);
+    fixtureFees.add(`${utxo.source.id('hex')}:0`);
     const back = await executeOwnerMove({
       request: { action: "transfer", box: { txid: gone.txid, vout: gone.vout, satoshis: gone.satoshis, scriptHex: gone.scriptHex }, targetKeyId: issued.keyId },
       template, policy: { network: 0 }, parent: Transaction.fromHex(gone.txHex),
@@ -965,6 +986,7 @@ describe("wallet mode: a claim puts a listed Box on a receive key of this wallet
   /** The fee input of a move the tests build with the core: a never-funded output of a disposable test key. */
   const funds = () => {
     const utxo = feeUtxo(20_000, feeN++);
+    fixtureFees.add(`${utxo.source.id('hex')}:0`);
     return { quote: { rate: { sats: 1n, bytes: 200n }, maxFeeSats: 2000n }, input: utxo.input, key: utxo.key };
   };
 
@@ -1436,6 +1458,7 @@ describe("wallet mode: a receive ID never equals a key that is already in a Box 
     const otherLedger = KeyLedger.open(temp("boxsv-desktop-wallet-receive-beyond-ledger-"));
     const funding = () => {
       const utxo = feeUtxo(20_000, feeN++);
+    fixtureFees.add(`${utxo.source.id('hex')}:0`);
       return { quote: { rate: { sats: 1n, bytes: 200n }, maxFeeSats: 2000n }, input: utxo.input, key: utxo.key };
     };
     const sealedAway = await executeOwnerMove({

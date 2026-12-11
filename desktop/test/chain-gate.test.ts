@@ -187,7 +187,7 @@ describe("the chain gate before signing, over a scripted reader (offline)", () =
     for (const status of [MEMPOOL, ABSENT, { exists: true, confirmed: false }]) {
       const reader = chainOf(GENESIS_A);
       reader.status.set(GENESIS_A.txid, status);
-      await refused("confirmations", () => run(reader, recordOf(GENESIS_A), expectationOf(GENESIS_A)), /is not in a block yet/);
+      await refused("confirmations", () => run(reader, recordOf(GENESIS_A), expectationOf(GENESIS_A)), /not in a block yet/);
     }
   });
 
@@ -397,7 +397,7 @@ describe("what the chain answers", () => {
     for (const status of [{ exists: false, confirmed: false, confirmations: MIN }, { exists: true, confirmed: false, height: 800_000 }]) {
       const reader = chainOf(GENESIS_A);
       answerWith(reader, "status", GENESIS_A.txid, status);
-      await refused("confirmations", () => run(reader, record, expected), /is not in a block yet/);
+      await refused("confirmations", () => run(reader, record, expected), /not in a block yet/);
     }
     // an answer of `undefined`: a reader that returns nothing at all
     const blank: GateReader = { fetchTxHex: async () => GENESIS_A.txHex, txStatus: async () => undefined as unknown as TxStatus, outpointSpent: async () => UNSPENT };

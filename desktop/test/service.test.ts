@@ -40,6 +40,9 @@ const CLAIM_PASSWORD = "the-claim-password-5";
 const AFTER_PASSWORD = "the-after-password-6";
 
 const WORKER = new URL("../src/main/fresh-context-worker.ts", import.meta.url);
+import {ScriptedReader} from '../../src/boxsv/core/test-support/scripted-reader';
+const fixtureFees = new Set<string>();
+const chainReader = Object.assign(new ScriptedReader(),{async outpointSpendStatus(txid:string,vout:number){return fixtureFees.has(`${txid}:${vout}`)?'unspent' as const:'unknown' as const;}});
 const freshContext: FreshContext = workerThreadsFreshContext(WORKER, { timeoutMs: 60_000 });
 
 let dataDir = "";
@@ -51,6 +54,7 @@ let genesisTxid = "";
 /** The fee input of a move: a never-funded P2PKH output of a disposable test key, with the quote. */
 function feeInput(n: number): FeeInputRequest {
   const utxo = feeUtxo(20_000, n);
+  fixtureFees.add(`${utxo.source.id('hex')}:0`);
   return { fundingTxHex: utxo.source.toHex(), outputIndex: 0, wif: utxo.key.toWif(), ...QUOTE };
 }
 function feeParent(n: number): string {
@@ -58,7 +62,7 @@ function feeParent(n: number): string {
 }
 
 function open(over: Partial<ServiceOptions> = {}): BoxsvService {
-  return BoxsvService.open({ dataDir, artifactText: ARTIFACT, freshContext, ...over });
+  return BoxsvService.open({ dataDir, artifactText: ARTIFACT, freshContext, chainReader, ...over });
 }
 
 /** Runs `run` and returns the refusal it threw, or undefined when it did not throw. */
@@ -100,6 +104,7 @@ beforeAll(async () => {
   const funding = feeUtxo(20_000, 900);
   const receipt = await executeGenesis({ request: { action: "deposit", boxId: FIXTURE_BOX_ID, ownerKeyId: owner0.keyId, satoshis: V }, template, policy, parent: null, funding: { quote: { rate: { sats: 1n, bytes: 200n }, maxFeeSats: 2000n }, input: funding.input, key: funding.key } });
   genesisHex = receipt.txHex;
+  fixtureFees.add(`${receipt.txid}:0`);
   genesisTxid = receipt.txid;
   // the backup the owner already holds for that key (made before this wallet saw the Box)
   writeFileSync(join(files, "source-backup.json"), backupText(createBackup(owner0, SOURCE_PASSWORD)));
@@ -342,6 +347,7 @@ describe("sign and export: reserve before the secret, archive before release, ne
 
   test("applyConfirmedMove: the Box moves to the successor outpoint and the verified target key becomes current", () => {
     const box = service.applyConfirmedMove(boxId());
+    fixtureFees.add(`${box.outpoint.txid}:${box.outpoint.vout}`);
     expect(box.outpoint).toEqual({ txid: signedTxid, vout: 0, satoshis: "1000" });
     expect(box.state).toMatchObject({ phase: "SEALED", phaseCode: 1, sealNo: "1", gen: "1", contentRef: MANIFEST });
     expect(box.currentKeyId).toBe(key("next key").keyId);
@@ -414,6 +420,7 @@ describe("open -> list -> claim -> withdraw: more rotations, the claim path, the
       exported[name] = out.txHex;
       expect(readFileSync(out.path, "utf8")).toBe(signed.txHex);
       const box = service.applyConfirmedMove(boxId());
+      fixtureFees.add(`${box.outpoint.txid}:${box.outpoint.vout}`);
       return { signed, box };
     };
     const opened = await run({ action: "open", targetKeyId: key("plain").keyId }, 920, RECEIVE_PASSWORD, "open");

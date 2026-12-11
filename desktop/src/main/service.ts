@@ -18,7 +18,7 @@ import type {
   SignedDto, AppInfoDto, WatchDto,
 } from "../shared/types";
 import { COLLECTION, loadCollectionTemplate } from "./collection";
-import { checkBeforeSign } from "./chain-gate";
+import { checkBeforeSign,feeRefusal } from "./chain-gate";
 import { walkBoxHistory, type ChainWalk } from "./chain-walk";
 import type { FreshContext } from "./fresh-context";
 import { bindBoxToLine } from "./line-bind";
@@ -937,13 +937,18 @@ export class BoxsvService {
 
   // ---- planning -------------------------------------------------------------------------------
 
-  private parseFeeInput(fee: FeeInputRequest | undefined): { funding: Funding; rateSats: bigint; rateBytes: bigint; maxFeeSats: bigint } {
+  private parseFeeOutpoint(fee: FeeInputRequest | undefined): { source: Transaction; outputIndex: number } {
     if (!fee || typeof fee !== "object") refuse("FEE_QUOTE", "a miner-fee quote and a fee input are required before anything is planned or signed");
     if (typeof fee.fundingTxHex !== "string" || !fee.fundingTxHex.trim()) refuse("ARGUMENT", "the funding transaction (hex) is required");
     let source: Transaction;
     try { source = Transaction.fromHex(fee.fundingTxHex.trim()); } catch { return refuse("ARGUMENT", "the funding transaction is not a transaction in hex"); }
     if (!Number.isSafeInteger(fee.outputIndex) || fee.outputIndex < 0) refuse("ARGUMENT", "the fee output index must be a non-negative integer");
-    if (typeof fee.wif !== "string" || !/^[5KL9c][1-9A-HJ-NP-Za-km-z]{50,51}$/.test(fee.wif.trim())) refuse("ARGUMENT", "the fee key must be a WIF private key");
+    return { source, outputIndex: fee.outputIndex };
+  }
+
+  private parseFeeInput(fee: FeeInputRequest | undefined, outpoint?: { source: Transaction; outputIndex: number }): { funding: Funding; rateSats: bigint; rateBytes: bigint; maxFeeSats: bigint } {
+    const { source, outputIndex } = outpoint ?? this.parseFeeOutpoint(fee);
+    if (!fee || typeof fee.wif !== "string" || !/^[5KL9c][1-9A-HJ-NP-Za-km-z]{50,51}$/.test(fee.wif.trim())) refuse("ARGUMENT", "the fee key must be a WIF private key");
     let key: PrivateKey;
     try { key = PrivateKey.fromWif(fee.wif.trim()); } catch { return refuse("ARGUMENT", "the fee key is not a valid WIF private key"); }
     const rateSats = parseAmount(String(fee.rateSats), "the fee rate (sats)");
@@ -951,7 +956,7 @@ export class BoxsvService {
     const maxFeeSats = parseAmount(String(fee.maxFeeSats), "the fee cap");
     const decision = feeQuoteDecision({ rate: { sats: rateSats, bytes: rateBytes }, maxFeeSats });
     if (!decision.ok) refuse("FEE_QUOTE", decision.message.replace(/^REJECTED: /, ""));
-    return { funding: { quote: decision.plan, input: { source, outputIndex: fee.outputIndex }, key }, rateSats, rateBytes, maxFeeSats };
+    return { funding: { quote: decision.plan, input: { source, outputIndex }, key }, rateSats, rateBytes, maxFeeSats };
   }
 
   private outpointOf(box: StoredBox): MoveRequest["box"] {
@@ -1085,6 +1090,16 @@ export class BoxsvService {
     const spent = plan.spent;
     if (!spent || spent.txid !== box.outpoint.txid || spent.vout !== box.outpoint.vout) refuse("STATE", "the Box's outpoint changed since this plan was made: plan again");
     const state = this.stateOf(box);
+    const isClaim = plan.method === "claim";
+    // The public fee outpoint and its chain answer are checked before either the wallet seed or the
+    // fee WIF is opened. Only an explicit unspent answer passes; an absent or unclear reader refuses.
+    const feeOutpoint = this.parseFeeOutpoint(req.fee);
+    if (!isClaim) {
+      const reader = this.chainReader as Partial<import('../../../src/boxsv/woc').PreSendReader> | undefined;
+      if (!reader) refuse('CHAIN_GATE', 'Chain check failed (reader): This run has no chain reader, so the Box cannot be checked against the chain and nothing is signed.');
+      const why = await feeRefusal(reader, feeOutpoint.source.id('hex'), feeOutpoint.outputIndex);
+      if (why) refuse('CHAIN_GATE', `${why} Nothing was signed. Choose another output for the fee or wait for a block, then plan again.`);
+    }
     // ---- wallet mode: the record's key must be the key of its line, the plan must move the Box to the next key of that line, and the chain must prove the record. Nothing is reserved before that. A claim derives no key and is not signed by an owner, so the chain check does not run for it: its target is checked instead (walletClaimGate) ----
     let claimLine: number | null = null;
     let walletKey: { line: number; keyIndex: number; ours: boolean } | null = null;
@@ -1094,13 +1109,12 @@ export class BoxsvService {
     }
     const walletOurs = this.wallet === null ? undefined : plan.method === "claim" ? claimLine !== null : walletKey?.ours === true;
     this.targetPolicy(plan.action as BoxAction, plan.successor.owner, entry.acknowledgeExternal, walletOurs);
-    const isClaim = plan.method === "claim";
     if (!isClaim) {
       const used = this.ledgerStateOf(state.owner);
       if (used) refuse(codeForLedger(used), ledgerBlocker(used));
       if (this.wallet === null && !this.key(state.owner)?.backup) refuse("NO_BACKUP", "the Box's current key has no verified backup: nothing is signed until it does");
     }
-    const { funding } = this.parseFeeInput(req.fee);
+    const { funding } = this.parseFeeInput(req.fee, feeOutpoint);
     const parent = Transaction.fromHex(box.parentTxHex);
     let settled: SettledFunding;
     try {
@@ -1112,6 +1126,15 @@ export class BoxsvService {
     const request = this.buildRequest(plan);
     const intentId = `${INTENT_PREFIX}${plan.digest}`;
     const successor = stateDto(plan.successor);
+    if (!isClaim) {
+      const reader = this.chainReader as Partial<import('../../../src/boxsv/woc').PreSendReader> | undefined;
+      // Derived keys already passed the full Box gate; imported keys need an explicit Box read too.
+      if (!walletKey) {
+        let status;
+        try {status = await reader?.outpointSpendStatus?.(box.outpoint.txid,box.outpoint.vout);} catch { /* fail closed */ }
+        if(status!=='unspent') refuse('CHAIN_GATE', 'The Box output was not answered unspent. Nothing was signed. Locate the Box and plan again.');
+      }
+    }
     let owner: LamportPrivateKey | null = null;
     try {
       let lamport: SignedDto["lamport"] = null;
@@ -1373,6 +1396,10 @@ export class BoxsvService {
     if (spent !== "unspent") {
       return refuse("CHAIN", "Nothing was sent. The chain's answer was not clear, so this wallet did not send.");
     }
+    const feeInput = Transaction.fromHex(txHex).inputs[1];
+    if (!feeInput?.sourceTXID) return refuse('CHAIN','Nothing was sent. The signed move does not identify its fee output.');
+    const why = await feeRefusal(reader, feeInput.sourceTXID, feeInput.sourceOutputIndex);
+    if (why) return refuse('CHAIN', `${why} Nothing was sent. Keep the signed move and check the chain before continuing.`);
     const at = this.now();
       pending.watch = startWatch({
         boxId: box.boxId, spent: { txid: box.outpoint.txid, vout: box.outpoint.vout }, txid: pending.txid,

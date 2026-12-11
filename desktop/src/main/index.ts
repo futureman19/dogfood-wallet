@@ -336,12 +336,14 @@ function openWallet(dataDir: string): BoxsvService {
   const rehearsal: Partial<import('./service').ServiceOptions> = {};
   if (SMOKE && process.env.BOXSV_SMOKE_DRIVE && existsSync(join(dataDir,'smoke-chain-answer.json'))) {
     rehearsal.scriptedExampleSend = true;
-    const facts = {reads:0,sends:0};
+    const facts = {reads:0,sends:0,feeReads:0};
     const unsavedFixture = 'b54805e44037389f51075851233af54f24ca4f9f114a14cd8afbaaf8f5766534'; // owner-drive-delist
     const record = () => writeFileSync(join(dataDir,'smoke-send-counts.json'),JSON.stringify(facts));
     chainReader.outpointSpendStatus = async (txid, vout) => {
-      facts.reads++; record();
       const target = service?.listBoxes().find(b => b.outpoint.txid === txid && b.outpoint.vout === vout);
+      if(!target){facts.feeReads++;record();return 'unspent';} // offline fixture fee input
+      if(!target.pending)return 'unspent'; // offline fixture Box before signing
+      facts.reads++; record();
       if (facts.reads===1 && target?.boxId !== unsavedFixture) throw new Error('scripted unavailable read');
       // WhatsOnChain main, 2026-12-09, #4 comment 7563482575. Exercise the production response parser offline.
       const offline = new WocReader({network:'test', fetchFn:(async () => new Response('Not Found', {status:404})) as unknown as typeof fetch});
