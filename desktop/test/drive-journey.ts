@@ -299,8 +299,23 @@ export async function prepareStatusRecords(dataDir: string): Promise<DriveStep[]
 export const waitingScreens: DriveStep[]=[{text:'Waiting for confirmation'},{shot:'waiting'},{click:'What if I cannot reach the chain?'},{text:'Your local records do not change.'},{shot:'offline'}];
 
 const WALLET_FIXTURE = 'disposable journey wallet';
-const frames = (name:string):DriveStep[] => [{shot:name},...narrowShot(name)];
-export function restoreJourney(address:string):DriveStep[] { return [{wait:600},{text:'Set up your wallet'},{click:'Settings'},{click:'I understand that lost device'},{click:'Open my wallet'},{text:'A place for your first Box.'},{click:'Settings'},{text:'Locks after 15 minutes idle'},...frames('settings-backup-lock'),{click:'Restore from a backup'},{text:'Restore your wallet'},{click:'Choose a file…'},...frames('restore-1'),{click:'Continue'},{text:'Enter the password for this backup'},...frames('restore-2'),{fill:['Password','wrong disposable password']},{click:'Restore'},{text:'There is no reset. Try again, or use a copy of the backup you are sure about.'},...frames('restore-2-wrong'),{click:'Try again'},{fill:['Password',WALLET_FIXTURE]},{click:'Restore'},{text:'This computer now holds your wallet.'},{text:address},...frames('restore-3'),{click:'Open my wallet'},{text:'Your wallet'},{text:address}]; }
+function frames(name:string):DriveStep[] {
+  // Compare the wallet and file screens within the same window, in either visit order.
+  const proof:DriveStep[] = ['wallet','backup-again','restore-3'].includes(name) ? [{eval:`(()=>{
+    const nav=document.querySelector('nav.subnav'), current=document.querySelectorAll('.rail-link[aria-current=page]');
+    if((nav&&getComputedStyle(nav).display!=='none')||current.length!==1||current[0].textContent.trim()!=='Wallet')throw Error('Wallet shell: ${name}');
+    const top=document.querySelector('main .ey').getBoundingClientRect().top+scrollY, key='wallet-top-'+innerWidth, previous=sessionStorage.getItem(key);
+    if(previous!==null && Math.abs(top-Number(previous))>1)throw Error('Eyebrow: ${name} '+top+' vs '+previous);
+    sessionStorage.setItem(key,String(top));
+  })()`}] : [];
+  const settings:DriveStep[]=name==='settings-backup-lock'?[{eval:`(()=>{
+    const panel=document.querySelector('.backup-lock'), h=panel.querySelector('h2'),p=h.nextElementSibling,acts=p.nextElementSibling,about=panel.nextElementSibling;
+    const margins=[p,acts,about].map(e=>getComputedStyle(e).marginTop), gap=(a,b)=>b.getBoundingClientRect().top-a.getBoundingClientRect().bottom;
+    if(String(margins)!=='8px,18px,16px'||String([gap(h,p),gap(p,acts),gap(panel,about)])!=='8,18,16')throw Error('Settings gaps: '+margins);
+  })()`}]:[];
+  return [...settings,...proof,{shot:name},...narrowShot(name).flatMap(step=>'shot' in step?[...proof,step]:[step])];
+}
+export function restoreJourney(address:string):DriveStep[] { return [{wait:600},{text:'Set up your wallet'},{click:'Settings'},{click:'I understand that lost device'},{click:'Open my wallet'},{text:'A place for your first Box.'},{click:'Settings'},{text:'Locks after 15 minutes idle'},...frames('settings-backup-lock'),{click:'Restore from a backup'},{text:'Restore your wallet'},{click:'Choose a file…'},...frames('restore-1'),{click:'Continue'},{text:'Enter the password for this backup'},...frames('restore-2'),{fill:['Password','wrong disposable password']},{click:'Restore'},{text:'There is no reset. Try again, or use a copy of the backup you are sure about.'},...frames('restore-2-wrong'),{click:'Try again'},{fill:['Password',WALLET_FIXTURE]},{click:'Restore'},{text:'This computer now holds your wallet.'},{text:address},...frames('restore-3'),{click:'Open my wallet'},{text:'Your wallet'},{text:address},...frames('wallet').filter(step=>!('shot' in step))]; }
 export function unlockJourney():DriveStep[] { return [{text:'Unlock your wallet'},...frames('unlock'),{eval:`(async()=>{try {await window.boxsv.invoke('listBoxes')} catch(e){if(e.message==='The wallet is locked. Unlock it first; nothing was read or written.')return;}throw Error('Locked read was not refused as expected')})()`},{fill:['Password',WALLET_FIXTURE]},{click:'Unlock'},{text:'BACKUP IS UP TO DATE'}]; }
 function setupJourney():DriveStep[] { return [{text:'Set up your wallet'},{fill:['Password',WALLET_FIXTURE]},{fill:['Repeat password',WALLET_FIXTURE]},{click:'I understand that no one'},{click:'Continue'},{text:'Save your backup'},...frames('setup-2'),{click:'Save backup'},{text:'Your backup works'},...frames('setup-3'),{click:'Open my wallet'},...unlockJourney(),...frames('wallet')]; }
 function steps(): DriveStep[] {

@@ -18,6 +18,10 @@
 .wallet-view .btn.ghost{border-color:var(--line);color:var(--ivory);background:rgba(255,255,255,.02)}
 .wallet-view .aside{margin:18px 2px 0;color:var(--fog);font-size:14px}
 .wallet-view .form-panel>.acts+.aside{margin-top:33.2px}
+.installation .backup-lock h2 + p{margin-top:8px}
+.installation .backup-lock .acts{margin-top:18px}
+.installation .backup-lock + .panel{margin-top:16px}
+.wallet-view .form-panel .kv.saved-inventory{margin-bottom:18px}
 .wallet-view .form-panel .kv{display:block;margin:0 0 6px}
 .wallet-view .form-panel .kv>div{display:grid;grid-template-columns:170px minmax(0,1fr);gap:16px;border-top:1px dashed var(--line);padding:12px 0}
 .wallet-view .form-panel .kv>div:first-child{border-top:0}

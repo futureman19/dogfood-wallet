@@ -46,7 +46,7 @@ export function SettingsScreen({info}: {info: AppInfoDto}) {
         <h2>One folder for the whole wallet</h2><p className="folder">{info.dataDir}</p>
         <p>Keep the whole folder together, including payment records.</p>
       </article></section>
-      <article className="panel"><div className="ey">Backup and lock</div><h2>Locks after 15 minutes idle</h2>
+      <article className="panel backup-lock"><div className="ey">Backup and lock</div><h2>Locks after 15 minutes idle</h2>
         <p>Nothing on this computer opens the wallet without your password. It also locks when you step away, lock the screen or shut down.</p>
         <div className="acts"><button onClick={()=>go({name:'restore-wallet'})}>Restore from a backup</button><button onClick={()=>go({name:'backup-wallet'})}>Back up again</button></div></article>
       <article className="panel"><div className="ey">About Dogfood Wallet</div><p className="tagline">Your agent’s first Bitcoin wallet.</p>
