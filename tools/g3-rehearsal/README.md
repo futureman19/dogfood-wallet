@@ -36,7 +36,9 @@ kept in memory across commands.
   candidate is read back from its transaction, and it counts as confirmed only through its block height
   or by asking the transaction's status. A 1-sat output is never used, nor an output whose script is
   not that key's P2PKH (checked byte for byte with `isP2pkh`), nor one that is not in a block, nor one
-  whose value the list got wrong. Fee rate 1 sat per byte; the input must also leave 1,000 sats of change.
+  the chain does not answer `unspent` for (the live testnet list kept naming an output that another
+  transaction had already spent), nor one whose value the list got wrong. Fee rate 1 sat per byte; the
+  input must also leave 1,000 sats of change.
 - **The pinned contract must accept the transaction** in the Script VM (the check `interop.test.ts`
   makes) before it is broadcast.
 - **Only public facts are printed or written**: addresses, key IDs, transaction ids, sizes, fees. No
