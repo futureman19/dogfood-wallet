@@ -10,13 +10,15 @@
 //     key's hash160 with `isP2pkh`, so a Box-shaped output (the Box itself is an output of this
 //     address's history) or another key's output is never chosen, however large it is,
 //   - not in a block with the needed confirmations,
+//   - spent: the list can still name an output that another transaction already spends (the live
+//     testnet index did, 2026-12-10), so the outpoint itself is asked and must be answered `unspent`,
 //   - or not the value the list claimed.
 // Nothing here signs a Box: the payment built at the end is an ordinary P2PKH transaction, shaped like
 // the wallet core's own transactions (nVersion 02000000, a 107-byte P2PKH unlock, change to the key).
 import { P2PKH, PrivateKey, Transaction, UnlockingScript } from "@bsv/sdk";
 import { isHex20 } from "../../../src/boxsv/core/bytes";
 import { hash160Of, isP2pkh, MIN_CHANGE_SATS, p2pkhLock, P2PKH_UNLOCK_BYTES } from "../../../src/boxsv/core/build";
-import { type ChainReader } from "../../../src/boxsv/core/chain";
+import { type WocReader } from "../../../src/boxsv/woc";
 import { TX_VERSION } from "../../../src/boxsv/core/message";
 import { FEE_RATE } from "./collection";
 import { fetchProven } from "./chain";
@@ -45,7 +47,7 @@ const SHORT = (hex: string): string => `${hex.slice(0, 8)}…${hex.slice(-4)}`;
 /**
  * Chooses the fee input of a wallet: the largest confirmed P2PKH output of its key.
  */
-export async function chooseFeeInput(reader: ChainReader, fetch: FetchLike, key: PrivateKey, address: string): Promise<FeeChoice> {
+export async function chooseFeeInput(reader: WocReader, fetch: FetchLike, key: PrivateKey, address: string): Promise<FeeChoice> {
   const hash160 = hash160Of(key);
   const rows = parseUnspentRows(await fetchUnspent(fetch, address));
   const candidates = [...rows].sort((a, b) => (a.value > b.value ? -1 : a.value < b.value ? 1 : a.txid < b.txid ? -1 : a.txid > b.txid ? 1 : a.vout - b.vout));
@@ -95,6 +97,14 @@ export async function chooseFeeInput(reader: ChainReader, fetch: FetchLike, key:
         skipped.push(`${outpoint}: not in a block yet`);
         continue;
       }
+    }
+    // The list is not believed about spentness: on the real testnet it kept naming an output that
+    // another transaction had already spent. A spent fee input would make a signed move invalid for
+    // good, and a one-time key must never sign such a move, so the outpoint is asked before it is used.
+    const spent = await reader.outpointSpendStatus(row.txid, row.vout);
+    if (spent !== "unspent") {
+      skipped.push(`${outpoint}: the chain does not answer that it is unspent (${spent})`);
+      continue;
     }
     return { coin: { txid: row.txid, vout: row.vout, value: satoshis, hex: tx.toHex(), tx }, skipped };
   }

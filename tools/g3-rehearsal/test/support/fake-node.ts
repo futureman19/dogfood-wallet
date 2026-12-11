@@ -146,6 +146,12 @@ export class FakeNode {
     return tx.id("hex");
   }
 
+  /** Another transaction spends the outpoint and stays in the mempool, as the live index lagged on 2026-12-10. */
+  spendInMempool(txid: string, vout: number): string {
+    const tx = new Transaction(TX_VERSION, [{ sourceTXID: txid, sourceOutputIndex: vout, unlockingScript: new UnlockingScript(), sequence: 0xffffffff }], [], 0);
+    return this.accept(tx.toHex());
+  }
+
   /** Mines a block: every transaction given, and everything waiting in the mempool. */
   mine(...hexes: string[]): void {
     this.height += 1;

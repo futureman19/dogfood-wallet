@@ -10,7 +10,8 @@
 //   d  chain gate: the outpoint is answered UNSPENT and the transaction holding it has the needed
 //      confirmations; for an owner action the on-chain owner must be the key this wallet derives
 //   e  fee input: the largest confirmed P2PKH output of the wallet's own key (never a 1-sat output,
-//      never a Box-shaped output); 1 sat per byte; at least 1,000 sats of change
+//      never a Box-shaped output, never one the chain does not answer `unspent`); 1 sat per byte; at
+//      least 1,000 sats of change
 //   f  build with the wallet core's own executors (executeGenesis / executeOwnerMove / executeClaim)
 //   g  run the built transaction against the pinned contract in the Script VM; not ACCEPTED: stop
 //   h  read the outpoint once more, broadcast exactly once, then release the ledger grant

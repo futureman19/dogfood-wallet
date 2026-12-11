@@ -22,6 +22,7 @@ function why(line: string): string {
   if (line.includes("not in a block yet")) return "not in a block";
   if (line.includes("could not be read")) return "unreadable";
   if (line.includes("carries")) return "another value than the list said";
+  if (line.includes("does not answer that it is unspent")) return "spent";
   return line;
 }
 
@@ -162,6 +163,50 @@ test("the fee input is the largest confirmed P2PKH output of the wallet's own ke
     expect(h.lastOut()).toContain(`fee input: ${S(newest)}:0 (1100000 sats, a confirmed P2PKH output of amy)`);
     expect(h.state().transactions.map((tx) => tx.txid)).toEqual([payment.txid, h.state().genesisTxid!, posted.id("hex")]);
     expect(h.node.posts()).toBe(3);
+  } finally {
+    h.cleanup();
+  }
+}, 90_000);
+
+test("an output the unspent list still names after another transaction spent it is never the fee input", async () => {
+  const h = new Rehearsal();
+  try {
+    await h.start(800_000, 800_000);
+    const amy = await h.open("amy");
+    try {
+      // No block is mined as time passes: the test decides what is in a block.
+      h.node.autoMine = false;
+      // Amy's two largest outputs are gone - one spent by a transaction still waiting for a block, one
+      // by a mined transaction - and the node's list still names both, as the live testnet list did
+      // (2026-12-10). What is really hers is the 800,000 sat payment of the fund-split.
+      const payment = h.state().transactions[0]!;
+      const waiting = h.node.fundHash160(amy.hash160, 9_000_000);
+      const mined = h.node.fundHash160(amy.hash160, 3_000_000);
+      h.node.spendInMempool(waiting.txid, 0);
+      h.node.racer(mined.txid, 0);
+      h.node.extraUnspent.set(amy.address, [
+        { tx_hash: waiting.txid, tx_pos: 0, value: 9_000_000, height: h.node.blockOf(waiting.txid) },
+        { tx_hash: mined.txid, tx_pos: 0, value: 3_000_000, height: h.node.blockOf(mined.txid) },
+      ]);
+      const node = openNode({ fetchFn: h.node.fetchLike(), sleep: h.node.clock.sleep, now: h.node.clock.now });
+      const choice = await chooseFeeInput(node.reader, node.fetch, amy.key, amy.address);
+      expect({ txid: choice.coin.txid, vout: choice.coin.vout, value: choice.coin.value }).toEqual({ txid: payment.txid, vout: 0, value: 800_000n });
+      expect(choice.skipped).toHaveLength(2);
+      expect(choice.skipped[0]).toBe(`${S(waiting.txid)}:0 (9000000 sats): the chain does not answer that it is unspent (spent)`);
+      expect(choice.skipped[1]).toBe(`${S(mined.txid)}:0 (3000000 sats): the chain does not answer that it is unspent (spent)`);
+      // The outpoint of the output that is used was asked too.
+      expect(h.node.requests.filter((request) => request.url === `${BASE}/tx/${payment.txid}/0/spent`)).toHaveLength(1);
+      // When every output the list names is spent, there is no fee input: refused by name.
+      h.node.spendInMempool(payment.txid, 0);
+      const rows = h.node.extraUnspent.get(amy.address)!;
+      rows.push({ tx_hash: payment.txid, tx_pos: 0, value: 800_000, height: h.node.blockOf(payment.txid) });
+      const refused = await chooseFeeInput(node.reader, node.fetch, amy.key, amy.address).then(() => null, (error: unknown) => error as { code: string; message: string });
+      expect(refused?.code).toBe("FEE_INPUT");
+      expect(refused?.message.match(/the chain does not answer that it is unspent \(spent\)/g)).toHaveLength(3);
+      expect(h.node.posts()).toBe(1);
+    } finally {
+      amy.destroy();
+    }
   } finally {
     h.cleanup();
   }
