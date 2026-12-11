@@ -31,11 +31,12 @@ kept in memory across commands.
 - **The chain gates every signature.** The Box output must be answered `unspent`, and the transaction
   holding it must have at least 6 confirmations (default of `--min-confirmations`), before anything is
   signed; the outpoint is read once more right before the bytes leave.
-- **The fee input is the largest confirmed P2PKH output of the acting wallet's own key.** WhatsOnChain's
-  `/address/{address}/unspent` mixes confirmed and unconfirmed outputs, so every candidate is read back
-  from its transaction. A 1-sat output is never used, nor an output whose script is not that key's
-  P2PKH (checked byte for byte with `isP2pkh`), nor one that is not in a block, nor one whose value the
-  list got wrong. Fee rate 1 sat per byte; the input must also leave 1,000 sats of change.
+- **The fee input is the largest confirmed P2PKH output of the acting wallet's own key.** It is always
+  a single output: the harness never merges coins. The unspent list is not trusted on its own: every
+  candidate is read back from its transaction, and it counts as confirmed only through its block height
+  or by asking the transaction's status. A 1-sat output is never used, nor an output whose script is
+  not that key's P2PKH (checked byte for byte with `isP2pkh`), nor one that is not in a block, nor one
+  whose value the list got wrong. Fee rate 1 sat per byte; the input must also leave 1,000 sats of change.
 - **The pinned contract must accept the transaction** in the Script VM (the check `interop.test.ts`
   makes) before it is broadcast.
 - **Only public facts are printed or written**: addresses, key IDs, transaction ids, sizes, fees. No
@@ -106,7 +107,9 @@ core's builder produce them (so, at 1 sat per byte, what the live run costs):
 
 About 1.31 million sats of fees in all: amy pays about 0.70 million, ben about 0.58 million plus the
 2,500 sats of the claim and the 1,000 sats `addValue` puts into the Box, the issuer about 40,000. Fund
-amy and ben with at least 1,000,000 sats each; the issuer needs what it pays them, plus about 40,000.
+amy and ben with at least 1,000,000 sats each, all in the one payment `fund-split` makes. The issuer
+needs one confirmed output of at least about 2,040,000 sats: the two payments, the fees, and 1,000 sats
+of change after each of its two transactions.
 
 ## Files in the workdir
 
@@ -196,8 +199,15 @@ it answers.
 1. `bun install` at the repository root. Pick a workdir on a disk you trust and a password file you
    keep with the backups. Write your own passphrase into the password file first; if the file does not
    exist, `init` generates a random one into it.
-2. `init`, then `addresses`. Send testnet BSV to the three addresses from a testnet faucet.
-3. `status` until the faucet's transactions are confirmed, then `fund-split --amy 1000000 --ben 1000000`.
-4. `step --wallet issuer --action deposit`, then the journey above one command at a time, checking each
-   row in `summary.md` and its explorer link.
+2. `init`, then `addresses`. Send testnet BSV to the three addresses from a testnet faucet or another
+   testnet wallet. Only the issuer needs coins of its own: one output of at least about 2,040,000 sats
+   (several small payments do not add up for it, because the fee input is one output). Amy and ben are
+   paid by `fund-split`.
+3. When the issuer's output is in a block (the explorer's page for the address shows it), run
+   `fund-split --amy 1000000 --ben 1000000`. While the output is not confirmed the command stops at
+   (e) and says so; nothing is lost, run it again later. It sends once and does not wait.
+4. When the payments to amy and ben are in a block, `step --wallet issuer --action deposit`, then the
+   journey above one command at a time. A step that ends `applied` has waited for its own transaction;
+   one that stops names the stage, and nothing is signed or sent past it. Check each row in
+   `summary.md` and its explorer link.
 5. Keep `evidence.json`, `summary.md` and the explorer links: they are what the G3 gate reads.
