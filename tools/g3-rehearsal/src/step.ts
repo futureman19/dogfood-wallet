@@ -435,9 +435,12 @@ export async function statusCommand(args: StatusArgs, io: Io): Promise<Result> {
           ? `${status.confirmations} confirmations, block ${status.height}, block hash ${session.node.log.blockHashOf(tx.txid) ?? "not shown by the node"}`
           : status.exists ? "known to the node, not in a block yet" : "not known to the node";
       } catch (error) {
+        // Having fetched a transaction's bytes in this process says nothing about a block: the first
+        // live run's `status` said "not in a block yet" of the confirmed deposit after one failed read.
+        const reason = error instanceof HarnessRefused ? error.message : describeError(error);
         standing = session.node.log.firstSeenOf(tx.txid) !== null
-          ? "known to the node, not in a block yet"
-          : `its standing could not be read (${error instanceof HarnessRefused ? error.message : describeError(error)})`;
+          ? `its standing could not be read (${reason}); the node returned the transaction itself earlier in this run, which says nothing about a block`
+          : `its standing could not be read (${reason})`;
       }
       say(`step ${tx.step} ${tx.wallet} ${tx.action}: ${tx.txid} - ${standing} - ${explorerTx(tx.txid)}`);
     }
