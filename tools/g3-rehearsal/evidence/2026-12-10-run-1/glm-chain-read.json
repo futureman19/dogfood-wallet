@@ -1,0 +1,349 @@
+{
+ "readAtUtc": "2026-12-11T16:14:37Z",
+ "source": "WhatsOnChain testnet API (https://api.whatsonchain.com/v1/bsv/test), read-only",
+ "transactions": [
+  {
+   "step": "0 fund-split (issuer pays amy and ben)",
+   "txid": "bbf855c409b7798b2942b517958a734d77b718953f0fd3d94aa7cb41ee355439",
+   "nodeSize": 259,
+   "harnessBytes": 259,
+   "sizeEqual": true,
+   "blockheight": 1774066,
+   "blockhash": "0000000000847acca6a31e039f088c015affb50753b14054c02e302231e80642",
+   "confirmations": 65,
+   "blocktime": 1796969765,
+   "harnessFeeSats": 261,
+   "outputs": [
+    {
+     "value": 0.01,
+     "addresses": [
+      "mwex7RA88Jr8tTWRmU9XfWpYkcAv2Vq3px"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a914b1052fe8e38961efa2d56fc83c1377fab5cf770688"
+    },
+    {
+     "value": 0.01,
+     "addresses": [
+      "mkxs1VLHTt9zaZzrJhZuA2V2smhSeTB5Ar"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a9143bbf081f749cf79de444fc16cccfbe11591838ca88"
+    },
+    {
+     "value": 0.00999739,
+     "addresses": [
+      "mhQXhbpPTpurZKAVjRzCc5jDvzdTQNGibN"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a91414b939ca8408e184325ca10858a1114655f90d1a88"
+    }
+   ]
+  },
+  {
+   "step": "1 deposit (issuer) - the Box is created, PACKED",
+   "txid": "15060a4b6ee6e45989b316bbac2e3c7a183db1cefabd1491219410fbb29b534a",
+   "nodeSize": 37296,
+   "harnessBytes": 37296,
+   "sizeEqual": true,
+   "blockheight": 1774070,
+   "blockhash": "0000000000a6ad1033f9cc987d29e19a67a4062bc6ffb69fc7b540bef8f8d71d",
+   "confirmations": 61,
+   "blocktime": 1796971355,
+   "harnessFeeSats": 37296,
+   "outputs": [
+    {
+     "value": 1e-05,
+     "addresses": null,
+     "scriptType": "nonstandard",
+     "scriptHexHead": "2097dfd76851bf465e8f715593b217714858bbe9570ff3bd"
+    },
+    {
+     "value": 0.00961443,
+     "addresses": [
+      "mhQXhbpPTpurZKAVjRzCc5jDvzdTQNGibN"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a91414b939ca8408e184325ca10858a1114655f90d1a88"
+    }
+   ]
+  },
+  {
+   "step": "2 seal (amy)",
+   "txid": "346fd56ac1579cf5ec84a0c7abaf52811d7af0c0056f00499f2e712334b90254",
+   "nodeSize": 100055,
+   "harnessBytes": 100055,
+   "sizeEqual": true,
+   "blockheight": 1774076,
+   "blockhash": "000000000049b8c1bbb503aa8656ffdcc15791c3aae59a5fdb38a34183e1f579",
+   "confirmations": 55,
+   "blocktime": 1796973964,
+   "harnessFeeSats": 100061,
+   "outputs": [
+    {
+     "value": 1e-05,
+     "addresses": null,
+     "scriptType": "nonstandard",
+     "scriptHexHead": "2097dfd76851bf465e8f715593b217714858bbe9570ff3bd"
+    },
+    {
+     "value": 0.00899939,
+     "addresses": [
+      "mwex7RA88Jr8tTWRmU9XfWpYkcAv2Vq3px"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a914b1052fe8e38961efa2d56fc83c1377fab5cf770688"
+    }
+   ]
+  },
+  {
+   "step": "3 list (amy)",
+   "txid": "1db0407f07f433e07be48d3fa90b8c819e20b48d13189197c1827e0ee5541774",
+   "nodeSize": 100058,
+   "harnessBytes": 100058,
+   "sizeEqual": true,
+   "blockheight": 1774082,
+   "blockhash": "0000000000623a6d46884db6ad16aa646f17a74ab6252ba6037a9e7f76a734df",
+   "confirmations": 50,
+   "blocktime": 1796975967,
+   "harnessFeeSats": 100064,
+   "outputs": [
+    {
+     "value": 1e-05,
+     "addresses": null,
+     "scriptType": "nonstandard",
+     "scriptHexHead": "2097dfd76851bf465e8f715593b217714858bbe9570ff3bd"
+    },
+    {
+     "value": 0.00799875,
+     "addresses": [
+      "mwex7RA88Jr8tTWRmU9XfWpYkcAv2Vq3px"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a914b1052fe8e38961efa2d56fc83c1377fab5cf770688"
+    }
+   ]
+  },
+  {
+   "step": "4 transfer (amy) - a listed Box is moved",
+   "txid": "b83b30dc113c6cf17a8546d928dc34fd517dcb424b101b4f460787c96f15b555",
+   "nodeSize": 100056,
+   "harnessBytes": 100056,
+   "sizeEqual": true,
+   "blockheight": 1774088,
+   "blockhash": "00000000006725ea93b607cb74926d19e410a67c2eb760f2f4056224478bb14f",
+   "confirmations": 44,
+   "blocktime": 1796979791,
+   "harnessFeeSats": 100062,
+   "outputs": [
+    {
+     "value": 1e-05,
+     "addresses": null,
+     "scriptType": "nonstandard",
+     "scriptHexHead": "2097dfd76851bf465e8f715593b217714858bbe9570ff3bd"
+    },
+    {
+     "value": 0.00699813,
+     "addresses": [
+      "mwex7RA88Jr8tTWRmU9XfWpYkcAv2Vq3px"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a914b1052fe8e38961efa2d56fc83c1377fab5cf770688"
+    }
+   ]
+  },
+  {
+   "step": "5 list (amy)",
+   "txid": "589e78f607a87c693705c8bcbe4fd2b48b20eb30492eaccfd5829ea08f28b665",
+   "nodeSize": 100058,
+   "harnessBytes": 100058,
+   "sizeEqual": true,
+   "blockheight": 1774094,
+   "blockhash": "0000000034e98710e95a3232134038655954796e8827ea06a7431f64f4e50292",
+   "confirmations": 38,
+   "blocktime": 1796984575,
+   "harnessFeeSats": 100064,
+   "outputs": [
+    {
+     "value": 1e-05,
+     "addresses": null,
+     "scriptType": "nonstandard",
+     "scriptHexHead": "2097dfd76851bf465e8f715593b217714858bbe9570ff3bd"
+    },
+    {
+     "value": 0.00599749,
+     "addresses": [
+      "mwex7RA88Jr8tTWRmU9XfWpYkcAv2Vq3px"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a914b1052fe8e38961efa2d56fc83c1377fab5cf770688"
+    }
+   ]
+  },
+  {
+   "step": "6 claim (ben buys)",
+   "txid": "66187acfc66f4deff1ad6d33b81b1995e21097f76cfc652ec7871c6948d6428f",
+   "nodeSize": 74688,
+   "harnessBytes": 74688,
+   "sizeEqual": true,
+   "blockheight": 1774100,
+   "blockhash": "00000000006e438b493a7d9f998509daed61152c0edd2e8a334559763b23ae38",
+   "confirmations": 32,
+   "blocktime": 1796989242,
+   "harnessFeeSats": 74694,
+   "outputs": [
+    {
+     "value": 1e-05,
+     "addresses": null,
+     "scriptType": "nonstandard",
+     "scriptHexHead": "2097dfd76851bf465e8f715593b217714858bbe9570ff3bd"
+    },
+    {
+     "value": 2.5e-05,
+     "addresses": [
+      "mwex7RA88Jr8tTWRmU9XfWpYkcAv2Vq3px"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a914b1052fe8e38961efa2d56fc83c1377fab5cf770688"
+    },
+    {
+     "value": 0.00922806,
+     "addresses": [
+      "mkxs1VLHTt9zaZzrJhZuA2V2smhSeTB5Ar"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a9143bbf081f749cf79de444fc16cccfbe11591838ca88"
+    }
+   ]
+  },
+  {
+   "step": "7 open (ben, after the lost-device drill)",
+   "txid": "e0eab13f9427bf5f867f14d610e49421459e49d6224e28981b8601ab2cd430d0",
+   "nodeSize": 100055,
+   "harnessBytes": 100055,
+   "sizeEqual": true,
+   "blockheight": 1774106,
+   "blockhash": "00000000004d854d7858ef796d29f157e90b3c056eb5678926156c0d4f82023a",
+   "confirmations": 26,
+   "blocktime": 1796990705,
+   "harnessFeeSats": 100061,
+   "outputs": [
+    {
+     "value": 1e-05,
+     "addresses": null,
+     "scriptType": "nonstandard",
+     "scriptHexHead": "2097dfd76851bf465e8f715593b217714858bbe9570ff3bd"
+    },
+    {
+     "value": 0.00822745,
+     "addresses": [
+      "mkxs1VLHTt9zaZzrJhZuA2V2smhSeTB5Ar"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a9143bbf081f749cf79de444fc16cccfbe11591838ca88"
+    }
+   ]
+  },
+  {
+   "step": "8 withdraw (ben)",
+   "txid": "e1e828e3d5922e2227360113fe7ae8cb2a4d73018b358adf03723e9b39563340",
+   "nodeSize": 100091,
+   "harnessBytes": 100091,
+   "sizeEqual": true,
+   "blockheight": 1774112,
+   "blockhash": "000000000024993551347e06ca5217505ef854206e84ee866048dee2babf237c",
+   "confirmations": 20,
+   "blocktime": 1796994545,
+   "harnessFeeSats": 100097,
+   "outputs": [
+    {
+     "value": 5e-06,
+     "addresses": null,
+     "scriptType": "nonstandard",
+     "scriptHexHead": "2097dfd76851bf465e8f715593b217714858bbe9570ff3bd"
+    },
+    {
+     "value": 5e-06,
+     "addresses": [
+      "mkxs1VLHTt9zaZzrJhZuA2V2smhSeTB5Ar"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a9143bbf081f749cf79de444fc16cccfbe11591838ca88"
+    },
+    {
+     "value": 0.00722648,
+     "addresses": [
+      "mkxs1VLHTt9zaZzrJhZuA2V2smhSeTB5Ar"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a9143bbf081f749cf79de444fc16cccfbe11591838ca88"
+    }
+   ]
+  },
+  {
+   "step": "9 reseal (ben)",
+   "txid": "84b01ef469a70145c595aab4ee92977f615eca71524125fef2e6ba0ff3b994d1",
+   "nodeSize": 100055,
+   "harnessBytes": 100055,
+   "sizeEqual": true,
+   "blockheight": 1774118,
+   "blockhash": "00000000003be7073dc50229df2a257023b9c5b8bd608c1bcad65fafaa52a5c0",
+   "confirmations": 14,
+   "blocktime": 1796999788,
+   "harnessFeeSats": 100061,
+   "outputs": [
+    {
+     "value": 5e-06,
+     "addresses": null,
+     "scriptType": "nonstandard",
+     "scriptHexHead": "2097dfd76851bf465e8f715593b217714858bbe9570ff3bd"
+    },
+    {
+     "value": 0.00622587,
+     "addresses": [
+      "mkxs1VLHTt9zaZzrJhZuA2V2smhSeTB5Ar"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a9143bbf081f749cf79de444fc16cccfbe11591838ca88"
+    }
+   ]
+  },
+  {
+   "step": "10 addValue (ben)",
+   "txid": "e60f0e5380e243e7bc967b729d8c57230797c89d23b5fde3aec3e8d83800b361",
+   "nodeSize": 100057,
+   "harnessBytes": 100057,
+   "sizeEqual": true,
+   "blockheight": 1774124,
+   "blockhash": "00000000005e1a4b27c4e2320fb59206bf1829ba2f94ca6da53b0f353da5fdfa",
+   "confirmations": 8,
+   "blocktime": 1797002347,
+   "harnessFeeSats": 100063,
+   "outputs": [
+    {
+     "value": 1.5e-05,
+     "addresses": null,
+     "scriptType": "nonstandard",
+     "scriptHexHead": "2097dfd76851bf465e8f715593b217714858bbe9570ff3bd"
+    },
+    {
+     "value": 0.00521524,
+     "addresses": [
+      "mkxs1VLHTt9zaZzrJhZuA2V2smhSeTB5Ar"
+     ],
+     "scriptType": "pubkeyhash",
+     "scriptHexHead": "76a9143bbf081f749cf79de444fc16cccfbe11591838ca88"
+    }
+   ]
+  }
+ ],
+ "finalBoxOutpoint": {
+  "txid": "e60f0e5380e243e7bc967b729d8c57230797c89d23b5fde3aec3e8d83800b361",
+  "vout": 0,
+  "spentLookupHttp": 404,
+  "spentLookupAnswer": "Not Found"
+ },
+ "totalFeeSats": 912784,
+ "allInABlock": true,
+ "allSizesEqual": true
+}
