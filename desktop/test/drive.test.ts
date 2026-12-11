@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import {agentJourney,safetyJourney,restartSafety,unlockJourney} from './drive-journey';
+import {agentJourney,safetyJourney,restartSafety,unlockJourney,restoreJourney} from './drive-journey';
+import {WalletStore} from '../src/main/wallet-store';
 import { assertDriveJourney, launchDrive, prepareDriveJourney, ownerMoveJourney, prepareStatusRecords, waitingScreens } from "./drive-journey";
 
 // End-to-end UI drive (opt-in: BOXSV_SMOKE=1 after `bun run build`): the real Electron binary runs
@@ -47,6 +48,15 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         if (result.checks.drive !== "ok") console.error(JSON.stringify(result, null, 2));
         expect(exitCode).toBe(0);
         assertDriveJourney(result, journey.files, dataDir);
+        const source=WalletStore.open({dataDir});
+        let address:string;
+        try {address=(await source.unlock('disposable journey wallet')).address!;expect(address).toBeTruthy();} finally {source.close();}
+        const restoredDir=join(parent,'restored');mkdirSync(restoredDir);
+        writeFileSync(journey.stepsPath,JSON.stringify(restoreJourney(address)));
+        writeFileSync(journey.queuePath,JSON.stringify([join(parent,'second','copy.boxw')]));
+        const restoredResult=join(parent,'restored-result.json');
+        const restoredCode=await launchDrive(ELECTRON,[...OFFLINE,ENTRY],{dataDir:restoredDir,resultPath:restoredResult,journey,shots});
+        expect(JSON.parse(readFileSync(restoredResult,'utf8')).checks.drive).toBe('ok');expect(restoredCode).toBe(0);
         const ownerDir=join(parent,'owner-wallet');
         const owners=await ownerMoveJourney(parent,ownerDir);
         owners.chainAnswer=journey.chainAnswer;

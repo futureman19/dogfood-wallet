@@ -5,6 +5,7 @@ import { ErrorBox } from "./ui";
 import { DeskShell } from "./DeskShell";
 import type {WalletView} from '../../shared/api';
 import {WalletSetup, WalletUnlock} from './screens/WalletSetup';
+import {WalletFiles} from './screens/WalletFiles';
 import {WalletHome} from './screens/WalletHome';
 import { Safety } from './screens/Safety';
 import { FirstRun } from "./screens/FirstRun";
@@ -17,7 +18,7 @@ import { SettingsScreen } from "./screens/SettingsScreen";
 import { ComingSoon, soonTitles, isSoon, type SoonPage } from './screens/ComingSoon';
 
 export type Screen =
-  | { name: 'wallet'|'safety'|'agents'|'boxes'|'settings'|SoonPage }
+  | { name: 'wallet'|'backup-wallet'|'restore-wallet'|'safety'|'agents'|'boxes'|'settings'|SoonPage }
   | { name: "import"; chain?: boolean }
   | { name: "box"; boxId: string; ticket?: boolean }
   | { name: "action"; boxId: string; action: BoxAction }
@@ -74,7 +75,7 @@ export function App() {
             ))}
           </nav>}
 
-          {setup ? <WalletSetup redirect={redirect} onProof={v=>{setProof(true);setWallet(v);}} onOpen={()=>setProof(false)}/> : locked ? <WalletUnlock onUnlock={setWallet}/> : screen.name==='wallet' ? <WalletHome backup={wallet.backup} folder={wallet.backup?.folder??null}/> : !settings.firstRunAcknowledgedAt ? (
+          {setup ? <WalletSetup redirect={redirect} onProof={v=>{setProof(true);setWallet(v);}} onOpen={()=>setProof(false)}/> : locked ? <WalletUnlock onUnlock={setWallet}/> : screen.name==='backup-wallet'||screen.name==='restore-wallet' ? <WalletFiles key={screen.name} backup={screen.name==='backup-wallet'} wallet={wallet} update={setWallet} done={()=>go({name:'wallet'})}/> : screen.name==='wallet' ? <WalletHome address={wallet.address} backup={wallet.backup} folder={wallet.backup?.folder??null}/> : !settings.firstRunAcknowledgedAt ? (
             <FirstRun />
           ) : screen.name === 'safety' || screen.name==='agents' ? <Safety key={screen.name+sectionVisit} initial={screen.name}/> : screen.name === "boxes" ? (
             <Boxes key={sectionVisit} />

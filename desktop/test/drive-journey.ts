@@ -131,12 +131,13 @@ export async function prepareDriveJourney(base: string): Promise<DriveJourney> {
   };
   const stepsPath = join(base, "steps.json");
   const queuePath = join(base, "paths.json");
+  mkdirSync(join(base,'second'),{recursive:true});
   // the fixture values go into the steps; {{keyId}} stays for the drive to fill in at run time
   const values: Record<string,string> = {...v,...phaseFiles,wrongPath:fwd(wrongPath),proofPath:fwd(join(files,"fixture-proof.json"))};
   writeFileSync(stepsPath, JSON.stringify(steps()).replace(/\{\{(\w+)\}\}/g, (m, name: string) => values[name] ?? m));
   // every dialog in order: receive key (backup + 3 plain shares), the Box key's new password backup, the export
   writeFileSync(queuePath, JSON.stringify([
-    files, join(files, "cancelled.json"), "",
+    files, join(base,'second','copy.boxw'), join(files, "cancelled.json"), "",
     join(files, "receive-backup.json"), join(files, "share-1.json"), join(files, "share-2.json"), join(files, "share-3.json"),
     ...["sealed.json", "sealed-1.json", "sealed-2.json", "sealed-3.json", "wrong-password.json", "mismatch.json", "box-backup.json", "seal.tx.hex"].map(n => join(files,n)),
   ].map(fwd)));
@@ -299,6 +300,7 @@ export const waitingScreens: DriveStep[]=[{text:'Waiting for confirmation'},{sho
 
 const WALLET_FIXTURE = 'disposable journey wallet';
 const frames = (name:string):DriveStep[] => [{shot:name},...narrowShot(name)];
+export function restoreJourney(address:string):DriveStep[] { return [{wait:600},{text:'Set up your wallet'},{click:'Settings'},{click:'I understand that lost device'},{click:'Open my wallet'},{text:'A place for your first Box.'},{click:'Settings'},{text:'Locks after 15 minutes idle'},...frames('settings-backup-lock'),{click:'Restore from a backup'},{text:'Restore your wallet'},{click:'Choose a file…'},...frames('restore-1'),{click:'Continue'},{text:'Enter the password for this backup'},...frames('restore-2'),{fill:['Password','wrong disposable password']},{click:'Restore'},{text:'There is no reset. Try again, or use a copy of the backup you are sure about.'},...frames('restore-2-wrong'),{click:'Try again'},{fill:['Password',WALLET_FIXTURE]},{click:'Restore'},{text:'This computer now holds your wallet.'},{text:address},...frames('restore-3'),{click:'Open my wallet'},{text:'Your wallet'},{text:address}]; }
 export function unlockJourney():DriveStep[] { return [{text:'Unlock your wallet'},...frames('unlock'),{eval:`(async()=>{try {await window.boxsv.invoke('listBoxes')} catch(e){if(e.message==='The wallet is locked. Unlock it first; nothing was read or written.')return;}throw Error('Locked read was not refused as expected')})()`},{fill:['Password',WALLET_FIXTURE]},{click:'Unlock'},{text:'BACKUP IS UP TO DATE'}]; }
 function setupJourney():DriveStep[] { return [{text:'Set up your wallet'},{fill:['Password',WALLET_FIXTURE]},{fill:['Repeat password',WALLET_FIXTURE]},{click:'I understand that no one'},{click:'Continue'},{text:'Save your backup'},...frames('setup-2'),{click:'Save backup'},{text:'Your backup works'},...frames('setup-3'),{click:'Open my wallet'},...unlockJourney(),...frames('wallet')]; }
 function steps(): DriveStep[] {
@@ -311,6 +313,7 @@ function steps(): DriveStep[] {
     { click: "Open my wallet" },
     { text: "A place for your first Box." },
     {click:'Receive'},{text:'BoxSV needs your wallet first. Set up your wallet here.'},...frames('setup-1-redirect'),{eval:`(async()=>{const [w,k,b]=await Promise.all(['walletStatus','listKeys','listBoxes'].map(m=>window.boxsv.invoke(m)));if(w.exists||k.length||b.length)throw Error('Unexpected records before setup')})()`},...setupJourney(),{click:'BoxSV'},{text:'A place for your first Box.'},
+    {click:'Wallet'},{click:'Back up again'},{text:'Save a fresh copy'},...frames('backup-again'),{click:'Choose a folder…'},{click:'Save a fresh copy'},{text:'copy.boxw.'},...frames('backup-saved'),{click:'Done'},{text:'Last saved'},{click:'BoxSV'},
     { shot: "02-boxes-empty" },
     {click:'Find by chain ID'},{text:'Find a Box by its chain ID'},{shot:'chainid'},{fill:['0000…','ab']},{click:'Look up this Box'},{text:'This ID is incomplete'},{shot:'shortid'},{click:'← Back'},
     {click:'Find by chain ID'},{fill:['Name on this device','Field Notes']},{fill:['0000…','{{chainId}}']},{click:'Look up this Box'},{text:'Add Field Notes?'},{text:'This does not give you its key.'},{text:'Official fixture collection · Packed · '},paperType,{shot:'found'},...narrowShot('found'),
@@ -458,7 +461,7 @@ function steps(): DriveStep[] {
     { text: "Broadcasting to testnet is ON" },
     { text: "It never sends to mainnet" },
     { shot: "18-settings-on" },
-    {eval:`(()=>{const [ey,tag,edition]=document.querySelector('.installation>article').children;const gap=(a,b)=>Math.round(b.getBoundingClientRect().top-a.getBoundingClientRect().bottom);const got=[gap(ey,tag),gap(tag,edition),getComputedStyle(edition).color,getComputedStyle(document.querySelector('.settings-grid p.muted')).color];if(String(got)!==String([12,10,'rgb(156, 171, 159)','rgb(156, 171, 159)']))throw Error('Settings About metrics: '+JSON.stringify(got))})()`},
+    {eval:`(()=>{const [ey,tag,edition]=document.querySelector('.installation .tagline').parentElement.children;const gap=(a,b)=>Math.round(b.getBoundingClientRect().top-a.getBoundingClientRect().bottom);const got=[gap(ey,tag),gap(tag,edition),getComputedStyle(edition).color,getComputedStyle(document.querySelector('.settings-grid p.muted')).color];if(String(got)!==String([12,10,'rgb(156, 171, 159)','rgb(156, 171, 159)']))throw Error('Settings About metrics: '+JSON.stringify(got))})()`},
     { click: "Boxes" },
     { click: "fixture 1" },
     { text: "Not broadcast" },

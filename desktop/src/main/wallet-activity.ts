@@ -1,3 +1,11 @@
+export function onScreenLock(emitter: {
+  on(event: 'lock-screen', listener: () => void): unknown;
+  off(event: 'lock-screen', listener: () => void): unknown;
+}, lock: () => void) {
+  emitter.on('lock-screen', lock);
+  return () => { emitter.off('lock-screen', lock); };
+}
+
 type Schedule = (tick: () => void, ms: number) => () => void;
 const schedule: Schedule = (tick, ms) => {
   const timer = setInterval(tick, ms);

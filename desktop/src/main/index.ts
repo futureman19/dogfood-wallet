@@ -1,4 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, powerMonitor, session } from "electron";
+import { onScreenLock } from './wallet-activity';
 import { openWalletLifecycle } from './wallet-lifecycle';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -115,6 +116,7 @@ function publicError(error: unknown): { code: string; message: string } {
 let service: BoxsvService | null = null;
 let lifecycle: ReturnType<typeof openWalletLifecycle>;
 let chosenFolder: string | null = null;
+let backupDestination:string|null=null, restoreSource:string|null=null;
 let mainWindow: BrowserWindow | null = null;
 let writer: ExportWriter = () => {
   throw new BoxsvRefused("IO", "no export destination was chosen");
@@ -126,6 +128,17 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
   const win = mainWindow;
   switch (method) {
     case 'walletStatus': return lifecycle.status();
+    case 'restoreWallet': {
+      const counts = {boxes:service.listBoxes().length, records:service.ledgerStatus().entries.length};
+      const p = payload as ApiMap['restoreWallet']['req'];
+      return lifecycle.restore(p?.backupPath, p?.password, counts, Boolean(restoreSource && p?.backupPath === restoreSource));
+    }
+    case 'backupWallet': {
+      const p = payload as ApiMap['backupWallet']['req'];
+      if (!backupDestination || p?.path !== backupDestination) throw Error('Choose a destination for the backup.');
+      backupDestination=null;
+      return lifecycle.backupAgain(p?.path);
+    }
     case 'lockWallet': return lifecycle.lock();
     case 'unlockWallet': {
       const p = payload as ApiMap['unlockWallet']['req'];
@@ -200,17 +213,19 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
       const p = payload as ApiMap["pickOpenPath"]["req"];
       if (!win) return null;
       const scripted = scriptedPath();
-      if (scripted !== undefined) { if (p.folder) chosenFolder = scripted?.path ?? null; return scripted; }
+      if (scripted !== undefined) { if (p.folder) chosenFolder = scripted?.path ?? null; else restoreSource=scripted?.path??null; return scripted; }
       const picked = await dialog.showOpenDialog(win, { title: p.title, properties: [p.folder ? 'openDirectory' : 'openFile'], filters: p.filters });
       if (p.folder) chosenFolder = picked.canceled ? null : picked.filePaths[0] ?? null;
+      else restoreSource=picked.canceled?null:picked.filePaths[0]??null;
       return picked.canceled || !picked.filePaths[0] ? null : { path: picked.filePaths[0] };
     }
     case "pickSavePath": {
       const p = payload as ApiMap["pickSavePath"]["req"];
       if (!win) return null;
       const scripted = scriptedPath();
-      if (scripted !== undefined) return scripted;
+      if (scripted !== undefined) {backupDestination=scripted?.path??null;return scripted;}
       const picked = await dialog.showSaveDialog(win, { title: p.title, defaultPath: p.defaultName, filters: p.filters });
+      backupDestination=picked.canceled?null:picked.filePath??null;
       return picked.canceled || !picked.filePath ? null : { path: picked.filePath };
     }
     case "readTextFile": {
@@ -475,6 +490,7 @@ if (!gotLock) {
     if (startupFailed) throw new BoxsvRefused("STATE", startupFailed);
     service = openWallet(dataDir);
     lifecycle = openWalletLifecycle(dataDir, () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('boxsv:locked'); }, () => powerMonitor.getSystemIdleTime());
+    onScreenLock(powerMonitor, () => lifecycle.lock());
     mainWindow = createWindow();
     installExportWriter();
     if (SMOKE) await smoke();
