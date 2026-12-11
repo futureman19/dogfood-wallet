@@ -311,3 +311,30 @@ body.decision>main>article>.stub-name{position:absolute;left:30px;top:86px;width
 .form-panel .kv>div:first-child{border-top:0}
 .form-panel .kv dt{color:var(--fog)}
 .form-panel .kv dd{font-family:var(--mono);font-size:15px;word-break:break-all}
+
+/* BoxSV whole-app pages (first tranche) */
+/* The rail shell at narrow widths, where the rail is hidden: the mast, the content and the footer sit in the one
+   column that is left. Until now the content fell into a second, unnamed column and ran off the right edge at 420 px. */
+@media (max-width:980px){body{grid-template-columns:minmax(0,1fr)}.mast,.content,.foot{grid-column:1}}
+/* The Box mark on a dark panel: the brass tile with the seal number that the flow pages draw for a Box record */
+.box-seal{flex:none;width:52px;height:52px;border-radius:12px;background:linear-gradient(160deg,#E6C273,#C9A24A);color:var(--brass-ink);display:grid;place-items:center;font:600 26px/1 var(--serif)}
+.panel>.box-seal{margin:14px 0 12px}
+/* A long ID (a receive ID or a transaction ID is 64 characters): its box is wide enough for all of it,
+   and in a read-only box it wraps onto more lines instead of being cut off */
+.field .wrap{max-width:720px;font-size:15.5px}
+.field .value.wrap{white-space:normal;word-break:break-all;height:auto;min-height:44px;line-height:1.45;padding-top:10px;padding-bottom:10px}
+/* A note under a button row keeps a little air above it (inside a form panel it sat right against the buttons) */
+.form-panel .acts+aside,.form-panel .acts+p{margin-top:16px}
+/* Narrow (420 px): the mast takes two lines, a ticket keeps a slim stub and stacks its rows, its stamp goes,
+   a Box row puts its certificate line under the text, and the two side-by-side panels of the wallet and
+   settings pages stand one above the other (the short pill of the wallet page ran 6 px off the right edge) */
+@media (max-width:560px){
+  .mast{flex-wrap:wrap;height:auto;min-height:64px;padding-top:10px;padding-bottom:10px;row-gap:8px}
+  .vault-chip{white-space:nowrap}
+  .settings-grid{grid-template-columns:1fr}
+  .ticket.big{grid-template-columns:76px 1fr}
+  .ticket .kv>div,.form-panel .kv>div{grid-template-columns:1fr;gap:2px}
+  .ticket .stamp{display:none}
+  .row.box-row{grid-template-columns:52px minmax(0,1fr)}
+  .row.box-row>.state{grid-column:2;justify-self:start}
+}
