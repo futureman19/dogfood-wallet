@@ -176,17 +176,22 @@ bun test tools/g3-rehearsal
   (a 37 KB Box script is one script element); a node's standardness policy is not modelled. A
   transaction can be accepted here and still be refused by nodes.
 - **The node's exact answers.** The shapes read are the ones the wallet's adapter already parses, plus
-  `/address/{address}/unspent` as an array of `{ tx_hash, tx_pos, value }` rows (also read wrapped in
-  `result` or `unspent_outputs`, with optional `height`/`status`). The public documentation of that
-  route was not reachable while this was written, and nothing was sent to the real node.
+  the unspent list as a bare array of `{ height, tx_pos, tx_hash, value }` rows (also read wrapped in
+  `result` or `unspent_outputs`, with optional `status`). The route the harness asks,
+  `/address/{address}/unspent`, is no longer in the node's public documentation (which lists
+  `/unspent/all`); read-only, it still answered that bare array while this was written, and nothing was
+  sent to the node. Whether it also lists outputs that are not in a block is not known: such an output
+  is skipped either way, because the harness does not spend from a list it has not read back.
+  `WocReader.broadcast` posts `{"txhex": ...}`, which is what the node documents.
 - **Timing.** How long six confirmations take on the real testnet is not measured here: the tests
   simulate a block every minute. Each step also waits at least 2 seconds between two requests to the
   node, about 25 requests a step.
 
 ## The live rehearsal, for whoever runs it
 
-Nothing below was executed while this harness was built: no test opens a socket and no transaction
-was broadcast.
+No test opens a socket and no transaction was broadcast while this harness was built. The only
+requests sent to the node were four read-only GETs, to see whether the unspent route exists and what
+it answers.
 
 1. `bun install` at the repository root. Pick a workdir on a disk you trust and a password file you
    keep with the backups. Write your own passphrase into the password file first; if the file does not

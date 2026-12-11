@@ -21,7 +21,11 @@ export class FakeClock {
   };
 }
 
-export type UnspentShape = "array" | "result" | "unspent_outputs" | "height" | "status";
+/**
+ * How the node answers the unspent route. "legacy" is what it answered to `/address/<address>/unspent`
+ * when this was written (a bare array, `height` included); "all" is the documented `/unspent/all`.
+ */
+export type UnspentShape = "legacy" | "plain" | "result" | "all" | "unspent_outputs";
 
 export class FakeNode {
   readonly clock = new FakeClock(1_700_000_000_000);
@@ -32,7 +36,7 @@ export class FakeNode {
   readonly overrides: ((method: string, url: string, body?: string) => Response | undefined)[] = [];
   /** Rows added to the unspent answer of an address (decoys), in front of the node's own rows. */
   readonly extraUnspent = new Map<string, unknown[]>();
-  unspentShape: UnspentShape = "array";
+  unspentShape: UnspentShape = "legacy";
   /** A transaction in the mempool is left without its confirmation count (the other documented shape). */
   omitConfirmationsWhenUnconfirmed = false;
   blockMs = 60_000;
@@ -249,20 +253,22 @@ export class FakeNode {
     own.reverse();
     const rows = [...(this.extraUnspent.get(address) ?? []), ...own] as Record<string, unknown>[];
     const plain = rows.map((row) => ({ tx_hash: row.tx_hash, tx_pos: row.tx_pos, value: row.value }));
+    const withHeight = rows.map((row) => ({ tx_hash: row.tx_hash, tx_pos: row.tx_pos, value: row.value, height: row.height }));
+    const confirmed = (row: Record<string, unknown>): boolean => typeof row.height === "number" && row.height >= 1;
     switch (this.unspentShape) {
-      case "array":
+      case "legacy":
+        return withHeight;
+      case "plain":
         return plain;
       case "result":
         return { result: plain, error: "" };
+      case "all":
+        return {
+          address, script: `00${hash160}`, error: "",
+          result: rows.map((row) => ({ ...row, isSpentInMempoolTx: false, status: confirmed(row) ? "confirmed" : "unconfirmed" })),
+        };
       case "unspent_outputs":
         return { unspent_outputs: rows.map((row) => ({ ...row })) };
-      case "height":
-        return rows.map((row) => ({ ...row }));
-      case "status":
-        return rows.map((row) => ({
-          tx_hash: row.tx_hash, tx_pos: row.tx_pos, value: row.value,
-          status: row.status ?? ((typeof row.height === "number" && row.height >= 1) ? "confirmed" : "unconfirmed"),
-        }));
     }
   }
 }

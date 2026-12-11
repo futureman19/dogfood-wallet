@@ -191,7 +191,9 @@ test("the lost-device drill: with the backups and the password only, the next mo
       genesisTxid: deposit, box: { txid: claim, vout: 0 }, lines: { amy: null, ben: { startGen: "3" } }, nextStep: 5, pending: null,
     });
     expect(h.state().transactions.map((tx) => tx.step)).toEqual([1, 2, 3, 4]);
-    // And the next move is made: the first key of ben's line, which starts at generation 3.
+    // And the next move is made: the first key of ben's line, which starts at generation 3. From here the
+    // node answers the unspent route in its other documented shape (/unspent/all): the same move is made.
+    h.node.unspentShape = "all";
     expect(await h.step("ben", "open", "--genesis", deposit)).toBe(0);
     expect(h.node.posts()).toBe(6);
     const row = h.rows().at(-1)!;

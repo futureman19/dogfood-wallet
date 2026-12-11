@@ -149,6 +149,15 @@ test("the unspent answer is read in each shape the node has used, and refused wh
   expect(parseUnspentRows([{ ...row, status: "confirmed" }])).toEqual([{ ...plain, confirmed: true }]);
   expect(parseUnspentRows([{ ...row, status: "unconfirmed" }])).toEqual([{ ...plain, confirmed: false }]);
   expect(parseUnspentRows([{ ...row, isSpentInMempoolTx: true }])).toEqual([{ ...plain, spentInMempool: true }]);
+  // The two answers the node gave to a read-only request while this was written (field names and types
+  // as answered; the transaction id is a made-up one).
+  const seen = { height: 861499, tx_pos: 1, tx_hash: row.tx_hash, value: 154 };
+  expect(parseUnspentRows([seen])).toEqual([{ ...plain, vout: 1, value: 154n, confirmed: true }]);
+  expect(parseUnspentRows({
+    address: "1L2F8wYxTRagCZLnsm2engg8ngGECSeuE5", script: "b3005d46", error: "",
+    result: [{ ...seen, isSpentInMempoolTx: false, status: "confirmed" }],
+  })).toEqual([{ ...plain, vout: 1, value: 154n, confirmed: true }]);
+  expect(parseUnspentRows({ address: "mpuq4rcmKJdEFbiFTHwe4GnroJZHEWf8Fq", script: "a32ee9f1", result: [], error: "" })).toEqual([]);
   expect(parseUnspentRows([])).toEqual([]);
   const malformed: unknown[] = [
     null, {}, "[]", { result: [] , error: "boom" }, { unspent_outputs: "none" }, [null], ["row"],
