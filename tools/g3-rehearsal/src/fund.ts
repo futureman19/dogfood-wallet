@@ -1,9 +1,10 @@
 // The fee input: the largest CONFIRMED P2PKH output of the wallet's own key, and the one plain
 // transaction of the rehearsal (the fund-split payment).
 //
-// WhatsOnChain's `/address/{address}/unspent` is "a combined, ordered list of both confirmed and
-// unconfirmed UTXOs". So the list alone is never trusted to spend from. Every candidate is read back
-// from its transaction before it is used, and skipped, with the reason printed, when it is
+// The unspent list may mix outputs that are in a block with ones that are not (the node's `/unspent/all`
+// says it does; `/address/{address}/unspent` answered with block heights when this was written). So
+// the list alone is never trusted to spend from. Every candidate is read back from its transaction
+// before it is used, and skipped, with the reason printed, when it is
 //   - a 1-sat output (never a fee input),
 //   - not a P2PKH output of this very key: the output's script is checked byte for byte against the
 //     key's hash160 with `isP2pkh`, so a Box-shaped output (the Box itself is an output of this

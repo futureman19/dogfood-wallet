@@ -203,8 +203,9 @@ export async function fetchUnspent(fetch: FetchLike, address: string): Promise<u
 
 /**
  * The rows of an unspent answer. WhatsOnChain has answered this route in more than one shape (a bare
- * array is what this repository's other callers read; older documents wrap the rows in `result`, and a
- * wallet-shaped answer wraps them in `unspent_outputs`), so all three are read and anything else is
+ * array is what the node answered when this was written and what this repository's other callers
+ * read; its documented `/unspent/all` wraps the rows in `result`, and the brief's shape in
+ * `unspent_outputs`), so all three are read and anything else is
  * refused. One malformed row refuses the whole answer: a list that cannot be read is not a list to spend from.
  */
 export function parseUnspentRows(body: unknown): UnspentRow[] {
