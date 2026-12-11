@@ -5,6 +5,7 @@ import { ErrorBox } from "./ui";
 import { DeskShell } from "./DeskShell";
 import type {WalletView} from '../../shared/api';
 import {WalletSetup, WalletUnlock} from './screens/WalletSetup';
+import {WalletFiles} from './screens/WalletFiles';
 import {WalletHome} from './screens/WalletHome';
 import { Safety } from './screens/Safety';
 import { FirstRun } from "./screens/FirstRun";
@@ -17,7 +18,7 @@ import { SettingsScreen } from "./screens/SettingsScreen";
 import { ComingSoon, soonTitles, isSoon, type SoonPage } from './screens/ComingSoon';
 
 export type Screen =
-  | { name: 'wallet'|'safety'|'agents'|'boxes'|'settings'|SoonPage }
+  | { name: 'wallet'|'backup-wallet'|'restore-wallet'|'safety'|'agents'|'boxes'|'settings'|SoonPage }
   | { name: "import"; chain?: boolean }
   | { name: "box"; boxId: string; ticket?: boolean }
   | { name: "action"; boxId: string; action: BoxAction }
@@ -56,6 +57,7 @@ export function App() {
 
   if (fatal) return <div className="center"><ErrorBox error={fatal} /></div>;
   if (!settings || !info || !wallet) return <div className="center muted">Opening the wallet…</div>;
+  const walletSection=['wallet','backup-wallet','restore-wallet'].includes(screen.name);
   const setup=screen.name==='wallet'&&(!wallet.exists||proof);
   const locked=wallet.exists&&!wallet.unlocked&&!setup;
 
@@ -65,8 +67,8 @@ export function App() {
 
   return (
     <Nav.Provider value={{ go, settings, reloadSettings: loadSettings, refreshBoxes: () => setBoxesTick((t) => t + 1), boxesTick }}>
-      <DeskShell ready={!locked&&!proof} section={screen.name==='wallet'?'Wallet':isSoon(screen.name)?soonTitles[screen.name]:screen.name==='settings'?'Settings':screen.name==='agents'?'Agents':screen.name==='safety'?'Safety':'BoxSV'} onSection={name=>{visit(i=>i+1);go({name})}} collection={nav} broadcast={settings.allowBroadcast}>
-          {!locked&&!setup&&!isSoon(screen.name) && <nav className="subnav" aria-label="BoxSV" hidden={!settings.firstRunAcknowledgedAt || ['wallet','agents','settings','safety'].includes(screen.name)}>
+      <DeskShell ready={!locked&&!proof} section={walletSection?'Wallet':isSoon(screen.name)?soonTitles[screen.name]:screen.name==='settings'?'Settings':screen.name==='agents'?'Agents':screen.name==='safety'?'Safety':'BoxSV'} onSection={name=>{visit(i=>i+1);go({name})}} collection={nav} broadcast={settings.allowBroadcast}>
+          {!locked&&!setup&&!isSoon(screen.name) && <nav className="subnav" aria-label="BoxSV" hidden={!settings.firstRunAcknowledgedAt || walletSection || ['agents','settings','safety'].includes(screen.name)}>
             {tabs.filter(([,s])=>s.name!=='settings').map(([label, s]) => (
               <button key={s.name} aria-current={active(s) ? 'page' : undefined} className={active(s) ? "active" : ""} onClick={() => go(s)}>
                 {label}
@@ -74,7 +76,7 @@ export function App() {
             ))}
           </nav>}
 
-          {setup ? <WalletSetup redirect={redirect} onProof={v=>{setProof(true);setWallet(v);}} onOpen={()=>setProof(false)}/> : locked ? <WalletUnlock onUnlock={setWallet}/> : screen.name==='wallet' ? <WalletHome backup={wallet.backup} folder={wallet.backup?.folder??null}/> : !settings.firstRunAcknowledgedAt ? (
+          {setup ? <WalletSetup redirect={redirect} onProof={v=>{setProof(true);setWallet(v);}} onOpen={()=>setProof(false)}/> : locked ? <WalletUnlock onUnlock={setWallet}/> : screen.name==='backup-wallet'||screen.name==='restore-wallet' ? <WalletFiles key={screen.name} backup={screen.name==='backup-wallet'} wallet={wallet} update={setWallet} done={()=>go({name:'wallet'})}/> : screen.name==='wallet' ? <WalletHome address={wallet.address} backup={wallet.backup} folder={wallet.backup?.folder??null}/> : !settings.firstRunAcknowledgedAt ? (
             <FirstRun />
           ) : screen.name === 'safety' || screen.name==='agents' ? <Safety key={screen.name+sectionVisit} initial={screen.name}/> : screen.name === "boxes" ? (
             <Boxes key={sectionVisit} />

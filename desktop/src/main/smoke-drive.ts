@@ -87,7 +87,7 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
           const focus:Record<string,string> = {'receive-proof':'details[open]', 'current-proof':'details[open]', 'current-strict':'.infobox:last-of-type', 'attention':'.box-tiles:last-child', 'copied':'[data-receiving-id]', 'wrong':'[role=alert]', 'missing':'[role=alert]', 'foreign':'[role=alert]'};
           if (focus[step.shot]) await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(focus[step.shot])})?.scrollIntoView({block:'center'})`);
           else if (step.shot.endsWith('-actions')) await win.webContents.executeJavaScript("document.querySelector('button[data-action]')?.closest('.panel')?.scrollIntoView()");
-          else if (!['handover','saved','applied','race','quarantine'].includes(step.shot) && !step.shot.startsWith('19-') && !step.shot.startsWith('20-')) await win.webContents.executeJavaScript("document.querySelector('#desk-main')?.scrollTo(0,0)");
+          else if (!['handover','saved','applied','race','quarantine','settings-backup-lock-narrow'].includes(step.shot) && !step.shot.startsWith('19-') && !step.shot.startsWith('20-')) await win.webContents.executeJavaScript("document.querySelector('#desk-main')?.scrollTo(0,0)");
           await sleep(350);
           mkdirSync(shotDir, { recursive: true });
           const image = await win.capturePage();

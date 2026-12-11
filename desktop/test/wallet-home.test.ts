@@ -3,9 +3,11 @@ import { readFileSync } from 'node:fs';
 
 const source = readFileSync(new URL('../src/renderer/src/screens/WalletHome.tsx', import.meta.url), 'utf8');
 const panel = source.split('<article className="panel">')[1]!.split('</article>')[0]!;
-const [row, details] = panel.trim().split('{backup !== null &&');
+const action = `<button onClick={()=>go({name:'backup-wallet'})}>Back up again</button>`;
+const [row, details] = panel.trim().split(action)[0]!.split('{backup !== null &&');
 
-test('no backup record leaves only the Backup row and waiting pill', () => {
+test('no backup record leaves the Backup row, waiting pill and backup action', () => {
+  expect(panel.trim()).toEndWith(action);
   expect(row!.trim()).toMatch(/^<div className="ey-row"><span className="ey">Backup<\/span><span className=\{'state ' \+ \(backup\?\.changesBehind === 0 \? 'ok' : 'wait'\)\}>\{!backup \? 'No backup on record' : [^<]+<\/span><\/div>$/);
   expect(details!.trim()).toEndWith('</>}');
 });

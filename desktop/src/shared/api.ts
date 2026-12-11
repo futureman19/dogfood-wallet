@@ -13,6 +13,8 @@ export interface ApiMap {
   walletStatus: {req:void;res:WalletView};
   setupWallet: {req:{password:string;folder:string};res:{status:WalletView}|{failure:{heading:string;warning:string;advice:string|null;action:string|null}}};
   unlockWallet: {req:{password:string};res:WalletView};
+  backupWallet: {req:{path:string};res:{savedAt:string;path:string;changesBehind:number}};
+  restoreWallet: {req:{backupPath:string;password:string};res:{status:WalletView;boxes:number}|{wrongPassword:true}|{refusal:string}};
   lockWallet: {req:void;res:WalletView};
   fixtureRules:{req:void;res:import('./safety').Rules};
   fixtureDecision:{req:{action:import('./safety').RuleAction; revision:number};res:import('./safety').Rules};
@@ -52,7 +54,7 @@ export interface ApiMap {
 }
 
 export type ApiMethod = keyof ApiMap;
-export type WalletView = {exists:boolean;unlocked:boolean;backup:null|{savedAt:string;path:string;folder:string;changesBehind:number}};
+export type WalletView = {exists:boolean;unlocked:boolean;address:string|null;backup:null|{savedAt:string;path:string;folder:string;changesBehind:number}};
 export type ApiRequest<M extends ApiMethod> = ApiMap[M]["req"];
 export type ApiResponse<M extends ApiMethod> = ApiMap[M]["res"];
 
@@ -66,7 +68,7 @@ export interface BridgeError extends Error {
 }
 
 export const API_METHODS: readonly ApiMethod[] = [
-  'walletStatus','setupWallet','unlockWallet','lockWallet',
+  'walletStatus','setupWallet','unlockWallet','lockWallet','backupWallet','restoreWallet',
   'fixtureRules','fixtureDecision','previewBoxFromChain',
   "info", "settings", "acknowledgeFirstRun", "setAllowBroadcast", "importBox", "importBoxFromChain", "listBoxes", "boxDetail", "setBoxLabel", "forgetBox", "listKeys",
   "prepareReceive", "backupBox", "planAction", "signAction", "exportSigned", "archivedBytes", "applyConfirmedMove", "sendNow", "applyAfterConfirmation", "ledgerStatus",
