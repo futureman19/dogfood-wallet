@@ -57,13 +57,13 @@ Baseline: `main` at `3ff7fbe`. [Wallet capabilities and limits](../../../README.
 
 ## BoxSV in the whole wallet · first tranche
 
-The approved buyer designs in `../mockups/` ported into the whole-app shell: their words and page logic, not their look. The BoxSV row of the rail opens `boxsv-boxes.html` from every page. [What was applied](FIDELITY.md).
+The approved buyer designs in `../mockups/` ported into the whole-app shell: their words and page logic, not their look. The BoxSV row of the rail opens `boxsv-boxes.html` from every page. [What was applied](FIDELITY.md). From tranche 1.1 a Box made by BoxSV shows its cover, and the example Box of the flow is Iceland.
 
 | Screen | Pages | What they say |
 |---|---|---|
-| Collection | [boxsv-boxes](boxsv-boxes.html) | This wallet’s Boxes with state, sats held and certificate line; a second group, To locate. |
+| Collection | [boxsv-boxes](boxsv-boxes.html) | This wallet’s Boxes with their cover, state, sats held and certificate line; a Box with no cover keeps the brass mark; a second group, To locate. |
 | Collection · empty | [boxsv-boxes-empty](boxsv-boxes-empty.html) | No Boxes yet: Get a receive ID, or Locate a Box. Nothing to back up per Box. |
-| Box · sealed | [boxsv-box](boxsv-box.html) | Field Notes, seal 1 unbroken, what it holds, the certificate; Open, List for sale, Transfer, Add BSV, Forget. |
+| Box · sealed | [boxsv-box](boxsv-box.html) | Iceland, its cover on top, seal 1 unbroken, what it holds, the certificate; Open, List for sale, Transfer, Add BSV, See in 3D on boxsv.com, Forget. |
 | Box · for sale | [boxsv-box-listed](boxsv-box-listed.html) | The same Box at 2,500 sats; Take off sale in place of List for sale. |
 | Box · open | [boxsv-box-open](boxsv-box-open.html) | Seal 1 broken on Dec 10, what was inside; Withdraw BSV, or pack and reseal as seal 2. |
 | Get a receive ID | [boxsv-receive](boxsv-receive.html) | The receive ID of this wallet, Copy, and nothing to back up per Box. |
@@ -77,7 +77,7 @@ The approved buyer designs in `../mockups/` ported into the whole-app shell: the
 | Move · withdraw | [boxsv-move-withdraw](boxsv-move-withdraw.html) | An amount out of an open Box, into this wallet. |
 | Move · reseal | [boxsv-move-reseal](boxsv-move-reseal.html) | What is left goes under seal 2. |
 | Move · add | [boxsv-move-add](boxsv-move-add.html) | An amount from this wallet into a sealed Box. |
-| Move · buy | [boxsv-move-buy](boxsv-move-buy.html) | Price plus fee, 77,194 sats in total; no key sentence. |
+| Move · buy | [boxsv-move-buy](boxsv-move-buy.html) | Buy Japan, a Box of another wallet: price plus fee, 77,194 sats in total; no key sentence. |
 | Send | [boxsv-send](boxsv-send.html) | Send this move? Send now, or Not yet. |
 | Waiting | [boxsv-waiting](boxsv-waiting.html) | Sent. Waiting for the network. One button: Check the chain. |
 | Done | [boxsv-applied](boxsv-applied.html) | Done. The Box moved. Back to this Box. |
@@ -85,3 +85,4 @@ The approved buyer designs in `../mockups/` ported into the whole-app shell: the
 | Not sent | [boxsv-unavailable](boxsv-unavailable.html) | The chain could not be read. Nothing was sent; the signed move stays in this wallet. |
 | Certificate | [boxsv-certificate](boxsv-certificate.html) | Box 14 of 201: this certificate checks out. |
 | Certificate · failed | [boxsv-certificate-bad](boxsv-certificate-bad.html) | This certificate did not check out. Do not treat this Box as official. |
+| Cover art | [`boxsv-art/`](boxsv-art/README.md) | The five cover pictures of the example Boxes: the source, its sha256 and the manifest sentence for each. A cover is promotional illustration. |
