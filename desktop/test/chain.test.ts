@@ -46,11 +46,13 @@ class SendReader extends ScriptedReader {
   }
 }
 const reader = new SendReader();
+function feePoint(hex:string, sep=':'){const input=Transaction.fromHex(hex).inputs[1]!;return `${input.sourceTXID}${sep}${input.sourceOutputIndex}`;}
 let clock = new Date("2026-12-08T00:00:00.000Z");
 const genesis = new Map<string, { txid: string; txHex: string }>();
 
 function feeInput(n: number): FeeInputRequest {
   const utxo = feeUtxo(20_000, n);
+  reader.spent.set(`${utxo.source.id('hex')}:0`,UNSPENT);
   return { fundingTxHex: utxo.source.toHex(), outputIndex: 0, wif: utxo.key.toWif(), ...QUOTE };
 }
 
@@ -89,6 +91,7 @@ function spendingOf(txid: string, vout: number): string {
 async function move(boxId: string, action: BoxAction, targetKeyId: string, password: string, n: number, extra: Partial<PlanRequest> = {}) {
   const plan = await service.planAction({ boxId, action, targetKeyId, fee: feeInput(n), ...extra });
   expect(plan.canSign).toBe(true);
+  const point=service.boxDetail(boxId).outpoint;reader.spent.set(`${point.txid}:${point.vout}`,UNSPENT);
   const signed = await service.signAction({ planId: plan.planId, fee: feeInput(n), password });
   const exported = await service.exportSigned(boxId, exporter(`${action}-${n}`));
   const archived = service.archivedBytes(boxId)!;
@@ -321,7 +324,8 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
           const answer = await refusal(() => instance.sendNow(BOX_A));
           const sent = decision === 'unspent';
           expect(answer?.message).toBe(sent ? undefined : decision === 'spent' ? 'Nothing was sent. This Box has already moved.' : "Nothing was sent. The chain's answer was not clear, so this wallet did not send.");
-          expect(calls).toEqual(status === -1 ? [] : [`GET https://api.whatsonchain.com/v1/bsv/test/tx/${txid}/${vout}/spent`, ...(sent ? ['POST https://api.whatsonchain.com/v1/bsv/test/tx/raw'] : [])]);
+          const feeGet=`GET https://api.whatsonchain.com/v1/bsv/test/tx/${feePoint(first.txHex,'/')}/spent`;
+          expect(calls).toEqual(status === -1 ? [] : [`GET https://api.whatsonchain.com/v1/bsv/test/tx/${txid}/${vout}/spent`, ...(sent ? [feeGet,'POST https://api.whatsonchain.com/v1/bsv/test/tx/raw'] : [])]);
           expect(waits, 'no retry or wait timer').toBe(0);
           expect(sends).toEqual(sent ? [first.txHex] : []);
           expect(legacy.calls).toEqual([]);
@@ -330,7 +334,7 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
             retryPress = true;
             const pre = calls.length;
             expect((await instance.sendNow(BOX_A)).outcome).toBe('accepted');
-            expect(calls.slice(pre)).toEqual([`GET https://api.whatsonchain.com/v1/bsv/test/tx/${txid}/${vout}/spent`,'POST https://api.whatsonchain.com/v1/bsv/test/tx/raw']);
+            expect(calls.slice(pre)).toEqual([`GET https://api.whatsonchain.com/v1/bsv/test/tx/${txid}/${vout}/spent`,feeGet,'POST https://api.whatsonchain.com/v1/bsv/test/tx/raw']);
             expect(sends).toEqual([first.txHex]);
           }
         } finally { instance.close(); }
@@ -340,12 +344,19 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
 
   test("with the switch ON the EXPORTED bytes are sent once, and the watch starts as pending", async () => {
     service.setAllowBroadcast(true);
+    const feeKey = feePoint(first.txHex);
+    reader.spent.set(feeKey,spentBy('ef'.repeat(32)));
+    const blocked=await refusal(()=>service.sendNow(BOX_A));
+    expect(blocked?.message).toContain('coin that pays the fee was already spent');
+    expect(reader.broadcasts).toEqual([]);
+    expect(service.boxDetail(BOX_A).pending!.watch).toBeNull();
+    reader.spent.set(feeKey,UNSPENT);
     const before = reader.calls.length;
     reader.broadcastAnswer = { txid: first.txid };
     const result = await service.sendNow(BOX_A);
     expect(reader.broadcasts).toEqual([first.txHex]);
     const { txid, vout } = service.boxDetail(BOX_A).outpoint;
-    expect(reader.calls.slice(before)).toEqual([`spent ${txid}:${vout}`, "broadcast"]);
+    expect(reader.calls.slice(before)).toEqual([`spent ${txid}:${vout}`, `spent ${feePoint(first.txHex)}`, "broadcast"]);
     expect(result).toMatchObject({ boxId: BOX_A, txid: first.txid, outcome: "accepted", broadcastAt: clock.toISOString(), watch: { status: "pending", terminal: false, confirmations: null, height: null, steps: 0, failure: null } });
     expect(result.note).toMatch(/NOT confirmed yet/);
     const pending = service.boxDetail(BOX_A).pending!;
@@ -424,7 +435,7 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
     reader.spent.set(outpoint, UNSPENT);
     reader.broadcastAnswer = { txid: m.signed.txid };
     const result = await service.sendNow(BOX_A);
-    expect(reader.calls.slice(press)).toEqual([`spent ${outpoint}`, `spent ${outpoint}`, 'broadcast']);
+    expect(reader.calls.slice(press)).toEqual([`spent ${outpoint}`, `spent ${outpoint}`, `spent ${feePoint(m.txHex)}`, 'broadcast']);
     expect(result.outcome).toBe("accepted");
     expect(reader.broadcasts).toEqual([first.txHex, m.txHex]);
     // a racer's transaction spent the Box first
@@ -473,6 +484,7 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
 
   test("Box B: signed but NOT exported sends nothing; a REFUSED send leaves the file exported; an UNCLEAR send starts the watch", async () => {
     const plan = await service.planAction({ boxId: BOX_B, action: "seal", targetKeyId: next3, manifestHash: fixtureHash("desktop-chain-manifest"), fee: feeInput(940) });
+    reader.spent.set(`${service.boxDetail(BOX_B).outpoint.txid}:0`,UNSPENT);
     const signed = await service.signAction({ planId: plan.planId, fee: feeInput(940), password: "pw-b" });
     // signed but not exported: nothing leaves this wallet before the owner holds a copy
     const notExported = await refusal(() => service.applyConfirmedMove(BOX_B));
@@ -503,6 +515,7 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
       cpSync(dataDir, fork, { recursive: true });
       const other = new SendReader();
       other.spent.set(unspentKey, UNSPENT);
+      other.spent.set(feePoint(m.txHex), UNSPENT);
       let atHandoff;
       other.broadcast = async () => {
         atHandoff = diskPending(fork);

@@ -136,7 +136,7 @@ test("the fee input is the largest confirmed P2PKH output of the wallet's own ke
       expect(choice.skipped.map(why)).toEqual(["not this key's P2PKH", "not this key's P2PKH", "not in a block", "another value than the list said", "unreadable"]);
       expect(choice.skipped[0]).toContain(`${S(boxShaped.txid)}:0 (5000000 sats): not a P2PKH output of this key`);
       expect(choice.skipped[1]).toContain(`${S(stranger.txid)}:0 (1500000 sats): not a P2PKH output of this key`);
-      expect(choice.skipped[2]).toContain(`${S(unconfirmed.txid)}:0 (1100000 sats): not in a block yet`);
+      expect(choice.skipped[2]).toContain(`${S(unconfirmed.txid)}:0 (1100000 sats): known to the node, not in a block yet`);
       expect(choice.skipped[3]).toBe(`${S(lying.txid)}:0 (990000 sats): the output carries 2000 sats`);
       expect(choice.skipped[4]).toContain(`${S(fakeTxid("unknown"))}:0 (950000 sats): its transaction could not be read (`);
       h.node.overrides.length = 0;
@@ -425,7 +425,7 @@ test("a step that is not applied when its watch times out stays pending, and the
     h.node.omitConfirmationsWhenUnconfirmed = true;
     expect(await h.step("issuer", "deposit", "--watch-timeout", "180")).toBe(1);
     const out = h.lastOut();
-    expect(out).toContain("watch: pending: Seen: the node knows the deposit, which is not in a block yet.");
+    expect(out).toContain("watch: pending: Seen: the deposit is known to the node, not in a block yet.");
     expect(out).toContain("of the 6 confirmations needed.");
     expect(h.lastErr()).toContain("stopped at (i): the watch timeout (--watch-timeout) passed and the transaction");
     expect(h.lastErr()).toContain("It is NOT sent again. Run status later, or this command again: the next step waits until it is applied");

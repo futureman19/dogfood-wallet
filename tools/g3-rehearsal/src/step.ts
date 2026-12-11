@@ -140,7 +140,7 @@ export async function stepCommand(args: StepArgs, io: Io): Promise<Result> {
         stop("d", `the chain does not answer that the Box output ${shortId(box.txid)}:${box.vout} is unspent (answer: ${spend})${hint}. Nothing was signed`);
       }
       const status = await session.node.reader.txStatus(box.txid);
-      if (!status.confirmed) stop("d", `the transaction holding the Box (${shortId(box.txid)}) is not in a block yet. Nothing was signed`);
+      if (!status.confirmed) stop("d", `the transaction holding the Box (${shortId(box.txid)}) is ${status.exists?'known to the node, not in a block yet':'not known to the node'}. Nothing was signed`);
       const confirmations = status.confirmations ?? 0;
       if (confirmations < min) {
         stop("d", `the transaction holding the Box has ${confirmations} confirmation${confirmations === 1 ? "" : "s"}; ${min} are needed before anything is signed. Nothing was signed`);

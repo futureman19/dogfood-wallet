@@ -1,4 +1,14 @@
 import type { Transaction } from "@bsv/sdk";
+import type {PreSendReader} from '../../../src/boxsv/woc';
+
+export async function feeRefusal(reader:Partial<PreSendReader>|null|undefined, txid:string, vout:number):Promise<string|null> {
+  try {
+    const status=await reader?.outpointSpendStatus?.(txid,vout);
+    if(status==='unspent') return null;
+    if(status==='spent') return 'The coin that pays the fee was already spent.';
+  } catch { /* An unavailable reader is not proof. */ }
+  return 'The chain could not say whether the coin that pays the fee is unspent.';
+}
 import { isHex32, toHex } from "../../../src/boxsv/core/bytes";
 import { DEFAULT_MIN_CONFIRMATIONS, parseChainTransaction, shortId, type ChainReader } from "../../../src/boxsv/core/chain";
 import { parseBoxScript, type BoxState, type BoxTemplate } from "../../../src/boxsv/core/state";
@@ -281,10 +291,11 @@ export async function checkBeforeSign(
     // 3. It is in a block, with enough confirmations.
     step = "confirmations";
     const min = minConfirmationsOf(options);
-    const confirmations = confirmationsOf(await chain.txStatus(txid));
+    const status = await chain.txStatus(txid);
+    const confirmations = confirmationsOf(status);
     if (confirmations < min) {
       refuse("confirmations", confirmations === 0
-        ? `The transaction that holds the Box (${shortId(txid)}) is not in a block yet, and ${count(min)} are needed: nothing is signed until then.`
+        ? `The transaction that holds the Box (${shortId(txid)}) ${status.exists?'is known to the node, not in a block yet':'is not in a block yet'}, and ${count(min)} are needed: nothing is signed until then.`
         : `The transaction that holds the Box (${shortId(txid)}) has ${count(confirmations)}, and ${min} are needed: nothing is signed until then.`);
     }
 

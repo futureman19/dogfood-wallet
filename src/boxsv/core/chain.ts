@@ -60,7 +60,7 @@ export interface TxStatus {
   exists: boolean;
   /** The transaction is in a block. */
   confirmed: boolean;
-  height?: number;
+  height?: number | null;
   /** Present, and at least 1, when confirmed. */
   confirmations?: number;
 }
@@ -257,10 +257,11 @@ function checkTxStatus(value: unknown): TxStatus {
   const status = value as Partial<TxStatus> | null | undefined;
   if (!status || typeof status !== "object" || typeof status.exists !== "boolean" || typeof status.confirmed !== "boolean") throw new Malformed("not a transaction status");
   if (status.confirmed && !status.exists) throw new Malformed("a transaction that does not exist cannot be confirmed");
+  if (status.exists && !status.confirmed && status.height === null && status.confirmations === 0) return {exists:true, confirmed:false, height:null, confirmations:0};
   if (status.height !== undefined && (typeof status.height !== "number" || !Number.isSafeInteger(status.height) || status.height < 0)) throw new Malformed("the block height is not a non-negative integer");
   if (status.confirmations !== undefined && (typeof status.confirmations !== "number" || !Number.isSafeInteger(status.confirmations) || status.confirmations < 1)) throw new Malformed("the confirmations are not a positive integer");
   if (status.confirmed) {
-    if (status.height === undefined || status.confirmations === undefined) throw new Malformed("a confirmed transaction has a block height and a confirmation count");
+    if (status.height == null || status.confirmations === undefined) throw new Malformed("a confirmed transaction has a block height and a confirmation count");
     return { exists: true, confirmed: true, height: status.height, confirmations: status.confirmations };
   }
   if (status.height !== undefined || status.confirmations !== undefined) throw new Malformed("an unconfirmed transaction carries block data");
@@ -522,7 +523,7 @@ export async function watchSpend(reader: ChainReader, state: WatchState, options
     const seen: WatchState = { ...current, status: "seen", seenAt: current.seenAt ?? now, missingSince: null, height: status.height ?? null, confirmations };
     const waiting = status.confirmed
       ? `Seen, and in a block at height ${status.height}: ${confirmations} of the ${current.config.minConfirmations} confirmations needed.`
-      : "Seen: the Box outpoint is spent by the signed transaction, which is not in a block yet.";
+      : "Seen: the Box outpoint is spent by the signed transaction. It is known to the node, not in a block yet.";
     return settle(seen, now, { kind: current.status === "seen" ? "waiting" : "advanced" }, waiting);
   }
 
@@ -540,7 +541,7 @@ export async function watchSpend(reader: ChainReader, state: WatchState, options
         `The Box outpoint ${outpoint} is spent, the chain does not say by whom, and the signed transaction ${shortId(current.txid)} is not on the chain. An unanswered question decides nothing; check again.`);
     }
     return settle({ ...current, missingSince: null }, now, { kind: "unreadable" },
-      `The Box outpoint ${outpoint} is spent, but the chain does not say by whom, and the signed transaction ${shortId(current.txid)} ${status.confirmed ? `is in a block with ${confirmations} of the ${current.config.minConfirmations} confirmations needed` : "is known to the chain, not in a block yet"}. The step is not marked seen until the chain says who spent the Box; nothing changed.`);
+      `The Box outpoint ${outpoint} is spent, but the chain does not say by whom, and the signed transaction ${shortId(current.txid)} ${status.confirmed ? `is in a block with ${confirmations} of the ${current.config.minConfirmations} confirmations needed` : "is known to the node, not in a block yet"}. The step is not marked seen until the chain says who spent the Box; nothing changed.`);
   }
 
   if (spent) {
@@ -551,7 +552,7 @@ export async function watchSpend(reader: ChainReader, state: WatchState, options
           `The chain reports the signed transaction ${shortId(current.txid)} in a block, and the Box outpoint ${outpoint} as unspent. The two answers disagree; nothing was decided.`);
       }
       return settle({ ...current, missingSince: null }, now, { kind: "waiting" },
-        `The signed transaction ${shortId(current.txid)} is known to the chain but not in a block, and the Box outpoint ${outpoint} is not reported as spent yet (the index lags behind). Nothing changed.`);
+        `The signed transaction ${shortId(current.txid)} is known to the node, not in a block yet, and the Box outpoint ${outpoint} is not reported as spent yet (the index lags behind). Nothing changed.`);
     }
     // Known to be absent, and the outpoint known to be unspent.
     const missingSince = current.missingSince ?? now;
@@ -568,7 +569,7 @@ export async function watchSpend(reader: ChainReader, state: WatchState, options
   const unchecked = `the Box outpoint ${outpoint} could not be checked (${spentError})`;
   if (status.exists) {
     return settle({ ...current, missingSince: null }, now, { kind: "unreadable" },
-      `The signed transaction ${shortId(current.txid)} is ${status.confirmed ? `in a block with ${confirmations} of the ${current.config.minConfirmations} confirmations needed` : "known to the chain, not in a block yet"}, but ${unchecked}. The step is not marked seen until the chain says who spent the Box; nothing changed.`);
+      `The signed transaction ${shortId(current.txid)} is ${status.confirmed ? `in a block with ${confirmations} of the ${current.config.minConfirmations} confirmations needed` : "known to the node, not in a block yet"}, but ${unchecked}. The step is not marked seen until the chain says who spent the Box; nothing changed.`);
   }
   return settle(current, now, { kind: "unreadable" },
     `The signed transaction ${shortId(current.txid)} was not found, and ${unchecked}. An eviction or a race is not declared on an unanswered question; nothing changed.`);

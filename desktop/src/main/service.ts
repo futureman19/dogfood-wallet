@@ -18,7 +18,7 @@ import type {
   SignedDto, AppInfoDto, WatchDto,
 } from "../shared/types";
 import { COLLECTION, loadCollectionTemplate } from "./collection";
-import { checkBeforeSign } from "./chain-gate";
+import { checkBeforeSign,feeRefusal } from "./chain-gate";
 import { walkBoxHistory, type ChainWalk } from "./chain-walk";
 import type { FreshContext } from "./fresh-context";
 import { bindBoxToLine } from "./line-bind";
@@ -1112,6 +1112,17 @@ export class BoxsvService {
     const request = this.buildRequest(plan);
     const intentId = `${INTENT_PREFIX}${plan.digest}`;
     const successor = stateDto(plan.successor);
+    if (!isClaim) {
+      const reader = this.chainReader as Partial<import('../../../src/boxsv/woc').PreSendReader> | undefined;
+      // Derived keys already passed the full Box gate; imported keys need an explicit Box read too.
+      if (!walletKey) {
+        let status;
+        try {status = await reader?.outpointSpendStatus?.(box.outpoint.txid,box.outpoint.vout);} catch { /* fail closed */ }
+        if(status!=='unspent') refuse('CHAIN_GATE', 'The Box output was not answered unspent. Nothing was signed. Locate the Box and plan again.');
+      }
+      const why = await feeRefusal(reader, funding.input.source.id('hex'), funding.input.outputIndex);
+      if (why) refuse('CHAIN_GATE', `${why} Nothing was signed. Choose another output for the fee or wait for a block, then plan again.`);
+    }
     let owner: LamportPrivateKey | null = null;
     try {
       let lamport: SignedDto["lamport"] = null;
@@ -1373,6 +1384,10 @@ export class BoxsvService {
     if (spent !== "unspent") {
       return refuse("CHAIN", "Nothing was sent. The chain's answer was not clear, so this wallet did not send.");
     }
+    const feeInput = Transaction.fromHex(txHex).inputs[1];
+    if (!feeInput?.sourceTXID) return refuse('CHAIN','Nothing was sent. The signed move does not identify its fee output.');
+    const why = await feeRefusal(reader, feeInput.sourceTXID, feeInput.sourceOutputIndex);
+    if (why) return refuse('CHAIN', `${why} Nothing was sent. Keep the signed move and check the chain before continuing.`);
     const at = this.now();
       pending.watch = startWatch({
         boxId: box.boxId, spent: { txid: box.outpoint.txid, vout: box.outpoint.vout }, txid: pending.txid,

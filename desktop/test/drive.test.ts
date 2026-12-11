@@ -68,7 +68,7 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         expect(code).toBe(0);
         expect(details.checks.drive).toBe('ok');
         const counts=JSON.parse(readFileSync(join(ownerDir,'smoke-send-counts.json'),'utf8'));
-        expect(counts).toEqual({reads:1,sends:1});
+        expect(counts).toEqual({reads:1,sends:1,feeReads:8}); // seven owner signatures, one handoff
         for(const box of JSON.parse(readFileSync(join(ownerDir,'registry.json'),'utf8')).boxes) expect(box.pending).toMatchObject(box.pending.action==='delist'?{exportedTo:null,watch:{status:'pending'},handoffOutcome:'accepted'}:{watch:null,broadcastAt:null});
         console.log(`Before export: reads=${counts.reads}, sends=${counts.sends}`);
         // Restart with a disposable persisted watch. No network or broadcast operation.

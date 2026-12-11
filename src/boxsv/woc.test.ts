@@ -129,7 +129,14 @@ describe("reading the node's answers", () => {
     }
   });
 
-  test("transaction details: in a block, or known and not in a block", () => {
+  test("transaction details: in a block, or known and not in a block", async () => {
+    const pending = {txid:A, size:250, vin:[{}], vout:[{}]};
+    expect(parseTxStatusBody(pending,A)).toEqual({exists:true,confirmed:false,height:null,confirmations:0});
+    for (const network of ['main','test'] as const) {
+      const node=new WocReader({network,fetchFn:(async()=>Response.json(pending)) as unknown as typeof fetch});
+      expect(await node.txStatus(A)).toEqual({exists:true,confirmed:false,height:null,confirmations:0});
+    }
+    expect(parseSpentBody({txid:A,vin:0,status:'unconfirmed'})).toEqual({spent:true,spendingTxid:A});
     expect(parseTxStatusBody({ txid: A, blockheight: 800_000, confirmations: 6, blockhash: B }, A)).toEqual({ exists: true, confirmed: true, height: 800_000, confirmations: 6 });
     expect(parseTxStatusBody({ txid: A, blockheight: null, confirmations: 0 }, A)).toEqual({ exists: true, confirmed: false });
     expect(parseTxStatusBody({ txid: A, confirmations: 0 }, A)).toEqual({ exists: true, confirmed: false });

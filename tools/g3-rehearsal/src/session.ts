@@ -146,12 +146,12 @@ async function depositWatchStep(session: Session, pending: PendingDeposit): Prom
     // For a transaction that is not in a block the node's detail answer carries no confirmation count,
     // which the adapter cannot read. The observer saw whether the node knows the transaction at all.
     if (session.node.log.firstSeenOf(pending.txid) !== null) {
-      return waiting({ seenAt: before.seenAt ?? now }, "Seen: the node knows the deposit, which is not in a block yet.");
+      return waiting({ seenAt: before.seenAt ?? now }, "Seen: the deposit is known to the node, not in a block yet.");
     }
     throw error;
   }
   if (!status.confirmed) {
-    if (status.exists) return waiting({ seenAt: before.seenAt ?? now }, "Seen: the node knows the deposit, which is not in a block yet.");
+    if (status.exists) return waiting({ seenAt: before.seenAt ?? now }, "Seen: the deposit is known to the node, not in a block yet.");
     return waiting({}, "Not seen yet: the node does not know the deposit.");
   }
   const confirmations = status.confirmations ?? 0;

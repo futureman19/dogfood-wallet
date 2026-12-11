@@ -102,18 +102,18 @@ describe("pending -> seen -> confirmed -> applied", () => {
     expect(kind(result)).toBe("waiting");
     expect(status(result)).toBe("pending");
     expect(result.state).toMatchObject({ seenAt: null, missingSince: null, failure: null });
-    expect(result.reason).toBe(`The signed transaction ${short(f.move.txid)} is known to the chain but not in a block, and the Box outpoint ${short(f.genesis.txid)}:0 is not reported as spent yet (the index lags behind). Nothing changed.`);
+    expect(result.reason).toBe(`The signed transaction ${short(f.move.txid)} is known to the node, not in a block yet, and the Box outpoint ${short(f.genesis.txid)}:0 is not reported as spent yet (the index lags behind). Nothing changed.`);
   });
 
   test("seen: the outpoint is spent by the signed transaction, which is not in a block yet", async () => {
     const reader = new ScriptedReader();
     reader.spent.set(f.OUTPOINT, spentBy(f.move.txid));
-    reader.status.set(f.move.txid, MEMPOOL);
+    reader.status.set(f.move.txid, {exists:true,confirmed:false,height:null,confirmations:0});
     const seen = await f.step(reader, f.watch());
     expect(kind(seen)).toBe("advanced");
     expect(status(seen)).toBe("seen");
     expect(seen.state).toMatchObject({ seenAt: f.T0 + 1_000, missingSince: null, confirmations: 0, height: null, confirmedAt: null, located: null, failure: null, steps: 1 });
-    expect(seen.reason).toBe("Seen: the Box outpoint is spent by the signed transaction, which is not in a block yet.");
+    expect(seen.reason).toBe("Seen: the Box outpoint is spent by the signed transaction. It is known to the node, not in a block yet.");
     const again = await f.step(reader, seen.state, f.T0 + 5_000);
     expect(kind(again)).toBe("waiting");
     expect(status(again)).toBe("seen");
@@ -275,7 +275,7 @@ describe("a reader that throws decides nothing", () => {
     const result = await f.step(reader, f.watch());
     expect(kind(result)).toBe("unreadable");
     expect(result.state).toMatchObject({ status: "pending", seenAt: null, missingSince: null, failure: null });
-    expect(result.reason).toBe(`The signed transaction ${short(f.move.txid)} is known to the chain, not in a block yet, but the Box outpoint ${short(f.genesis.txid)}:0 could not be checked (HTTP 500). The step is not marked seen until the chain says who spent the Box; nothing changed.`);
+    expect(result.reason).toBe(`The signed transaction ${short(f.move.txid)} is known to the node, not in a block yet, but the Box outpoint ${short(f.genesis.txid)}:0 could not be checked (HTTP 500). The step is not marked seen until the chain says who spent the Box; nothing changed.`);
   });
 
   test("two answers that contradict each other decide nothing", async () => {

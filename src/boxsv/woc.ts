@@ -128,6 +128,7 @@ export function parseTxStatusBody(json: unknown, txid: string): TxStatus {
   if (!row || typeof row !== "object" || Array.isArray(row) || row.txid !== txid) unreadable("the details of that transaction");
   const height = row.blockheight;
   const confirmations = row.confirmations;
+  if (confirmations == null && (height == null || height === -1) && row.blockhash == null && Array.isArray(row.vin) && Array.isArray(row.vout) && Number.isSafeInteger(row.size)) return {exists:true, confirmed:false, height:null, confirmations:0};
   if (height !== undefined && height !== null && (typeof height !== "number" || !Number.isSafeInteger(height) || height < 0)) unreadable("a block height");
   if (typeof confirmations !== "number" || !Number.isSafeInteger(confirmations) || confirmations < 0) unreadable("a confirmation count");
   if (confirmations < 1) return { exists: true, confirmed: false };
