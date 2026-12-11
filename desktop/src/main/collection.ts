@@ -14,8 +14,8 @@ export const COLLECTION: CollectionPin = {
   network: 0,
   issuerId: "1dd13ceebebb0dbcf150f6734dd1a8bed5a215fd4479b058cbac26f4a68d7570",
   collectionId: "48485dcd7da84c86faed6e28b99e2aa25a98e9d6311e2d413f07d8e5a5970be5",
-  artifactMd5: "60ef81e5d2e34bff430588ecaba34dd0",
-  maskedTemplateHash: "ff8eac1a1643de27b37908a032f8673a67a93ae0f4a73a550dd0aaf5b8e8dfba",
+  artifactMd5: "db24a72ba5f80c5209fef6f5fddbb1bd",
+  maskedTemplateHash: "217be4836f5d40fc21d5771c13cfaacf0aefbe019dd3f1d02352713a3a31e831",
 };
 
 /** Path of the compiled artifact inside the repository (read at start-up, never from the network). */

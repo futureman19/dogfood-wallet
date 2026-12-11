@@ -20,9 +20,9 @@ files:
   - out/**
   - package.json
 
-# The pinned compiled artifact of the fixture collection. A packaged build reads it from
-# process.resourcesPath (artifactText in src/main/index.ts) - never from the network, never from a
-# checkout - so it has to sit next to the asar, outside of it.
+# The pinned compiled artifact of the fixture collection (md5 db24a72ba5f80c5209fef6f5fddbb1bd).
+# A packaged build reads it from process.resourcesPath (artifactText in src/main/index.ts) - never
+# from the network, never from a checkout - so it has to sit next to the asar, outside of it.
 extraResources:
   - from: ../testdata/boxsv/qps2box.json
     to: qps2box.json

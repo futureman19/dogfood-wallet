@@ -6,11 +6,11 @@ import { LAMPORT_PAIRS, LAMPORT_SECRET_BYTES, LamportPrivateKey } from "../lampo
 import { sha256, toHex, zero } from "../bytes";
 import { loadTemplate, type BoxTemplate, type TemplatePin } from "../state";
 
-/** testdata/boxsv/qps2box.json, the compiled contract of bsv-vault-box vault/qps2 (slice 2c). */
-export const ARTIFACT_MD5 = "60ef81e5d2e34bff430588ecaba34dd0";
+/** testdata/boxsv/qps2box.json, the D22 compiled contract of bsv-vault-box vault/qps2 (#51). */
+export const ARTIFACT_MD5 = "db24a72ba5f80c5209fef6f5fddbb1bd";
 /** vault/qps2/template.js, evidence/qps2-template.json: the fixture collection's masked template hash. */
-export const MASKED_TEMPLATE_HASH = "ff8eac1a1643de27b37908a032f8673a67a93ae0f4a73a550dd0aaf5b8e8dfba";
-export const CODE_REGION_BYTES = 36984;
+export const MASKED_TEMPLATE_HASH = "217be4836f5d40fc21d5771c13cfaacf0aefbe019dd3f1d02352713a3a31e831";
+export const CODE_REGION_BYTES = 36992;
 
 /** The fixture collection the pinned artifact was compiled for (vault/qps2/lib.js ISSUER_ID, COLLECTION_ID). */
 export const FIXTURE_IDENTITY = {

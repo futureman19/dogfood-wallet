@@ -45,7 +45,7 @@ describe("pinned template", () => {
     const template = loadPinnedTemplate();
     const ref = reference(template);
     expect(toHex(template.codeRegion)).toBe(ref.deploy.slice(0, CODE_REGION_BYTES * 2));
-    expect(fromHex(ref.deploy).length).toBe(37004);
+    expect(fromHex(ref.deploy).length).toBe(37012);
     // the deploy form carries the first owner's key ID in its code region; the canonical-zero one differs only there
     const deploy = fromHex(reference(template, testKey("deploy-owner").keyId).deploy);
     const differing: number[] = [];
@@ -102,13 +102,13 @@ describe("state tail serialisation", () => {
       const back = parseBoxScript(fromHex(ref.continuation(state)), template).state;
       expect({ ...back, phase: back.phase, gen: back.gen }).toEqual(state);
     }
-    // the published sizes: continuation lock 37,085 B, 37,086 B while price > 0 (the harness's listed Box: gen 10, price 700)
-    expect(fromHex(ref.continuation(states[1]!)).length).toBe(37085);
-    expect(fromHex(ref.continuation(states[6]!)).length).toBe(37088); // gen 65535 and price 700 need 4 and 3 bytes
+    // the published sizes: continuation lock 37,093 B, 37,094 B while price > 0 (the harness's listed Box: gen 10, price 700)
+    expect(fromHex(ref.continuation(states[1]!)).length).toBe(37093);
+    expect(fromHex(ref.continuation(states[6]!)).length).toBe(37096); // gen 65535 and price 700 need 4 and 3 bytes
     const listed: BoxState = { owner, phase: 1n, sealNo: 1n, gen: 10n, contentRef: "01".repeat(32), price: 700n, sellerHash: "99".repeat(20) };
-    expect(fromHex(ref.continuation(listed)).length).toBe(37086);
-    expect(fromHex(ref.continuation(depositState(owner))).length).toBe(37085);
-    expect(CODE_REGION_BYTES + serialiseStateTail(depositState(owner)).length).toBe(37085);
+    expect(fromHex(ref.continuation(listed)).length).toBe(37094);
+    expect(fromHex(ref.continuation(depositState(owner))).length).toBe(37093);
+    expect(CODE_REGION_BYTES + serialiseStateTail(depositState(owner)).length).toBe(37093);
   });
 
   test("rejects malformed state", () => {
@@ -183,6 +183,22 @@ describe("genesis and successor scripts", () => {
     expect(step("withdraw", { target: t })).toMatchObject({ gen: 7n, phase: 1n });
     expect(step("addValue", { target: a })).toMatchObject({ gen: 8n });
     expect(() => successorState({ ...state, gen: 0xffffffffffffffffn }, "transfer", { target: t })).toThrow(/overflow/);
+  });
+
+  test("D22: every non-list move clears the listing and the new owner can relist", () => {
+    const template = loadPinnedTemplate();
+    const a = testKey("D22-A").keyId, t = testKey("D22-T").keyId;
+    const manifest = "5e".repeat(32), manifest2 = "d5".repeat(32);
+    const deposit = parseBoxScript(genesisScript(template, template.identity.boxId, depositState(a)), template).state;
+    const sealed = successorState(deposit, "seal", { target: a, manifest });
+    const listed = successorState(sealed, "list", { target: t, amount: 700n, payHash160: "99".repeat(20) });
+    const actions = ["seal", "transfer", "open", "withdraw", "reseal", "addValue", "delist", "claim"] as const;
+    for (const action of actions) {
+      expect(successorState(listed, action, { target: a, manifest: manifest2 })).toMatchObject({ price: 0n, sellerHash: ZERO20 });
+    }
+    const moved = successorState(listed, "transfer", { target: a });
+    const relisted = successorState(moved, "list", { target: t, amount: 900n, payHash160: "88".repeat(20) });
+    expect(relisted).toMatchObject({ owner: t, price: 900n, sellerHash: "88".repeat(20), gen: moved.gen + 1n });
   });
 });
 

@@ -83,11 +83,11 @@ chain tests run against `test-support/scripted-reader.ts` and the adapter tests 
 
 | What | Value |
 | --- | --- |
-| Compiled contract `testdata/boxsv/qps2box.json` | md5 `60ef81e5d2e34bff430588ecaba34dd0` |
-| Masked template hash of the fixture collection (network 0) | `ff8eac1a1643de27b37908a032f8673a67a93ae0f4a73a550dd0aaf5b8e8dfba` |
-| Python vectors `testdata/boxsv/xlang-vectors.json` | sha256 `1d857c5b44f7f5524219cf76b0815fdfbad9fddcb7743634e3863e0a743ca76a` |
+| Compiled contract `testdata/boxsv/qps2box.json` | md5 `db24a72ba5f80c5209fef6f5fddbb1bd` |
+| Masked template hash of the fixture collection (network 0) | `217be4836f5d40fc21d5771c13cfaacf0aefbe019dd3f1d02352713a3a31e831` |
+| Python vectors `testdata/boxsv/xlang-vectors.json` | sha256 `f549d5c917ef34d4a4eae22ae51c11042ce1526c4e37f65ba027472b262f7aa2` |
 | Derivation vectors `src/boxsv/core/test-support/derive-vectors.json` | sha256 `fbc811f956426046c37ed3932c0207408ea1915184dd6cfcc0241d9a27fb8169` |
-| Published evidence `testdata/boxsv/qps2-evidence.json` | sha256 `b365e85af4caafb020e971347d550867d1de4f7be49271b4343450bfa1913952` |
+| Published evidence `testdata/boxsv/qps2-evidence.json` | sha256 `ad7c1bb261838c5f1257fef6644c982d929c1a13a729f9afd319abb42f483356` |
 
 `loadTemplate(artifactText, pin)` refuses an artifact whose md5 or masked template hash differs from
 the pin. A collection needs its own pin (artifact, masked template hash, identity); the fixture here is
@@ -141,7 +141,7 @@ serialisation (scryptlib `Stateful.buildState`):
 
 A tail number is `<push> <minimal little-endian sign-magnitude>`; zero is a push of ONE zero byte
 (`01 00`). The tail is 101 bytes (102 while listed, when the price needs two bytes), so a Box lock
-script is 37,085 bytes (37,086 listed).
+script is 37,093 bytes (37,094 listed).
 
 **Actions and successor state.** Action bytes: deposit 00, seal 01, transfer 02, open 03, withdraw 04,
 reseal 05, addValue 06, list 07, delist 08, claim 09, importGenesis 0A. Every Box transaction sets
@@ -149,12 +149,12 @@ reseal 05, addValue 06, list 07, delist 08, claim 09, importGenesis 0A. Every Bo
 
 | Action | Requires | Writes |
 | --- | --- | --- |
-| seal | PACKED, non-zero manifest | phase SEALED, sealNo 1, contentRef manifest |
-| transfer | SEALED or OPENED | owner only |
-| open | SEALED | phase OPENED |
-| reseal | OPENED, non-zero manifest | phase SEALED, sealNo + 1, contentRef manifest |
-| addValue | any phase, delta >= 1 | Box value V + delta |
-| withdraw | OPENED, 1 <= R <= V - 1, exit hash160 | Box value V - R, plus an exit output of exactly R sats |
+| seal | PACKED, non-zero manifest | phase SEALED, sealNo 1, contentRef manifest; listing ends |
+| transfer | SEALED or OPENED | owner; listing ends |
+| open | SEALED | phase OPENED; listing ends |
+| reseal | OPENED, non-zero manifest | phase SEALED, sealNo + 1, contentRef manifest; listing ends |
+| addValue | any phase, delta >= 1 | Box value V + delta; listing ends |
+| withdraw | OPENED, 1 <= R <= V - 1, exit hash160 | Box value V - R, plus an exit output of exactly R sats; listing ends |
 | list | SEALED or OPENED, price >= 1, payout hash160 | price, sellerHash |
 | delist | SEALED or OPENED | price 0, sellerHash 0 |
 | claim | price > 0, target32 not the seller key | price 0, sellerHash 0, plus a payment output of exactly `price` sats to `sellerHash` |

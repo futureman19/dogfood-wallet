@@ -75,7 +75,7 @@ describe("plan.ts: genesis plans (deposit, import)", () => {
     expect(parsed.form).toBe("continuation");
     expect(parsed.state).toEqual(depositState(O0));
     expect(recogniseBox(parsed, template).official).toBe(true);
-    expect(plan.successorScriptHex.length).toBe(37085 * 2);
+    expect(plan.successorScriptHex.length).toBe(37093 * 2);
     const { digest: genesisDigest, ...genesisBody } = plan;
     expect(plan.digest).toBe(planDigest(genesisBody));
     expect(() => verifyPlan(plan, template)).not.toThrow();
