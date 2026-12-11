@@ -1,8 +1,8 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Transaction } from "@bsv/sdk";
+import { PrivateKey, Transaction } from "@bsv/sdk";
 import { executeGenesis, executeOwnerMove } from "../../src/boxsv/core/build";
 import { fromHex, randomBytes, toHex } from "../../src/boxsv/core/bytes";
 import { deriveBoxKey, deriveKeyId } from "../../src/boxsv/core/derive";
@@ -655,13 +655,18 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
     expectNothingSigned(w, N.boxId);
   });
 
-  for(const status of ['spent','unknown'] as const) test(`fee output ${status}: no signature or ledger reservation`,async()=>{
+  for(const status of ['spent','unknown'] as const) test(`fee output ${status}: no key access, signature or ledger reservation`,async()=>{
     const input=fee();
     (w.reader as WalletSendReader).feeAnswers.set(`${Transaction.fromHex(input.fundingTxHex).id('hex')}:0`,status);
-    const error=await refusal(()=>w.service.signAction({planId:plan.planId,fee:input}));
+    const seed=spyOn(w.store,'withSeed'),wif=spyOn(PrivateKey,'fromWif');
+    let error:BoxsvRefused|undefined,seedCalls=0,wifCalls=0;
+    try{error=await refusal(()=>w.service.signAction({planId:plan.planId,fee:input}));seedCalls=seed.mock.calls.length;wifCalls=wif.mock.calls.length;}
+    finally{seed.mockRestore();wif.mockRestore();}
     expect(error?.code).toBe('CHAIN_GATE');
     expect(error?.message).toContain('coin that pays the fee');
     expect(error?.message).toContain('Nothing was signed.');
+    expect(seedCalls).toBe(0);
+    expect(wifCalls).toBe(0);
     expectNothingSigned(w,N.boxId);
   });
 
