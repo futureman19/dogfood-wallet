@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Direction 1: Obsidian &amp; Vault Gold — Dogfood Wallet</title>
+<style>
+  :root{
+    --bg:#08090B;--surface:#101216;--raised:#171A20;--line:#232730;--line-gold:rgba(212,175,55,.32);
+    --ink:#F3F1EC;--muted:#9096A2;--dim:#5E6470;
+    --gold:#D4AF37;--gold-soft:rgba(212,175,55,.12);--gold-ink:#141004;
+    --ok:#3DDC84;--warn:#F5A623;--danger:#E5534B;
+    --sans:"Segoe UI",system-ui,-apple-system,sans-serif;--mono:ui-monospace,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font:14px/1.55 var(--sans);min-height:100vh;display:grid;grid-template-columns:232px 1fr;grid-template-rows:60px 1fr}
+  header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:0 24px;border-bottom:1px solid var(--line);background:rgba(16,18,22,.88)}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:13px}
+  .brand .dot{width:8px;height:8px;border-radius:2px;background:var(--gold);transform:rotate(45deg)}
+  .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);font-size:12px;color:var(--muted);background:var(--surface)}
+  .pill .led{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+  nav{border-right:1px solid var(--line);padding:20px 12px;display:flex;flex-direction:column;gap:4px;background:var(--surface)}
+  nav button{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 12px;border:0;border-radius:8px;background:transparent;color:var(--muted);font:500 13.5px var(--sans);cursor:pointer;text-align:left;transition:all 120ms}
+  nav button:hover{color:var(--ink);background:rgba(255,255,255,.03)}
+  nav button[aria-current="page"]{color:var(--ink);background:var(--raised);box-shadow:inset 2px 0 0 var(--gold)}
+  .badge{font:600 10.5px var(--mono);padding:2px 7px;border-radius:999px;background:var(--gold-soft);color:var(--gold)}
+  main{padding:36px 48px;max-width:980px}
+  .ey{font:500 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--gold);margin-bottom:8px}
+  h1{font-size:30px;font-weight:600;letter-spacing:-.02em;margin-bottom:24px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:24px}
+  .stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px}
+  .stat label{display:block;font:500 11px var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:8px}
+  .stat .val{font-size:24px;font-weight:600;letter-spacing:-.02em}
+  .stat small{display:block;color:var(--muted);margin-top:4px;font-size:12px}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px;margin-bottom:18px}
+  .panel h2{font-size:15px;font-weight:600;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between}
+  .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+  .btn{padding:10px 16px;border-radius:8px;font:600 13px var(--sans);cursor:pointer;border:1px solid var(--line);background:var(--raised);color:var(--ink);transition:all 120ms}
+  .btn.primary{background:var(--gold);color:var(--gold-ink);border-color:var(--gold)}
+  .btn.danger{background:rgba(229,83,75,.14);color:#ff8b84;border-color:rgba(229,83,75,.4)}
+  .rows{display:flex;flex-direction:column;gap:8px}
+  .box-row{display:grid;grid-template-columns:52px 1fr auto;align-items:center;gap:14px;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--raised);cursor:pointer}
+  .box-row:hover{border-color:var(--line-gold)}
+  .art{width:52px;height:52px;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#000}
+  .art img{width:100%;height:100%;object-fit:cover;display:block}
+  .box-row strong{display:block;font-size:14.5px;font-weight:600}
+  .box-row small{color:var(--muted);font-size:12.5px}
+  .state{font:500 11px var(--mono);padding:4px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+  .state.ok{border-color:rgba(61,220,132,.35);color:var(--ok);background:rgba(61,220,132,.08)}
+  .ticket{border:1px solid var(--line-gold);background:linear-gradient(135deg,#17150E 0%,#101216 100%);border-radius:14px;padding:24px}
+  .kv{display:grid;gap:10px;margin:16px 0;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .kv div{display:grid;grid-template-columns:150px 1fr;gap:12px}
+  .kv dt{color:var(--muted);font-size:12.5px}
+  .kv dd{font-size:13.5px}
+  .screen{display:none}.screen.active{display:block}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="dot"></span>Dogfood Wallet</div>
+  <div class="pill"><span class="led"></span>Signs only · Vault unlocked</div>
+</header>
+<nav>
+  <button aria-current="page" data-view="home">Wallet</button>
+  <button data-view="boxes">BoxSV <span class="badge">4</span></button>
+  <button data-view="move">Move Approval <span class="badge">1</span></button>
+</nav>
+<main>
+  <section id="home" class="screen active">
+    <div class="ey">Direction 1 · Obsidian &amp; Vault Gold</div>
+    <h1>Your Vault</h1>
+    <div class="grid">
+      <div class="stat"><label>BSV Balance</label><div class="val">142,500 sats</div><small>Available for fees &amp; moves</small></div>
+      <div class="stat"><label>BoxSV Collection</label><div class="val">4 Boxes</div><small>3 sealed · 1 open</small></div>
+      <div class="stat"><label>Backup Health</label><div class="val" style="color:var(--ok)">Up to date</div><small>One-file backup · verified today</small></div>
+    </div>
+    <div class="panel">
+      <h2>Quick actions</h2>
+      <p style="color:var(--muted)">Hardware-vault minimalism: matte obsidian surfaces, hairline gold accents, and high-contrast numbers with zero clutter.</p>
+      <div class="acts">
+        <button class="btn primary" onclick="show('boxes')">Open BoxSV Vault</button>
+        <button class="btn">Get Receive ID</button>
+        <button class="btn">Back up wallet</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="boxes" class="screen">
+    <div class="ey">BoxSV · Collection</div>
+    <h1>Your BoxSV Collection</h1>
+    <div class="panel">
+      <div class="rows">
+        <div class="box-row" onclick="show('move')"><span class="art"><img src="../whole-app/boxsv-art/iceland-thumb.webp" alt=""></span><div><strong>Iceland</strong><small>Sealed · Seal 1 · Holds 2,000 sats</small></div><span class="state ok">In this wallet</span></div>
+        <div class="box-row" onclick="show('move')"><span class="art"><img src="../whole-app/boxsv-art/japan-thumb.webp" alt=""></span><div><strong>Japan</strong><small>Listed · 2,500 sats · Holds 0 sats</small></div><span class="state ok">Certificate checked</span></div>
+        <div class="box-row" onclick="show('move')"><span class="art"><img src="../whole-app/boxsv-art/morocco-thumb.webp" alt=""></span><div><strong>Morocco</strong><small>Open · Seal 1 broken · Holds 0 sats</small></div><span class="state">Not checked</span></div>
+        <div class="box-row" onclick="show('move')"><span class="art"><img src="../whole-app/boxsv-art/the-moon-thumb.webp" alt=""></span><div><strong>The Moon</strong><small>Move waiting · Holds 0 sats</small></div><span class="state">Pending</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="move" class="screen">
+    <div class="ey">BoxSV · Irreversible Move</div>
+    <h1>Open Iceland?</h1>
+    <div class="ticket">
+      <strong style="font-size:17px">Seal 1 breaks permanently.</strong>
+      <dl class="kv">
+        <div><dt>What changes</dt><dd>Everyone can see that Seal 1 is broken.</dd></div>
+        <div><dt>Value inside</dt><dd>2,000 sats stay inside until you withdraw.</dd></div>
+        <div><dt>Network fee</dt><dd style="font-family:var(--mono);color:var(--gold)">100,061 sats</dd></div>
+      </dl>
+      <p style="color:var(--muted);font-size:12.5px">Signed with a one-time key. Signing is not sending — you confirm once more before broadcast.</p>
+      <div class="acts">
+        <button class="btn primary">Approve and sign</button>
+        <button class="btn danger" onclick="show('boxes')">Keep it sealed</button>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+  function show(id){
+    document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',s.id===id));
+    document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));
+  }
+  document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.view)));
+</script>
+</body>
+</html>
