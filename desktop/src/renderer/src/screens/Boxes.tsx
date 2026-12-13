@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { BoxDto } from "../../../shared/types";
 import { api, short, errorMessage } from "../api";
 import { Back, Title, useNav } from "../App";
+import { lookupBoxCover } from "../boxsv-catalogue";
 import { ErrorBox, Field, Info, StateBadge, moveStatus, useLoad } from "../ui";
 
 export function Boxes() {
@@ -43,9 +44,17 @@ export function Boxes() {
           {(["self", "external"] as const).map(holder => <section key={holder}>
             <h2>{holder === "self" ? "Key held on this device" : "Needs attention"} · {boxes.filter(box => box.holder === holder).length}</h2>
             {holder==='external' && boxes.filter(b=>b.holder==='external'&&!b.backupVerified).map(b=><button key={b.boxId} onClick={()=>inspectAttention(b.boxId)}>Inspect backup warning: {b.label || short(b.boxId)}</button>)}
-          <div className="box-tiles">{boxes.filter(box => box.holder === holder).map((box) => (
+          <div className="box-tiles">{boxes.filter(box => box.holder === holder).map((box) => {
+            const cover = lookupBoxCover(box.collectionId, box.boxId);
+            return (
             <button key={box.boxId} className="card" onClick={() => go({ name: "box", boxId: box.boxId })}>
-              <span className="box-seal" aria-hidden="true">◇ {box.state.sealNo}</span>
+              {cover ? (
+                <span className={cover.plain ? "box-art plain" : "box-art"} aria-hidden="true">
+                  <img src={cover.thumbUrl} alt="" />
+                </span>
+              ) : (
+                <span className="box-seal" aria-hidden="true">◇ {box.state.sealNo}</span>
+              )}
               <div className="row">
                 <strong>{box.label || `Box ${short(box.boxId)}`}</strong>
                 <span className={`badge ${box.official ? "ok" : "bad"}`}>{box.official ? "official" : "NOT official"}</span>
@@ -76,7 +85,7 @@ export function Boxes() {
                 ) : null}
               </div>
             </button>
-          ))}</div></section>)}
+          );})}</div></section>)}
         </>
       )}
     </div>

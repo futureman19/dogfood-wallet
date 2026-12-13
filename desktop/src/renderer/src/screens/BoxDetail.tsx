@@ -3,6 +3,7 @@ import type { BoxAction, BoxDto } from "../../../shared/types";
 import { OWNER_ACTIONS } from "../../../shared/types";
 import { api, short } from "../api";
 import { Back, Title, useNav } from "../App";
+import { lookupBoxCover } from "../boxsv-catalogue";
 import { ErrorBox, Danger, Info, MoveStatus, OkBox, StateBadge, Warning, useLoad, SWITCH_OFF, CHECK_CHAIN_LABEL, canBroadcast, canCheckChain } from "../ui";
 
 const ACTION_HELP: Record<BoxAction, string> = {
@@ -100,12 +101,27 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
     {explainer === 'unavailable' && box.official && box.holder === 'self' && box.backupVerified && !pending && !box.lost && box.currentKeyLedgerState === null && <button onClick={() => go({name:'action',boxId,action:'open'})}>Review opening</button>}
   </section>;
 
+  const cover = lookupBoxCover(box.collectionId, box.boxId);
+
   return (
     <div>
       <Back to={{ name: "boxes" }} />
       <p className="eyebrow">{box.state.price !== '0' ? 'Listed Box' : 'Box record'}</p>
       {box.state.phase==='OPENED'?<><Title>{box.label || 'Box'}</Title><span className="badge">Not checked on the chain</span></>:<Title sub="Not checked on the chain">{box.label || 'Box'}</Title>}
-      <button onClick={() => setCertificate(true)}>View certificate</button>
+      {cover ? (
+        <figure className="box-cover">
+          <img src={cover.coverUrl} alt={cover.title} />
+          <figcaption className="ey">{cover.caption}</figcaption>
+        </figure>
+      ) : null}
+      <div className="actions">
+        <button onClick={() => setCertificate(true)}>View certificate</button>
+        {cover ? (
+          <a className="btn ghost" href={cover.siteUrl} target="_blank" rel="noreferrer">
+            See in 3D on boxsv.com
+          </a>
+        ) : null}
+      </div>
       {box.state.price !== '0' && <p>{box.state.phase === 'SEALED' ? 'Sealed' : 'Opened'} · Listed for {box.state.price} sats. Buying pays the listed seller and moves the Box to your verified receiving key.</p>}
       <div className="row" style={{ marginBottom: 12 }}>
         <span className={`badge ${box.official ? "ok" : "bad"}`}>{box.official ? "official Box" : "NOT official"}</span>
