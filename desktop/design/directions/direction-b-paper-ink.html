@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Direction 2: Warm Paper &amp; Editorial Ink — Dogfood Wallet</title>
+<style>
+  :root{
+    --bg:#F5F1E8;--surface:#FCF9F2;--raised:#EFE9DC;--line:#D8D0BF;
+    --ink:#19231E;--muted:#5B655F;--dim:#838C86;
+    --pine:#1F4A38;--pine-ink:#FAF8F2;
+    --brass:#8A641F;--ok:#1D6F4B;--danger:#B93B2A;
+    --serif:Georgia,"Times New Roman",serif;--sans:"Segoe UI",system-ui,sans-serif;--mono:ui-monospace,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font:14.5px/1.6 var(--sans);min-height:100vh;display:grid;grid-template-columns:232px 1fr;grid-template-rows:62px 1fr}
+  header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:0 28px;border-bottom:1px solid var(--line);background:var(--surface)}
+  .brand{font:700 18px var(--serif);letter-spacing:-.01em;color:var(--pine)}
+  .pill{font:500 12px var(--mono);padding:5px 12px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--muted)}
+  nav{border-right:1px solid var(--line);padding:22px 14px;display:flex;flex-direction:column;gap:4px;background:var(--surface)}
+  nav button{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 12px;border:0;border-radius:8px;background:transparent;color:var(--muted);font:500 14px var(--sans);cursor:pointer;text-align:left}
+  nav button[aria-current="page"]{background:var(--pine);color:var(--pine-ink)}
+  .badge{font:600 11px var(--mono);padding:2px 7px;border-radius:999px;background:rgba(0,0,0,.1)}
+  main{padding:38px 52px;max-width:960px}
+  .ey{font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--brass);margin-bottom:8px}
+  h1{font:600 36px/1.15 var(--serif);letter-spacing:-.02em;margin-bottom:24px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:22px}
+  .stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px}
+  .stat label{display:block;font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:6px}
+  .stat .val{font:600 24px var(--serif)}
+  .stat small{display:block;color:var(--muted);font-size:12px;margin-top:4px}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:24px;margin-bottom:18px;box-shadow:0 2px 10px rgba(25,35,30,.04)}
+  .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+  .btn{padding:10px 18px;border-radius:8px;font:600 13.5px var(--sans);cursor:pointer;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+  .btn.primary{background:var(--pine);color:var(--pine-ink);border-color:var(--pine)}
+  .btn.danger{border-color:var(--danger);color:var(--danger)}
+  .rows{display:flex;flex-direction:column;gap:10px}
+  .box-row{display:grid;grid-template-columns:56px 1fr auto;align-items:center;gap:14px;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
+  .box-row:hover{border-color:var(--pine)}
+  .art{width:56px;height:56px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+  .art img{width:100%;height:100%;object-fit:cover;display:block}
+  .state{font:600 11px var(--mono);padding:4px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+  .state.ok{border-color:var(--ok);color:var(--ok);background:rgba(29,111,75,.07)}
+  .deed{border:2px solid var(--pine);background:var(--surface);border-radius:14px;padding:26px}
+  .kv{display:grid;gap:10px;margin:16px 0;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .kv div{display:grid;grid-template-columns:150px 1fr;gap:12px}
+  .kv dt{color:var(--muted);font-size:13px}
+  .screen{display:none}.screen.active{display:block}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Dogfood Wallet</div>
+  <div class="pill">Signs only · Archival Vault</div>
+</header>
+<nav>
+  <button aria-current="page" data-view="home">Wallet</button>
+  <button data-view="boxes">BoxSV <span class="badge">4</span></button>
+  <button data-view="move">Move Deed <span class="badge">1</span></button>
+</nav>
+<main>
+  <section id="home" class="screen active">
+    <div class="ey">Direction 2 · Warm Paper &amp; Editorial Ink</div>
+    <h1>Your Vault</h1>
+    <div class="grid">
+      <div class="stat"><label>BSV Balance</label><div class="val">142,500 sats</div><small>Available for fees &amp; moves</small></div>
+      <div class="stat"><label>BoxSV Collection</label><div class="val">4 Boxes</div><small>3 sealed · 1 open</small></div>
+      <div class="stat"><label>Backup Health</label><div class="val" style="color:var(--ok)">Up to date</div><small>One-file backup · verified today</small></div>
+    </div>
+    <div class="panel">
+      <p style="color:var(--muted)">Light, calm, museum-archive aesthetic: warm paper surfaces, deep pine-ink serif headings, and letterpress-style move deeds that feel permanent and trustworthy.</p>
+      <div class="acts">
+        <button class="btn primary" onclick="show('boxes')">Inspect Collection</button>
+        <button class="btn">Get Receive ID</button>
+        <button class="btn">Back up wallet</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="boxes" class="screen">
+    <div class="ey">BoxSV · Collection</div>
+    <h1>Your BoxSV Collection</h1>
+    <div class="panel">
+      <div class="rows">
+        <div class="box-row" onclick="show('move')"><span class="art"><img src="../whole-app/boxsv-art/iceland-thumb.webp" alt=""></span><div><strong>Iceland</strong><small style="display:block;color:var(--muted)">Sealed · Seal 1 · Holds 2,000 sats</small></div><span class="state ok">In this wallet</span></div>
+        <div class="box-row" onclick="show('move')"><span class="art"><img src="../whole-app/boxsv-art/japan-thumb.webp" alt=""></span><div><strong>Japan</strong><small style="display:block;color:var(--muted)">Listed · 2,500 sats · Holds 0 sats</small></div><span class="state ok">Certificate checked</span></div>
+        <div class="box-row" onclick="show('move')"><span class="art"><img src="../whole-app/boxsv-art/morocco-thumb.webp" alt=""></span><div><strong>Morocco</strong><small style="display:block;color:var(--muted)">Open · Seal 1 broken · Holds 0 sats</small></div><span class="state">Not checked</span></div>
+        <div class="box-row" onclick="show('move')"><span class="art"><img src="../whole-app/boxsv-art/the-moon-thumb.webp" alt=""></span><div><strong>The Moon</strong><small style="display:block;color:var(--muted)">Move waiting · Holds 0 sats</small></div><span class="state">Pending</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="move" class="screen">
+    <div class="ey">BoxSV · Irreversible Move</div>
+    <h1>Open Iceland?</h1>
+    <div class="deed">
+      <strong style="font:600 19px var(--serif)">Seal 1 breaks permanently.</strong>
+      <dl class="kv">
+        <div><dt>What changes</dt><dd>Everyone can see that Seal 1 is broken.</dd></div>
+        <div><dt>Value inside</dt><dd>2,000 sats stay inside until you withdraw.</dd></div>
+        <div><dt>Network fee</dt><dd style="font-family:var(--mono);font-weight:600">100,061 sats</dd></div>
+      </dl>
+      <p style="color:var(--muted);font-size:13px">Signed with a one-time key. Signing is not sending — you confirm once more before broadcast.</p>
+      <div class="acts">
+        <button class="btn primary">Approve and sign</button>
+        <button class="btn danger" onclick="show('boxes')">Keep it sealed</button>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+  function show(id){
+    document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',s.id===id));
+    document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));
+  }
+  document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.view)));
+</script>
+</body>
+</html>

@@ -4,9 +4,9 @@
 @font-face{font-family:"IBM Plex Mono";src:url("../../../design/fonts/plex-mono-400-latin.woff2") format("woff2");font-weight:400;font-display:swap}
 @font-face{font-family:"IBM Plex Mono";src:url("../../../design/fonts/plex-mono-500-latin.woff2") format("woff2");font-weight:500;font-display:swap}
 .desk{
-  --night:#0B100D;--ink:#0B100D;--panel:#131A16;--raised:#1A2420;--line:#26342C;--line-soft:#1D2822;
-  --ivory:#ECE9DF;--fog:#9CAB9F;--muted:var(--fog);--dim:#78887F;
-  --mint:#3FE389;--brass:#DDB564;--brass-2:#B08A3C;--brass-ink:#1A1305;
+  --night:#0B1117;--ink:#0B1117;--panel:#111922;--raised:#17222E;--line:#223142;--line-soft:#182330;
+  --ivory:#EDF3F8;--fog:#8FA3B8;--muted:var(--fog);--dim:#5B7086;
+  --mint:#34E89E;--brass:#DDB564;--brass-2:#B08A3C;--brass-ink:#1A1305;
   --ember:#F0744F;--ember-2:#D9542F;--ember-ink:#1F0C06;
   --paper:#F4EFE3;--paper-2:#E9E2D2;--paper-ink:#1C211E;--paper-muted:#5F665F;--paper-line:#CFC6B2;--paper-brass:#7A5C20;
   --r:16px;--r-s:10px;--t:160ms;
@@ -14,8 +14,8 @@
 }
 .skip{position:absolute;left:-999px;top:8px;background:var(--brass);color:var(--brass-ink);padding:6px 10px;border-radius:6px;z-index:5}
 .skip:focus{left:8px}
-.mast{grid-column:1/-1;grid-row:1;display:flex;align-items:center;justify-content:space-between;height:64px;padding:0 28px 0 24px;border-bottom:1px solid var(--line);position:relative;z-index:1}
-.mast::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:linear-gradient(90deg,var(--brass),rgba(221,181,100,0) 46%)}
+.mast{grid-column:1/-1;grid-row:1;display:flex;align-items:center;justify-content:space-between;height:64px;padding:0 28px 0 24px;border-bottom:1px solid var(--line);position:relative;z-index:1;background:rgba(17,25,34,.85)}
+.mast::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:linear-gradient(90deg,var(--mint),rgba(52,232,158,0) 46%)}
 .brand{display:flex;align-items:baseline;gap:9px}
 .brand img{display:block;height:22px;width:auto}
 .brand-wallet{font:700 13.5px/1 "Chakra Petch",var(--sans);letter-spacing:.05em;color:#fff;text-transform:uppercase;white-space:nowrap;transform:translateY(-1px)}
@@ -31,14 +31,14 @@
 .rail-link svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .rail-link:hover{color:var(--ivory);background:rgba(255,255,255,.03)}
 .rail-link[aria-current]{color:var(--ivory);background:var(--raised)}
-.rail-link[aria-current]::before{content:"";position:absolute;left:0;top:11px;bottom:11px;width:2px;border-radius:2px;background:var(--brass)}
+.rail-link[aria-current]::before{content:"";position:absolute;left:0;top:11px;bottom:11px;width:2px;border-radius:2px;background:var(--mint)}
 .rail-badge{margin-left:auto;font:500 11px/1 var(--mono);background:var(--brass);color:var(--brass-ink);padding:4px 7px;border-radius:999px}
 .rail-group{margin:22px 14px 8px;font:500 10.5px/1.2 var(--mono);text-transform:uppercase;letter-spacing:.14em;color:var(--dim)}
 .rail-link.soon{color:var(--dim)}
 .rail-link.soon:hover{color:var(--fog)}
 .tag-soon{margin-left:auto;font:500 9.5px/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;border:1px solid var(--line);color:var(--dim);padding:3px 5px;border-radius:6px}
 .foot{grid-column:2;grid-row:4;padding:14px 64px 20px;color:var(--dim);font-size:12.5px;border-top:1px solid var(--line-soft)}
-.desk{min-height:100vh;display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:64px 0 1fr auto;background:var(--night);color:var(--ivory);font:15px/1.55 var(--sans)}
+.desk{min-height:100vh;display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:64px 0 1fr auto;background:radial-gradient(circle at 80% 0%,#132436 0%,var(--night) 55%);color:var(--ivory);font:15px/1.55 var(--sans)}
 .desk #desk-main{grid-column:2;grid-row:3;min-width:0;padding:36px clamp(16px,5vw,64px) 24px;max-width:1060px}
 .desk .rail-link{border:0;background:transparent;font-family:inherit;text-align:left;cursor:pointer}.desk .rail-link[aria-current]{background:var(--raised)}.desk .rail-link:disabled{cursor:default}.desk .rail-link:focus-visible{outline:2px solid var(--mint)}
 .desk .subnav[hidden]{display:none}.desk .subnav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
@@ -55,3 +55,9 @@
   .box-cover{aspect-ratio:4/3}
   .box-cover img{object-position:50% 44%}
 }
+/* Midnight Slate & Signal Mint 2-column BoxSV gallery cards */
+.box-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.box-tiles .card{border-radius:14px;border:1px solid var(--line);background:var(--raised);transition:transform 120ms,border-color 120ms}
+.box-tiles .card:hover{transform:translateY(-2px);border-color:var(--mint)}
+@media (max-width:640px){.box-tiles{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.box-tiles .card{transition:none}.box-tiles .card:hover{transform:none}}

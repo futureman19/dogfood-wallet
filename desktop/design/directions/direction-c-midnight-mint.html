@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Direction 3: Midnight Slate &amp; Signal Mint — Dogfood Wallet</title>
+<style>
+  :root{
+    --bg:#0B1117;--surface:#111922;--raised:#17222E;--line:#223142;
+    --ink:#EDF3F8;--muted:#8FA3B8;--dim:#5B7086;
+    --mint:#34E89E;--mint-soft:rgba(52,232,158,.12);--mint-ink:#041E14;
+    --danger:#FF6B6B;
+    --sans:"Segoe UI",system-ui,-apple-system,sans-serif;--mono:ui-monospace,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:radial-gradient(circle at 80% 0%,#132436 0%,var(--bg) 55%);color:var(--ink);font:14px/1.55 var(--sans);min-height:100vh;display:grid;grid-template-columns:232px 1fr;grid-template-rows:60px 1fr}
+  header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:0 24px;border-bottom:1px solid var(--line);background:rgba(17,25,34,.85);backdrop-filter:blur(10px)}
+  .brand{font-weight:700;font-size:15px;display:flex;align-items:center;gap:10px}
+  .brand .mark{width:10px;height:10px;border-radius:999px;background:var(--mint);box-shadow:0 0 12px var(--mint)}
+  .pill{font:500 12px var(--mono);padding:5px 12px;border-radius:999px;border:1px solid rgba(52,232,158,.3);background:var(--mint-soft);color:var(--mint)}
+  nav{border-right:1px solid var(--line);padding:20px 12px;display:flex;flex-direction:column;gap:6px;background:rgba(17,25,34,.6)}
+  nav button{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 14px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--muted);font:500 13.5px var(--sans);cursor:pointer;text-align:left}
+  nav button[aria-current="page"]{background:var(--raised);color:var(--ink);border-color:var(--line)}
+  .badge{font:600 11px var(--mono);padding:2px 8px;border-radius:999px;background:var(--mint-soft);color:var(--mint)}
+  main{padding:36px 48px;max-width:980px}
+  .ey{font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mint);margin-bottom:8px}
+  h1{font-size:30px;font-weight:700;letter-spacing:-.025em;margin-bottom:24px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:22px}
+  .stat{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .stat label{display:block;font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:8px}
+  .stat .val{font-size:24px;font-weight:700}
+  .stat small{display:block;color:var(--muted);font-size:12px;margin-top:4px}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px;margin-bottom:18px}
+  .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+  .btn{padding:10px 18px;border-radius:10px;font:600 13px var(--sans);cursor:pointer;border:1px solid var(--line);background:var(--raised);color:var(--ink)}
+  .btn.primary{background:var(--mint);color:var(--mint-ink);border-color:var(--mint)}
+  .btn.danger{background:rgba(255,107,107,.12);color:#ff9494;border-color:rgba(255,107,107,.35)}
+  .cards{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+  .card{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--raised);cursor:pointer;transition:transform 120ms,border-color 120ms}
+  .card:hover{transform:translateY(-2px);border-color:var(--mint)}
+  .card img{width:100%;height:150px;object-fit:cover;display:block}
+  .card .meta{padding:14px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .card strong{display:block;font-size:15px}
+  .card small{color:var(--muted);font-size:12px}
+  .state{font:600 10.5px var(--mono);padding:4px 9px;border-radius:999px;background:var(--mint-soft);color:var(--mint)}
+  .ticket{border:1px solid rgba(52,232,158,.4);background:linear-gradient(160deg,rgba(52,232,158,.12) 0%,var(--surface) 60%);border-radius:16px;padding:24px}
+  .kv{display:grid;gap:10px;margin:16px 0;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .kv div{display:grid;grid-template-columns:150px 1fr;gap:12px}
+  .kv dt{color:var(--muted);font-size:12.5px}
+  .screen{display:none}.screen.active{display:block}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="mark"></span>Dogfood Wallet</div>
+  <div class="pill">Signs only · Protected</div>
+</header>
+<nav>
+  <button aria-current="page" data-view="home">Wallet</button>
+  <button data-view="boxes">BoxSV <span class="badge">4</span></button>
+  <button data-view="move">Approve Move <span class="badge">1</span></button>
+</nav>
+<main>
+  <section id="home" class="screen active">
+    <div class="ey">Direction 3 · Midnight Slate &amp; Signal Mint</div>
+    <h1>Your Vault</h1>
+    <div class="grid">
+      <div class="stat"><label>BSV Balance</label><div class="val">142,500 sats</div><small>Available for fees &amp; moves</small></div>
+      <div class="stat"><label>BoxSV Collection</label><div class="val">4 Boxes</div><small>3 sealed · 1 open</small></div>
+      <div class="stat"><label>Backup Health</label><div class="val" style="color:var(--mint)">Up to date</div><small>One-file backup · verified today</small></div>
+    </div>
+    <div class="panel">
+      <p style="color:var(--muted)">Modern crypto-native feel: deep slate-navy surfaces, visual 2-column Box cover cards, and signal mint reserved strictly for verified custody and approvals.</p>
+      <div class="acts">
+        <button class="btn primary" onclick="show('boxes')">Browse BoxSV Gallery</button>
+        <button class="btn">Get Receive ID</button>
+        <button class="btn">Back up wallet</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="boxes" class="screen">
+    <div class="ey">BoxSV · Visual Gallery</div>
+    <h1>Your BoxSV Collection</h1>
+    <div class="cards">
+      <div class="card" onclick="show('move')"><img src="../whole-app/boxsv-art/iceland-thumb.webp" alt=""><div class="meta"><div><strong>Iceland</strong><small>Sealed · Seal 1 · 2,000 sats</small></div><span class="state">In wallet</span></div></div>
+      <div class="card" onclick="show('move')"><img src="../whole-app/boxsv-art/japan-thumb.webp" alt=""><div class="meta"><div><strong>Japan</strong><small>Listed · 2,500 sats</small></div><span class="state">Checked</span></div></div>
+      <div class="card" onclick="show('move')"><img src="../whole-app/boxsv-art/morocco-thumb.webp" alt=""><div class="meta"><div><strong>Morocco</strong><small>Open · Seal 1 broken</small></div><span class="state" style="background:rgba(255,255,255,.06);color:var(--muted)">Open</span></div></div>
+      <div class="card" onclick="show('move')"><img src="../whole-app/boxsv-art/the-moon-thumb.webp" alt=""><div class="meta"><div><strong>The Moon</strong><small>Move waiting</small></div><span class="state" style="background:rgba(255,255,255,.06);color:var(--muted)">Pending</span></div></div>
+    </div>
+  </section>
+
+  <section id="move" class="screen">
+    <div class="ey">BoxSV · Irreversible Move</div>
+    <h1>Open Iceland?</h1>
+    <div class="ticket">
+      <strong style="font-size:17px">Seal 1 breaks permanently.</strong>
+      <dl class="kv">
+        <div><dt>What changes</dt><dd>Everyone can see that Seal 1 is broken.</dd></div>
+        <div><dt>Value inside</dt><dd>2,000 sats stay inside until you withdraw.</dd></div>
+        <div><dt>Network fee</dt><dd style="font-family:var(--mono);color:var(--mint)">100,061 sats</dd></div>
+      </dl>
+      <p style="color:var(--muted);font-size:12.5px">Signed with a one-time key. Signing is not sending — you confirm once more before broadcast.</p>
+      <div class="acts">
+        <button class="btn primary">Approve and sign</button>
+        <button class="btn danger" onclick="show('boxes')">Keep it sealed</button>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+  function show(id){
+    document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',s.id===id));
+    document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));
+  }
+  document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.view)));
+</script>
+</body>
+</html>
