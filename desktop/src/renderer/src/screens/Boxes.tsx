@@ -3,6 +3,7 @@ import type { BoxDto } from "../../../shared/types";
 import { api, short, errorMessage } from "../api";
 import { Back, Title, useNav } from "../App";
 import { lookupBoxCover } from "../boxsv-catalogue";
+import { parseBoxLocateInput } from "../boxsv-locate";
 import { ErrorBox, Field, Info, StateBadge, moveStatus, useLoad } from "../ui";
 
 export function Boxes() {
@@ -122,15 +123,15 @@ export function ImportBox({chain}: {chain?: boolean}) {
 
   // One read-only lookup by transaction id: the chain is asked for that transaction and nothing else.
   const submitChain = async () => {
-    const match = /^([0-9a-fA-F]{64})\s*:\s*(\d{1,9})$/.exec(ref.trim());
-    if (!match) {
-      setChainError(new Error("This ID is incomplete. Include the transaction ID and output number, separated by a colon. Ask the sender for the full ID."));
+    const parsed = parseBoxLocateInput(ref);
+    if (!parsed) {
+      setChainError(new Error("This ID is incomplete. Paste a 64-character transaction ID (or txid:output). Ask the sender for the full ID."));
       return;
     }
     setBusy(true);
     setChainError(null);
     try {
-      const req = { txid: match[1].toLowerCase(), vout: Number(match[2]), label: label || undefined };
+      const req = { txid: parsed.txid, vout: parsed.vout, label: label || undefined };
       if (review) arrive(await api.invoke("importBoxFromChain", req));
       else setReview(await api.invoke("previewBoxFromChain", req));
     } catch (e) {
@@ -140,15 +141,28 @@ export function ImportBox({chain}: {chain?: boolean}) {
     }
   };
 
-  if (review) return <section className="box-paper">
-    <div className="eyebrow">Import / Review</div><h1>Add {label.trim() || 'this Box'}?</h1>
-    <article className="panel move-ticket">
-      {review.official ? 'Official fixture collection · ' : ''}{review.state.phase[0] + review.state.phase.slice(1).toLowerCase()} · {BigInt(review.outpoint.satoshis).toLocaleString('en-US')} sats. Add this record to your device. This does not give you its key.
-      <div className="actions"><button className="primary" disabled={busy} onClick={submitChain}>Add to my collection</button>
-        <button disabled={busy} onClick={() => {setReview(null);setChainError(null)}}>Back to lookup</button></div>
-      {chainError ? <ErrorBox error={chainError}/> : null}
-    </article>
-  </section>;
+  if (review) {
+    const reviewCover = lookupBoxCover(review.collectionId, review.boxId);
+    return <section className="box-paper">
+      <div className="eyebrow">Import / Review</div><h1>Add {label.trim() || reviewCover?.title || 'this Box'}?</h1>
+      {reviewCover ? (
+        <figure className="box-cover">
+          <img src={reviewCover.coverUrl} alt={reviewCover.title} />
+          <figcaption className="ey">{reviewCover.caption}</figcaption>
+        </figure>
+      ) : null}
+      <article className="panel move-ticket">
+        <p>{review.official ? 'Official fixture collection · ' : ''}{review.state.phase[0] + review.state.phase.slice(1).toLowerCase()} · {BigInt(review.outpoint.satoshis).toLocaleString('en-US')} sats. Add this record to your device. This does not give you its key.</p>
+        <dl className="kv">
+          <div><dt>Box id</dt><dd className="mono">{review.boxId}</dd></div>
+          <div><dt>Seal</dt><dd>{review.state.phase === "SEALED" ? `Seal ${review.state.sealNo} · unbroken` : review.state.phase === "OPENED" ? `Seal ${review.state.sealNo} · broken` : "Not sealed yet"}</dd></div>
+        </dl>
+        <div className="actions"><button className="primary" disabled={busy} onClick={submitChain}>Add to my collection</button>
+          <button disabled={busy} onClick={() => {setReview(null);setChainError(null)}}>Back to lookup</button></div>
+        {chainError ? <ErrorBox error={chainError}/> : null}
+      </article>
+    </section>;
+  }
 
   const submit = async () => {
     setBusy(true);
