@@ -1151,14 +1151,18 @@ export class BoxsvService {
         if (this.wallet !== null && claimLine !== null) this.bindLineOf(box.boxId, claimLine, plan.successor.gen);
       } else {
         // the key is restored for this call only; the core reserves it BEFORE the secret is opened
-        // wallet mode: the key is DERIVED from the seed for this call only, inside the store's withSeed (the seed copy is zeroed when the callback returns)
-        owner = this.wallet !== null ? this.withWallet((store) => store.withSeed((seed) => deriveBoxKey(seed, walletKey!.line, walletKey!.keyIndex))) : this.restoreRegisteredKey(this.key(state.owner)!, req.password);
-        if (owner.keyId !== state.owner) {
-          refuse(this.wallet === null ? "BACKUP" : "WALLET", this.wallet === null
-            ? "the backup restores another key than the Box's current owner key"
-            : "the key derived for the Box's key line is not the Box's current owner key: its record is wrong. Nothing is signed");
+        // wallet mode: pass a deriver so the key is derived ONLY AFTER ledger.reserve succeeds (and destroyed immediately after signing)
+        let ownerArg: LamportPrivateKey | (() => LamportPrivateKey);
+        if (this.wallet !== null) {
+          ownerArg = () => this.withWallet((store) => store.withSeed((seed) => deriveBoxKey(seed, walletKey!.line, walletKey!.keyIndex)));
+        } else {
+          owner = this.restoreRegisteredKey(this.key(state.owner)!, req.password);
+          if (owner.keyId !== state.owner) {
+            refuse("BACKUP", "the backup restores another key than the Box's current owner key");
+          }
+          ownerArg = owner;
         }
-        const { receipt, grant } = await executeOwnerMove({ request, template: this.template, policy: this.policy, parent, funding, ledger: this.ledger, intentId, owner });
+        const { receipt, grant } = await executeOwnerMove({ request, template: this.template, policy: this.policy, parent, funding, ledger: this.ledger, intentId, owner: ownerArg });
         lamport = receipt.lamport;
         pending = {
           action: receipt.action as BoxAction, planDigest: plan.digest, keyId: grant.keyId, intentId: grant.intentId, txid: receipt.txid, bytes: receipt.bytes, feeSats: receipt.feeSats.toString(),

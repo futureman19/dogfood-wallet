@@ -64,7 +64,12 @@ export class LamportPrivateKey {
   private constructor(secrets: Uint8Array, copy: boolean) {
     if (secrets.length !== LAMPORT_SECRET_BYTES) throw new Error(`Lamport secrets must be ${LAMPORT_SECRET_BYTES} bytes`);
     this.#secrets = copy ? new Uint8Array(secrets) : secrets;
-    this.publicKey = new LamportPublicKey(publicElements(this.#secrets));
+    const pub = publicElements(this.#secrets);
+    try {
+      this.publicKey = new LamportPublicKey(pub);
+    } finally {
+      zero(pub);
+    }
   }
 
   /**

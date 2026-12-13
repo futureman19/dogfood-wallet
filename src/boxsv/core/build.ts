@@ -323,7 +323,7 @@ export async function executeGenesis(args: ExecuteArgs<GenesisRequest>): Promise
  * A failure between reserve and archive leaves a reservation without bytes: burned on the next open.
  */
 export async function executeOwnerMove(args: ExecuteArgs<MoveRequest> & {
-  ledger: KeyLedger; intentId: string; owner: LamportPrivateKey; hooks?: MoveHooks;
+  ledger: KeyLedger; intentId: string; owner: LamportPrivateKey | (() => LamportPrivateKey); hooks?: MoveHooks;
 }): Promise<SignedOwnerMove> {
   const plan = decided(planMove(args.request, args.template, args.policy), args.template);
   if (plan.method !== "move") refuse("PLAN", "executeOwnerMove expects one of the 8 owner actions");
@@ -337,21 +337,27 @@ export async function executeOwnerMove(args: ExecuteArgs<MoveRequest> & {
   args.hooks?.afterReserve?.(grant);
   let built: { txHex: string; bytes: number; txid: string };
   let digestHex: string;
-  const secrets = args.owner.reveal();
+  const derived = typeof args.owner === "function";
+  const owner = typeof args.owner === "function" ? args.owner() : args.owner;
   try {
-    if (args.owner.keyId !== ownerKeyId) {
-      args.ledger.burn(ownerKeyId, "the key presented does not hash to the Box owner key id; closed without signing");
-      refuse("PLAN", "the key presented does not hash to the Box owner key id");
+    const secrets = owner.reveal();
+    try {
+      if (owner.keyId !== ownerKeyId) {
+        args.ledger.burn(ownerKeyId, "the key presented does not hash to the Box owner key id; closed without signing");
+        refuse("PLAN", "the key presented does not hash to the Box owner key id");
+      }
+      const digest = qps2Message({ ...plan.message!, preimage });
+      const signature = signDigest(digest, secrets);
+      frame.tx.inputs[frame.boxIndex]!.unlockingScript = unlockOf(moveUnlock({
+        action: plan.actionByte, signature, publicKey: owner.publicKey.elements, ...plan.witness!, changeAmount: changeInt, changeHash160, preimage,
+      }));
+      built = finish(frame.tx, settled);
+      digestHex = toHex(digest);
+    } finally {
+      zero(secrets);
     }
-    const digest = qps2Message({ ...plan.message!, preimage });
-    const signature = signDigest(digest, secrets);
-    frame.tx.inputs[frame.boxIndex]!.unlockingScript = unlockOf(moveUnlock({
-      action: plan.actionByte, signature, publicKey: args.owner.publicKey.elements, ...plan.witness!, changeAmount: changeInt, changeHash160, preimage,
-    }));
-    built = finish(frame.tx, settled);
-    digestHex = toHex(digest);
   } finally {
-    zero(secrets);
+    if (derived) owner.destroy();
   }
   args.ledger.archive(grant, fromHex(built.txHex));
   args.hooks?.afterArchive?.(grant);
