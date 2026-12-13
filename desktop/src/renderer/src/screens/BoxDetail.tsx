@@ -122,6 +122,7 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
           </a>
         ) : null}
       </div>
+      {cover ? <p className="aside">Opens in your browser.</p> : null}
       {box.state.price !== '0' && <p>{box.state.phase === 'SEALED' ? 'Sealed' : 'Opened'} · Listed for {box.state.price} sats. Buying pays the listed seller and moves the Box to your verified receiving key.</p>}
       <div className="row" style={{ marginBottom: 12 }}>
         <span className={`badge ${box.official ? "ok" : "bad"}`}>{box.official ? "official Box" : "NOT official"}</span>

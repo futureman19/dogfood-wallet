@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, powerMonitor, session } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, powerMonitor, session, shell } from "electron";
 import { onScreenLock } from './wallet-activity';
 import { openWalletLifecycle } from './wallet-lifecycle';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -276,8 +276,13 @@ function createWindow(): BrowserWindow {
     },
   });
   win.once("ready-to-show", () => { if (!SMOKE || process.env.BOXSV_SMOKE_SHOW) win.show(); });
-  // no remote content, ever
-  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // no remote content inside Electron; only shipped https://boxsv.com/ 3D links open in the system browser (never in smoke runs)
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (!SMOKE && /^https:\/\/boxsv\.com(\/|$)/.test(url)) {
+      void shell.openExternal(url);
+    }
+    return { action: "deny" };
+  });
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   win.webContents.on("will-attach-webview", (event) => event.preventDefault());
   win.webContents.on("will-redirect", (event) => event.preventDefault());

@@ -19,9 +19,13 @@ describe("shipped BoxSV cover catalogue (tranche 1.1)", () => {
     expect(iceland!.plain).toBe(false);
     expect(iceland!.siteUrl).toBe("https://boxsv.com/boxes/iceland");
 
+    const morocco = lookupBoxCover(BOXSV_OFFICIAL_COLLECTION_ID, "morocco");
+    expect(morocco).not.toBeNull();
+    expect(morocco!.plain).toBe(true);
+
     const moon = lookupBoxCover(BOXSV_OFFICIAL_COLLECTION_ID, "the-moon");
     expect(moon).not.toBeNull();
-    expect(moon!.plain).toBe(true);
+    expect(moon!.plain).toBe(false);
   });
 
   test("every shipped cover is offline-bundled and points only to https://boxsv.com/", () => {
