@@ -34,8 +34,19 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
 
   if (certificate) return <section className="box-paper">
     <div className="eyebrow">Collection / Certificate</div><h1>Certificate of Authenticity</h1>
-    <article className="panel">No certificate was supplied for this Box. A verified certificate would identify its issuer, collection, Box number and original transaction. The card points to the Box; selling the card does not sell the Box.
-      <div className="actions"><button className="primary" onClick={() => go({name:'boxes'})}>Return to collection</button></div>
+    <article className="panel">
+      <p>No certificate was supplied for this Box. A verified certificate would identify its issuer, collection, Box number and original transaction. The card points to the Box; selling the card does not sell the Box.</p>
+      {box ? (
+        <dl className="kv">
+          <div><dt>Box</dt><dd>{box.label || `Box ${short(box.boxId)}`}</dd></div>
+          <div><dt>Box id</dt><dd className="mono">{box.boxId}</dd></div>
+          <div><dt>Seal</dt><dd>{box.state.phase === "SEALED" ? `Seal ${box.state.sealNo} · unbroken` : box.state.phase === "OPENED" ? `Seal ${box.state.sealNo} · broken` : "Not sealed yet"}</dd></div>
+        </dl>
+      ) : null}
+      <div className="actions">
+        <button className="primary" onClick={() => go({name:'boxes'})}>Return to collection</button>
+        <button onClick={() => setCertificate(false)}>Back to this Box</button>
+      </div>
     </article>
   </section>;
   if (error) return <ErrorBox error={error} />;
