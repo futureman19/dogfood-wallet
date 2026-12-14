@@ -56,34 +56,22 @@ export function Boxes() {
               ) : (
                 <span className="box-seal" aria-hidden="true">◇ {box.state.sealNo}</span>
               )}
-              <div className="row">
+              <div className="row" style={{ marginTop: 6, justifyContent: "space-between" }}>
                 <strong>{box.label || `Box ${short(box.boxId)}`}</strong>
-                <span className={`badge ${box.official ? "ok" : "bad"}`}>{box.official ? "official" : "NOT official"}</span>
-                <span className="badge info">{box.state.phase}</span>
-                {box.holder === "external" ? <span className="badge warn">Imported · ownership not verified</span> : null}
-                <span className="grow" />
-                <span className="muted small">{box.outpoint.satoshis} sats</span>
+                {box.lost ? (
+                  <span className="badge bad">Raced away</span>
+                ) : box.pending ? (
+                  <span className="badge warn">{box.pending.action}: {box.pending.watch ? moveStatus(box.pending).label : "awaiting send"}</span>
+                ) : box.holder === "external" ? (
+                  <span className="badge warn">Imported · ownership not verified</span>
+                ) : box.backupVerified ? (
+                  <span className="badge ok">In this wallet</span>
+                ) : (
+                  <span className="badge bad">Backup needed</span>
+                )}
               </div>
-              <div className="muted small mono" style={{ marginTop: 4 }}>
-                Seal #{box.state.sealNo} · Not checked on the chain
-              </div>
-              <div className="row" style={{ marginTop: 6 }}>
-                {box.lost ? <span className="badge bad">raced away: lost to this wallet</span> : null}
-                {box.holder === "self" && !box.lost ? (
-                  box.currentKeyLedgerState ? (
-                    <span className="badge info">current key: signed once, never again</span>
-                  ) : box.backupVerified ? (
-                    <span className="badge ok">current key: backup verified</span>
-                  ) : (
-                    <span className="badge bad">current key: NO verified backup - cannot move</span>
-                  )
-                ) : null}
-                {box.currentKeyLedgerState ? <StateBadge state={box.currentKeyLedgerState} /> : null}
-                {box.pending ? (
-                  <span className="badge warn">
-                    {box.pending.action}: {box.pending.watch ? moveStatus(box.pending).label : box.pending.ledgerState === "released" ? "exported, awaiting broadcast + confirm" : "signed, not exported yet"}
-                  </span>
-                ) : null}
+              <div className="muted small" style={{ marginTop: 4 }}>
+                {box.state.phase[0] + box.state.phase.slice(1).toLowerCase()} · Seal #{box.state.sealNo} · {BigInt(box.outpoint.satoshis).toLocaleString("en-US")} sats{box.official ? "" : " · Not official"}
               </div>
             </button>
           );})}</div></section>)}

@@ -67,7 +67,7 @@ export function App() {
 
   return (
     <Nav.Provider value={{ go, settings, reloadSettings: loadSettings, refreshBoxes: () => setBoxesTick((t) => t + 1), boxesTick }}>
-      <DeskShell ready={!locked&&!proof} section={walletSection?'Wallet':isSoon(screen.name)?soonTitles[screen.name]:screen.name==='settings'?'Settings':screen.name==='agents'?'Agents':screen.name==='safety'?'Safety':'BoxSV'} onSection={name=>{visit(i=>i+1);go({name})}} collection={nav} broadcast={settings.allowBroadcast}>
+      <DeskShell ready={!locked&&!proof} section={walletSection?'Wallet':isSoon(screen.name)?soonTitles[screen.name]:screen.name==='settings'?'Settings':screen.name==='agents'?'Agents':screen.name==='safety'?'Safety':'BoxSV'} onSection={name=>{visit(i=>i+1);go({name})}} collection={nav} broadcast={settings.allowBroadcast} onLock={wallet.exists ? () => { api.invoke('lockWallet', undefined).then(setWallet, () => {}); } : undefined}>
           {!locked&&!setup&&!isSoon(screen.name) && <nav className="subnav" aria-label="BoxSV" hidden={!settings.firstRunAcknowledgedAt || walletSection || ['agents','settings','safety'].includes(screen.name)}>
             {tabs.filter(([,s])=>s.name!=='settings').map(([label, s]) => (
               <button key={s.name} aria-current={active(s) ? 'page' : undefined} className={active(s) ? "active" : ""} onClick={() => go(s)}>
