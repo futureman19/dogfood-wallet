@@ -328,3 +328,27 @@ export interface RefusalDto {
   message: string;
 }
 
+export interface WalletBalanceDto {
+  address: string;
+  confirmed: number;
+  unconfirmed: number;
+  total: number;
+  fetchedAt: string;
+}
+
+export interface SendBsvRequest {
+  to: string;
+  amountSats: number;
+  broadcast?: boolean;
+}
+
+export interface SendBsvResultDto {
+  txid: string;
+  to: string;
+  amountSats: number;
+  feeSats: number;
+  changeSats: number;
+  rawTxHex: string;
+  broadcast: boolean;
+}
+
