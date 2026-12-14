@@ -11,14 +11,24 @@ export function WalletHome({backup, folder, address}: {backup: WalletBackupStatu
   const {go}=useNav();
   const [boxes,setBoxes]=useState<BoxDto[]|null>(null);
   const [rules,setRules]=useState<Rules|null>(null);
+  const [copiedAddr,setCopiedAddr]=useState(false);
   useEffect(()=>{
     api.invoke('listBoxes',undefined).then(setBoxes,()=>{});
     api.invoke('fixtureRules',undefined).then(setRules,()=>{});
   },[]);
   const sealedCount = boxes ? boxes.filter(b => b.state.phase === 'SEALED').length : 0;
   const openCount = boxes ? boxes.filter(b => b.state.phase === 'OPENED').length : 0;
+  const copyAddress = () => {
+    if (!address) return;
+    navigator.clipboard?.writeText(address).catch(()=>{});
+    setCopiedAddr(true);
+    setTimeout(()=>setCopiedAddr(false), 2000);
+  };
   return <div className="installation wallet-view"><div className="ey">Wallet · Everyday vault</div><h1>Your wallet</h1>
-    <p className="folder">Address: {address}</p>
+    <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:16}}>
+      <p className="folder" style={{margin:0}}>Address: {address}</p>
+      {address && <button type="button" onClick={copyAddress}>{copiedAddr ? 'Copied address' : 'Copy address'}</button>}
+    </div>
     <section className="settings-grid" style={{marginBottom:16}}><article className="panel">
       <div className="ey-row"><span className="ey">Backup</span><span className={'state ' + (backup?.changesBehind === 0 ? 'ok' : 'wait')}>{!backup ? 'No backup on record' : backup.changesBehind === 0 ? 'Backup is up to date' : `${backup.changesBehind} ${backup.changesBehind === 1 ? 'change' : 'changes'} behind`}</span></div>
       {backup !== null && <><h2>One file for everything</h2><p className="muted">Last saved {new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric'}).format(new Date(backup.savedAt))} to {folder}. It holds this wallet; Box keys are not in it yet.</p></>}
