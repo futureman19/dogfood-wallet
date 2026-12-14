@@ -1,5 +1,5 @@
 /* Only BoxSV content: Settings keeps its existing controls. Tokens live on .desk. */
-@scope (.desk:not(:has(.rail-link:nth-child(5)[aria-current])) #desk-main) {
+@scope (.desk:not(:has(.rail-link:nth-child(4)[aria-current])) #desk-main) {
   .ledger tr:not(.why) td{border-bottom:0}
   .ledger tr.why td{padding-top:0;font-size:12.5px;line-height:1.5}
  :scope {--text:var(--ivory);--muted:var(--fog);--panel-2:var(--raised);--accent:var(--mint);--ok:var(--mint);--warn:var(--brass);--bad:var(--ember);overflow-wrap:anywhere}

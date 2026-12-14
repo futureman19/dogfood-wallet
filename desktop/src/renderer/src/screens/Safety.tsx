@@ -6,10 +6,19 @@ import './safety.css';
 import './agents.css';
 import './safety-layout.css';
 const n=(x:number)=>x.toLocaleString('en-US');
+type AgentProfile = { id: string; name: string; perPayment: number; daily: number; paused: boolean; recipients: string[] };
 type Page='agents'|'request'|'permit'|'revoked'|'denied'|'receipt'|'safety'|'stop'|'stopped'|'hold'|'raise'|'raised'|'limit'|'limited'|'allowlist'|'recipient'|'added'|'removed';
 export function Safety({initial}:{initial:'safety'|'agents'}){
  const [p,set]=useState<Rules|null>(null),[page,go]=useState<Page>(initial),[error,fail]=useState(''),[busy,lock]=useState(false);
- useEffect(()=>{api.invoke('fixtureRules',undefined).then(set,e=>fail(String(e)));},[]);
+ const [agents,setAgents]=useState<AgentProfile[]>([]);
+ const [creating,setCreating]=useState(false);
+ const [newName,setNewName]=useState('');
+ const [newPerTx,setNewPerTx]=useState('500');
+ const [newDaily,setNewDaily]=useState('2000');
+ useEffect(()=>{api.invoke('fixtureRules',undefined).then((rules)=>{
+   set(rules);
+   setAgents((prev)=>prev.length?prev:[{id:'default',name:rules.agent,perPayment:rules.perPayment,daily:rules.daily,paused:rules.stopped,recipients:rules.approved}]);
+ },e=>fail(String(e)));},[]);
  useEffect(()=>{document.querySelector('#desk-main')?.scrollTo(0,0)},[page]);
  if(!p)return <p role="status">{error||'Opening spending rules…'}</p>;
  const {vault:v,agent:a,candidate:c,daily,perPayment,approved}=p;
@@ -21,8 +30,52 @@ export function Safety({initial}:{initial:'safety'|'agents'}){
  let title:string,eye='Safety',body:ReactNode,actions:ReactNode;
  switch(page){
  case 'agents':
-   eye='Agents / Requests';title='Your agents';
-   body=<><h2>{a}</h2><p>{p.permit==='pending'?'One request needs your decision. Nothing has been paid.':'No payment request needs your decision.'}</p><h2>One-time permissions</h2><p>{p.permit==='available'?'One permission is available.':'No unused permissions in this example.'}</p></>;
+   eye='Agents · Limits & Requests';title='Your agents';
+   body=<>
+     <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap',marginBottom:14}}>
+       <p className="muted" style={{margin:0}}>Each agent has its own spending limits and recipient rules. Global emergency stop lives in Settings.</p>
+       <button className="btn primary" onClick={()=>setCreating(v=>!v)}>{creating?'Cancel':'+ Create agent'}</button>
+     </div>
+     {creating && (
+       <div className="panel" style={{marginBottom:16}}>
+         <h3>New agent</h3>
+         <div className="row" style={{marginTop:10}}>
+           <label style={{flex:1,minWidth:160}}>Name<input value={newName} onChange={e=>setNewName(e.target.value)} placeholder="e.g. Research Bot" style={{width:'100%',marginTop:4}} /></label>
+           <label style={{width:140}}>Per payment (sats)<input type="number" min={1} value={newPerTx} onChange={e=>setNewPerTx(e.target.value)} style={{width:'100%',marginTop:4}} /></label>
+           <label style={{width:140}}>Daily limit (sats)<input type="number" min={1} value={newDaily} onChange={e=>setNewDaily(e.target.value)} style={{width:'100%',marginTop:4}} /></label>
+         </div>
+         <div className="actions">
+           <button className="btn primary" disabled={!newName.trim()} onClick={()=>{
+             const per = Math.max(1, Number(newPerTx) || 500);
+             const day = Math.max(per, Number(newDaily) || 2000);
+             setAgents(list=>[...list,{id:`agent-${Date.now()}`,name:newName.trim(),perPayment:per,daily:day,paused:false,recipients:[]}]);
+             setNewName('');setCreating(false);
+           }}>Save agent</button>
+         </div>
+       </div>
+     )}
+     <div style={{display:'grid',gap:12,marginBottom:18}}>
+       {agents.map((ag)=>(
+         <div key={ag.id} className="panel" style={{margin:0,padding:'16px 20px'}}>
+           <div className="row" style={{justifyContent:'space-between'}}>
+             <strong>{ag.name}</strong>
+             <span className="pill">{p.stopped || ag.paused ? 'Paused' : 'Active'}</span>
+           </div>
+           <p className="muted small" style={{margin:'6px 0 10px'}}>
+             Per payment: <strong>{n(ag.perPayment)} sats</strong> · Daily limit: <strong>{n(ag.daily)} sats</strong> · Recipients: {ag.recipients.length ? ag.recipients.join(', ') : 'None (fail-closed)'}
+           </p>
+           <div className="actions" style={{marginTop:8}}>
+             <button className="btn ghost" onClick={()=>setAgents(list=>list.map(x=>x.id===ag.id?{...x,paused:!x.paused}:x))}>{ag.paused?'Resume agent':'Pause agent'}</button>
+             {ag.id==='default' && <>{nav('Edit limits & rules','safety')}{link('Approved recipients →','allowlist')}</>}
+           </div>
+         </div>
+       ))}
+     </div>
+     <h2>{a} · Pending activity</h2>
+     <p>{p.permit==='pending'?'One request needs your decision. Nothing has been paid.':'No payment request needs your decision.'}</p>
+     <h2>One-time permissions</h2>
+     <p>{p.permit==='available'?'One permission is available.':'No unused permissions in this example.'}</p>
+   </>;
    actions=<>{p.permit==='pending'&&nav(`Read ${a}’s request`,'request')}{p.permit==='available'&&nav('Permission available','permit')}{p.permit==='withdrawn'&&nav('Permission withdrawn','revoked')}{p.permit==='denied'&&nav('Request denied','denied')}{receipt&&nav('See a used permission','receipt')}</>;break;
  case 'request':eye=`Agents · ${a}`;title='Allow one payment?';body=<article className="panel move-ticket agent-ticket"><span className="agent-stub">{a}</span><div className="request-body"><p className="agent-quote">“I need one report from {c}.”</p><dl><div><dt>Recipient</dt><dd>{c}</dd></div><div><dt>Payment</dt><dd><span className="amount">{p.amount}</span> sats, once, from {v}</dd></div></dl><p className="request-note"><strong>{approved.includes(c)?'Recipient approved.':'Exception.'}</strong> {approved.includes(c)?`${c} is on your list.`:`${c} is not on your list.`} This does not add it to the list or raise any spending limit.</p></div><span className="agent-stamp">Needs you</span></article>;actions=<>{!p.stopped&&decide('Allow this payment once','allowOnce','permit')}{decide('Deny request','denyOnce','denied')}{nav('Decide later','agents')}</>;break;
  case 'permit':eye='Agents / Permissions';title='Permission available';body=`${a} may use this permission once. Nothing has been paid. You can withdraw it while it is unused.`;actions=decide('Withdraw unused permission','withdraw','revoked');break;
