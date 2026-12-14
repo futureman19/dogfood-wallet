@@ -8,16 +8,45 @@ import './safety-layout.css';
 const n=(x:number)=>x.toLocaleString('en-US');
 type AgentProfile = { id: string; name: string; perPayment: number; daily: number; paused: boolean; recipients: string[] };
 type Page='agents'|'request'|'permit'|'revoked'|'denied'|'receipt'|'safety'|'stop'|'stopped'|'hold'|'raise'|'raised'|'limit'|'limited'|'allowlist'|'recipient'|'added'|'removed';
+const AGENTS_STORAGE_KEY = 'dogfood:agent-profiles:v1';
+function loadSavedAgents(): AgentProfile[] | null {
+  try {
+    const raw = localStorage.getItem(AGENTS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length ? parsed : null;
+  } catch { return null; }
+}
+function saveAgents(list: AgentProfile[]): void {
+  try { localStorage.setItem(AGENTS_STORAGE_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+}
+
 export function Safety({initial}:{initial:'safety'|'agents'}){
  const [p,set]=useState<Rules|null>(null),[page,go]=useState<Page>(initial),[error,fail]=useState(''),[busy,lock]=useState(false);
- const [agents,setAgents]=useState<AgentProfile[]>([]);
+ const [agents,setAgentsState]=useState<AgentProfile[]>([]);
+ const setAgents=(updater: AgentProfile[] | ((prev: AgentProfile[]) => AgentProfile[]))=>{
+   setAgentsState((prev)=>{
+     const next = typeof updater === 'function' ? updater(prev) : updater;
+     saveAgents(next);
+     return next;
+   });
+ };
  const [creating,setCreating]=useState(false);
+ const [editingId,setEditingId]=useState<string|null>(null);
+ const [copiedId,setCopiedId]=useState<string|null>(null);
  const [newName,setNewName]=useState('');
  const [newPerTx,setNewPerTx]=useState('500');
  const [newDaily,setNewDaily]=useState('2000');
  useEffect(()=>{api.invoke('fixtureRules',undefined).then((rules)=>{
    set(rules);
-   setAgents((prev)=>prev.length?prev:[{id:'default',name:rules.agent,perPayment:rules.perPayment,daily:rules.daily,paused:rules.stopped,recipients:rules.approved}]);
+   setAgentsState((prev)=>{
+     if (prev.length) return prev;
+     const saved = loadSavedAgents();
+     if (saved) return saved;
+     const init = [{id:'default',name:rules.agent,perPayment:rules.perPayment,daily:rules.daily,paused:rules.stopped,recipients:rules.approved}];
+     saveAgents(init);
+     return init;
+   });
  },e=>fail(String(e)));},[]);
  useEffect(()=>{document.querySelector('#desk-main')?.scrollTo(0,0)},[page]);
  if(!p)return <p role="status">{error||'Opening spending rules…'}</p>;
@@ -66,8 +95,21 @@ export function Safety({initial}:{initial:'safety'|'agents'}){
            </p>
            <div className="actions" style={{marginTop:8}}>
              <button className="btn ghost" onClick={()=>setAgents(list=>list.map(x=>x.id===ag.id?{...x,paused:!x.paused}:x))}>{ag.paused?'Resume agent':'Pause agent'}</button>
-             {ag.id==='default' && <>{nav('Edit limits & rules','safety')}{link('Approved recipients →','allowlist')}</>}
+             <button className="btn ghost" onClick={()=>setEditingId(editingId===ag.id?null:ag.id)}>{editingId===ag.id?'Done':'Edit limits'}</button>
+             <button className="btn ghost" onClick={()=>{
+               const cfg = JSON.stringify({ mcpServers: { [`dogfood-${ag.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')}`]: { command: "bun", args: ["src/cli.ts", "mcp"], env: { DOGFOOD_AGENT_NAME: ag.name } } } }, null, 2);
+               navigator.clipboard?.writeText(cfg).catch(()=>{});
+               setCopiedId(ag.id);
+               setTimeout(()=>setCopiedId(id=>id===ag.id?null:id), 2000);
+             }}>{copiedId===ag.id?'Copied MCP config':'Copy MCP config'}</button>
+             {ag.id==='default' && <>{nav('Training rules','safety')}{link('Approved recipients →','allowlist')}</>}
            </div>
+           {editingId===ag.id && (
+             <div className="row" style={{marginTop:12,paddingTop:12,borderTop:'1px solid var(--line)'}}>
+               <label style={{width:150}}>Per payment (sats)<input type="number" min={1} value={ag.perPayment} onChange={e=>setAgents(list=>list.map(x=>x.id===ag.id?{...x,perPayment:Math.max(1,Number(e.target.value)||1)}:x))} style={{width:'100%',marginTop:4}} /></label>
+               <label style={{width:150}}>Daily limit (sats)<input type="number" min={1} value={ag.daily} onChange={e=>setAgents(list=>list.map(x=>x.id===ag.id?{...x,daily:Math.max(x.perPayment,Number(e.target.value)||1)}:x))} style={{width:'100%',marginTop:4}} /></label>
+             </div>
+           )}
          </div>
        ))}
      </div>
