@@ -16,6 +16,8 @@ export interface ApiMap {
   backupWallet: {req:{path:string};res:{savedAt:string;path:string;changesBehind:number}};
   restoreWallet: {req:{backupPath:string;password:string};res:{status:WalletView;boxes:number}|{wrongPassword:true}|{refusal:string}};
   lockWallet: {req:void;res:WalletView};
+  walletBalance: {req:void;res:import('./types').WalletBalanceDto};
+  sendBsv: {req:import('./types').SendBsvRequest;res:import('./types').SendBsvResultDto};
   fixtureRules:{req:void;res:import('./safety').Rules};
   fixtureDecision:{req:{action:import('./safety').RuleAction; revision:number};res:import('./safety').Rules};
   info: { req: void; res: AppInfoDto };
@@ -69,6 +71,7 @@ export interface BridgeError extends Error {
 
 export const API_METHODS: readonly ApiMethod[] = [
   'walletStatus','setupWallet','unlockWallet','lockWallet','backupWallet','restoreWallet',
+  'walletBalance','sendBsv',
   'fixtureRules','fixtureDecision','previewBoxFromChain',
   "info", "settings", "acknowledgeFirstRun", "setAllowBroadcast", "importBox", "importBoxFromChain", "listBoxes", "boxDetail", "setBoxLabel", "forgetBox", "listKeys",
   "prepareReceive", "backupBox", "planAction", "signAction", "exportSigned", "archivedBytes", "applyConfirmedMove", "sendNow", "applyAfterConfirmation", "ledgerStatus",

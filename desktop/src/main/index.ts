@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { API_METHODS, type ApiMap, type ApiMethod } from "../shared/api";
 import { WocReader } from "../../../src/boxsv/woc";
+import { buildAndSendOrdinaryBsv, fetchWalletBalance } from "./ordinary-bsv";
 import { ChainError } from '../../../src/boxsv/core/chain';
 import { Transaction } from '@bsv/sdk';
 import { ARTIFACT_FILE } from "./collection";
@@ -161,6 +162,24 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
       writeFileSync(path+'.tmp',JSON.stringify(next)); renameSync(path+'.tmp',path);return next;
     }
     case "info": return service.info();
+    case "walletBalance": {
+      const st = lifecycle.status();
+      if (!st.unlocked || !st.address) throw new BoxsvRefused("WALLET_LOCKED", "Unlock your wallet to check its live BSV balance.");
+      return fetchWalletBalance(st.address);
+    }
+    case "sendBsv": {
+      const st = lifecycle.status();
+      if (!st.unlocked || !st.address) throw new BoxsvRefused("WALLET_LOCKED", "Unlock your wallet before sending BSV.");
+      const p = payload as ApiMap["sendBsv"]["req"];
+      return buildAndSendOrdinaryBsv({
+        address: st.address,
+        withBsvKey: (fn) => lifecycle.withBsvKey(fn),
+        to: p.to,
+        amountSats: p.amountSats,
+        broadcast: Boolean(p.broadcast),
+        allowBroadcast: service.settings().allowBroadcast,
+      });
+    }
     case "settings": return service.settings();
     case "acknowledgeFirstRun": return service.acknowledgeFirstRun();
     case "setAllowBroadcast": return service.setAllowBroadcast((payload as ApiMap["setAllowBroadcast"]["req"]).enabled);

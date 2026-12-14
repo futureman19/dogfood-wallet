@@ -54,5 +54,7 @@ export function openWalletLifecycle(dataDir: string, didLock: () => void, idleSe
     event('wallet.restored', {boxes:restoredBoxes});
     return {status:status(), boxes:restoredBoxes} as const;
   },
-  lock() { store.lock(); return status(); }, close() { activity.stop(); store.close(); }};
+  lock() { store.lock(); return status(); },
+  withBsvKey<T>(fn: (key: Uint8Array) => T): T { return store.withBsvKey(fn); },
+  close() { activity.stop(); store.close(); }};
 }

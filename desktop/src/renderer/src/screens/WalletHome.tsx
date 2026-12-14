@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {api} from '../api';
 import {useNav} from '../App';
-import type {BoxDto} from '../../../shared/types';
+import type {BoxDto, SendBsvResultDto, SettingsDto, WalletBalanceDto} from '../../../shared/types';
 import type {Rules} from '../../../shared/safety';
 import './installation.css';
 import './wallet.css';
@@ -11,10 +11,21 @@ export function WalletHome({backup, folder, address}: {backup: WalletBackupStatu
   const {go}=useNav();
   const [boxes,setBoxes]=useState<BoxDto[]|null>(null);
   const [rules,setRules]=useState<Rules|null>(null);
+  const [settings,setSettings]=useState<SettingsDto|null>(null);
   const [copiedAddr,setCopiedAddr]=useState(false);
+  const [balance,setBalance]=useState<WalletBalanceDto|null>(null);
+  const [balBusy,setBalBusy]=useState(false);
+  const [balErr,setBalErr]=useState<string|null>(null);
+  const [sendOpen,setSendOpen]=useState(false);
+  const [sendTo,setSendTo]=useState('');
+  const [sendAmt,setSendAmt]=useState('');
+  const [sendBusy,setSendBusy]=useState(false);
+  const [sendErr,setSendErr]=useState<string|null>(null);
+  const [sendRes,setSendRes]=useState<SendBsvResultDto|null>(null);
   useEffect(()=>{
     api.invoke('listBoxes',undefined).then(setBoxes,()=>{});
     api.invoke('fixtureRules',undefined).then(setRules,()=>{});
+    api.invoke('settings',undefined).then(setSettings,()=>{});
   },[]);
   const sealedCount = boxes ? boxes.filter(b => b.state.phase === 'SEALED').length : 0;
   const openCount = boxes ? boxes.filter(b => b.state.phase === 'OPENED').length : 0;
@@ -24,16 +35,57 @@ export function WalletHome({backup, folder, address}: {backup: WalletBackupStatu
     setCopiedAddr(true);
     setTimeout(()=>setCopiedAddr(false), 2000);
   };
+  const checkBalance = async () => {
+    setBalBusy(true); setBalErr(null);
+    try { setBalance(await api.invoke('walletBalance', undefined)); }
+    catch (e) { setBalErr(e instanceof Error ? e.message : String(e)); }
+    finally { setBalBusy(false); }
+  };
+  const submitSend = async (broadcast: boolean) => {
+    setSendBusy(true); setSendErr(null); setSendRes(null);
+    try {
+      const amountSats = Number(sendAmt.trim());
+      const res = await api.invoke('sendBsv', { to: sendTo.trim(), amountSats, broadcast });
+      setSendRes(res);
+    } catch (e) {
+      setSendErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSendBusy(false);
+    }
+  };
   return <div className="installation wallet-view"><div className="ey">Wallet · Everyday vault</div><h1>Your wallet</h1>
     <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:16}}>
       <p className="folder" style={{margin:0}}>Address: {address}</p>
       {address && <button type="button" onClick={copyAddress}>{copiedAddr ? 'Copied address' : 'Copy address'}</button>}
     </div>
-    <section className="settings-grid" style={{marginBottom:16}}><article className="panel">
-      <div className="ey-row"><span className="ey">Backup</span><span className={'state ' + (backup?.changesBehind === 0 ? 'ok' : 'wait')}>{!backup ? 'No backup on record' : backup.changesBehind === 0 ? 'Backup is up to date' : `${backup.changesBehind} ${backup.changesBehind === 1 ? 'change' : 'changes'} behind`}</span></div>
-      {backup !== null && <><h2>One file for everything</h2><p className="muted">Last saved {new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric'}).format(new Date(backup.savedAt))} to {folder}. It holds this wallet; Box keys are not in it yet.</p></>}
-      <button onClick={()=>go({name:'backup-wallet'})}>Back up again</button>
-    </article><article className="panel"><div className="ey">Box keys</div><h2>Box keys keep their own backups for now</h2><p className="muted">Every Box still has its own backup on its page. A later update moves Box keys into the wallet backup.</p></article></section>
+    <section className="settings-grid" style={{marginBottom:16}}>
+      <article className="panel">
+        <div className="ey-row"><span className="ey">Backup</span><span className={'state ' + (backup?.changesBehind === 0 ? 'ok' : 'wait')}>{!backup ? 'No backup on record' : backup.changesBehind === 0 ? 'Backup is up to date' : `${backup.changesBehind} ${backup.changesBehind === 1 ? 'change' : 'changes'} behind`}</span></div>
+        {backup !== null && <><h2>One file for everything</h2><p className="muted">Last saved {new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric'}).format(new Date(backup.savedAt))} to {folder}. It holds this wallet; Box keys are not in it yet.</p></>}
+        <button onClick={()=>go({name:'backup-wallet'})}>Back up again</button>
+      </article>
+      <article className="panel">
+        <div className="ey-row"><span className="ey">BSV Balance</span><span className="state ok">{balance ? `${(balance.total / 1e8).toFixed(8)} BSV` : 'On demand'}</span></div>
+        <h2>{balance ? `${balance.total.toLocaleString('en-US')} sats` : 'Not checked yet'}</h2>
+        <p className="muted">{balance ? `${balance.confirmed.toLocaleString('en-US')} confirmed · ${balance.unconfirmed.toLocaleString('en-US')} unconfirmed` : 'Checks WhatsOnChain mainnet only when you click.'}</p>
+        {balErr && <p className="muted" style={{color:'var(--err, #f87171)'}}>{balErr}</p>}
+        <div className="acts">
+          <button type="button" disabled={balBusy} onClick={checkBalance}>{balBusy ? 'Checking…' : balance ? 'Refresh balance' : 'Check balance'}</button>
+          <button type="button" onClick={()=>{setSendOpen(v=>!v); setSendErr(null);}}>{sendOpen ? 'Close send' : 'Send BSV'}</button>
+        </div>
+        {sendOpen && <div style={{marginTop:12,display:'grid',gap:8}}>
+          <input type="text" placeholder="Recipient BSV address (1…)" value={sendTo} onChange={e=>setSendTo(e.target.value)} />
+          <input type="number" min={546} step={1} placeholder="Amount in satoshis (min 546)" value={sendAmt} onChange={e=>setSendAmt(e.target.value)} />
+          <div className="acts">
+            <button type="button" disabled={sendBusy} onClick={()=>submitSend(false)}>{sendBusy ? 'Signing…' : 'Sign (dry run)'}</button>
+            <button type="button" disabled={sendBusy || !settings?.allowBroadcast} onClick={()=>submitSend(true)} title={settings?.allowBroadcast ? 'Sign and broadcast to BSV mainnet' : 'Turn on Broadcast in Settings first'}>Sign &amp; broadcast</button>
+          </div>
+          {!settings?.allowBroadcast && <p className="muted">Broadcast is off in Settings — dry-run signing works anytime.</p>}
+          {sendErr && <p className="muted" style={{color:'var(--err, #f87171)'}}>{sendErr}</p>}
+          {sendRes && <p className="muted">{sendRes.broadcast ? 'Broadcast sent' : 'Signed (not broadcast)'} · txid {sendRes.txid.slice(0,16)}… · fee {sendRes.feeSats} sats</p>}
+        </div>}
+      </article>
+    </section>
     <section className="settings-grid">
       <article className="panel">
         <div className="ey">BoxSV Vault</div>
