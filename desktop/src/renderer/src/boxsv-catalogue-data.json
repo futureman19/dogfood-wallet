@@ -1,0 +1,1208 @@
+[
+  {
+    "id": "afghanistan",
+    "name": "Afghanistan",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "albania",
+    "name": "Albania",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "algeria",
+    "name": "Algeria",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "andorra",
+    "name": "Andorra",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "angola",
+    "name": "Angola",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "antigua-and-barbuda",
+    "name": "Antigua and Barbuda",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "arctic-ocean",
+    "name": "Arctic Ocean",
+    "category": "Ocean",
+    "plain": false
+  },
+  {
+    "id": "argentina",
+    "name": "Argentina",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "armenia",
+    "name": "Armenia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "atlantic-ocean",
+    "name": "Atlantic Ocean",
+    "category": "Ocean",
+    "plain": false
+  },
+  {
+    "id": "australia",
+    "name": "Australia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "austria",
+    "name": "Austria",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "azerbaijan",
+    "name": "Azerbaijan",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "bahamas",
+    "name": "Bahamas",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "bahrain",
+    "name": "Bahrain",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "bangladesh",
+    "name": "Bangladesh",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "barbados",
+    "name": "Barbados",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "belarus",
+    "name": "Belarus",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "belgium",
+    "name": "Belgium",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "belize",
+    "name": "Belize",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "benin",
+    "name": "Benin",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "bhutan",
+    "name": "Bhutan",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "bolivia",
+    "name": "Bolivia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "bosnia-and-herzegovina",
+    "name": "Bosnia and Herzegovina",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "botswana",
+    "name": "Botswana",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "brazil",
+    "name": "Brazil",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "brunei",
+    "name": "Brunei",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "bulgaria",
+    "name": "Bulgaria",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "burkina-faso",
+    "name": "Burkina Faso",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "burundi",
+    "name": "Burundi",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "cabo-verde",
+    "name": "Cabo Verde",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "cambodia",
+    "name": "Cambodia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "cameroon",
+    "name": "Cameroon",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "canada",
+    "name": "Canada",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "central-african-republic",
+    "name": "Central African Republic",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "chad",
+    "name": "Chad",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "chile",
+    "name": "Chile",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "china",
+    "name": "China",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "colombia",
+    "name": "Colombia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "comoros",
+    "name": "Comoros",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "costa-rica",
+    "name": "Costa Rica",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "cote-d-ivoire",
+    "name": "Côte d’Ivoire",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "croatia",
+    "name": "Croatia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "cuba",
+    "name": "Cuba",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "cyprus",
+    "name": "Cyprus",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "czechia",
+    "name": "Czechia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "denmark",
+    "name": "Denmark",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "djibouti",
+    "name": "Djibouti",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "dominica",
+    "name": "Dominica",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "dominican-republic",
+    "name": "Dominican Republic",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "dr-congo",
+    "name": "DR Congo",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "ecuador",
+    "name": "Ecuador",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "egypt",
+    "name": "Egypt",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "el-salvador",
+    "name": "El Salvador",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "equatorial-guinea",
+    "name": "Equatorial Guinea",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "eritrea",
+    "name": "Eritrea",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "estonia",
+    "name": "Estonia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "eswatini",
+    "name": "Eswatini",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "ethiopia",
+    "name": "Ethiopia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "fiji",
+    "name": "Fiji",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "finland",
+    "name": "Finland",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "france",
+    "name": "France",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "gabon",
+    "name": "Gabon",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "gambia",
+    "name": "Gambia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "georgia",
+    "name": "Georgia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "germany",
+    "name": "Germany",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "ghana",
+    "name": "Ghana",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "greece",
+    "name": "Greece",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "grenada",
+    "name": "Grenada",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "guatemala",
+    "name": "Guatemala",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "guinea",
+    "name": "Guinea",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "guinea-bissau",
+    "name": "Guinea Bissau",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "guyana",
+    "name": "Guyana",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "haiti",
+    "name": "Haiti",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "honduras",
+    "name": "Honduras",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "hungary",
+    "name": "Hungary",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "iceland",
+    "name": "Iceland",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "india",
+    "name": "India",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "indian-ocean",
+    "name": "Indian Ocean",
+    "category": "Ocean",
+    "plain": false
+  },
+  {
+    "id": "indonesia",
+    "name": "Indonesia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "iran",
+    "name": "Iran",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "iraq",
+    "name": "Iraq",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "ireland",
+    "name": "Ireland",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "israel",
+    "name": "Israel",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "italy",
+    "name": "Italy",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "jamaica",
+    "name": "Jamaica",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "japan",
+    "name": "Japan",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "jordan",
+    "name": "Jordan",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "kazakhstan",
+    "name": "Kazakhstan",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "kenya",
+    "name": "Kenya",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "kiribati",
+    "name": "Kiribati",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "kuwait",
+    "name": "Kuwait",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "kyrgyzstan",
+    "name": "Kyrgyzstan",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "laos",
+    "name": "Laos",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "latvia",
+    "name": "Latvia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "lebanon",
+    "name": "Lebanon",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "lesotho",
+    "name": "Lesotho",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "liberia",
+    "name": "Liberia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "libya",
+    "name": "Libya",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "liechtenstein",
+    "name": "Liechtenstein",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "lithuania",
+    "name": "Lithuania",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "luxembourg",
+    "name": "Luxembourg",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "madagascar",
+    "name": "Madagascar",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "malawi",
+    "name": "Malawi",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "malaysia",
+    "name": "Malaysia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "maldives",
+    "name": "Maldives",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "mali",
+    "name": "Mali",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "malta",
+    "name": "Malta",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "marshall-islands",
+    "name": "Marshall Islands",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "mauritania",
+    "name": "Mauritania",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "mauritius",
+    "name": "Mauritius",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "mexico",
+    "name": "Mexico",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "micronesia",
+    "name": "Micronesia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "moldova",
+    "name": "Moldova",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "monaco",
+    "name": "Monaco",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "mongolia",
+    "name": "Mongolia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "montenegro",
+    "name": "Montenegro",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "morocco",
+    "name": "Morocco",
+    "category": "Country",
+    "plain": true
+  },
+  {
+    "id": "mozambique",
+    "name": "Mozambique",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "myanmar",
+    "name": "Myanmar",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "namibia",
+    "name": "Namibia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "nauru",
+    "name": "Nauru",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "nepal",
+    "name": "Nepal",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "netherlands",
+    "name": "Netherlands",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "new-zealand",
+    "name": "New Zealand",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "nicaragua",
+    "name": "Nicaragua",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "niger",
+    "name": "Niger",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "nigeria",
+    "name": "Nigeria",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "north-korea",
+    "name": "North Korea",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "north-macedonia",
+    "name": "North Macedonia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "norway",
+    "name": "Norway",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "oman",
+    "name": "Oman",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "pacific-ocean",
+    "name": "Pacific Ocean",
+    "category": "Ocean",
+    "plain": false
+  },
+  {
+    "id": "pakistan",
+    "name": "Pakistan",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "palau",
+    "name": "Palau",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "palestine",
+    "name": "Palestine",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "panama",
+    "name": "Panama",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "papua-new-guinea",
+    "name": "Papua New Guinea",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "paraguay",
+    "name": "Paraguay",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "peru",
+    "name": "Peru",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "philippines",
+    "name": "Philippines",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "poland",
+    "name": "Poland",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "portugal",
+    "name": "Portugal",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "qatar",
+    "name": "Qatar",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "republic-of-the-congo",
+    "name": "Republic of the Congo",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "romania",
+    "name": "Romania",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "russia",
+    "name": "Russia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "rwanda",
+    "name": "Rwanda",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "saint-kitts-and-nevis",
+    "name": "Saint Kitts and Nevis",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "saint-lucia",
+    "name": "Saint Lucia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "saint-vincent-and-the-grenadines",
+    "name": "Saint Vincent and the Grenadines",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "samoa",
+    "name": "Samoa",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "san-marino",
+    "name": "San Marino",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "sao-tome-and-principe",
+    "name": "São Tomé and Príncipe",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "saudi-arabia",
+    "name": "Saudi Arabia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "senegal",
+    "name": "Senegal",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "serbia",
+    "name": "Serbia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "seychelles",
+    "name": "Seychelles",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "sierra-leone",
+    "name": "Sierra Leone",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "singapore",
+    "name": "Singapore",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "slovakia",
+    "name": "Slovakia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "slovenia",
+    "name": "Slovenia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "solomon-islands",
+    "name": "Solomon Islands",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "somalia",
+    "name": "Somalia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "south-africa",
+    "name": "South Africa",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "south-korea",
+    "name": "South Korea",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "south-sudan",
+    "name": "South Sudan",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "southern-ocean",
+    "name": "Southern Ocean",
+    "category": "Ocean",
+    "plain": false
+  },
+  {
+    "id": "spain",
+    "name": "Spain",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "sri-lanka",
+    "name": "Sri Lanka",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "sudan",
+    "name": "Sudan",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "suriname",
+    "name": "Suriname",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "sweden",
+    "name": "Sweden",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "switzerland",
+    "name": "Switzerland",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "syria",
+    "name": "Syria",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "tajikistan",
+    "name": "Tajikistan",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "tanzania",
+    "name": "Tanzania",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "thailand",
+    "name": "Thailand",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "the-moon",
+    "name": "Moon",
+    "category": "Moon",
+    "plain": false
+  },
+  {
+    "id": "timor-leste",
+    "name": "Timor Leste",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "togo",
+    "name": "Togo",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "tonga",
+    "name": "Tonga",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "trinidad-and-tobago",
+    "name": "Trinidad and Tobago",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "tunisia",
+    "name": "Tunisia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "turkey",
+    "name": "Türkiye",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "turkmenistan",
+    "name": "Turkmenistan",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "tuvalu",
+    "name": "Tuvalu",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "uganda",
+    "name": "Uganda",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "ukraine",
+    "name": "Ukraine",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "united-arab-emirates",
+    "name": "United Arab Emirates",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "united-kingdom",
+    "name": "United Kingdom",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "united-states",
+    "name": "United States",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "uruguay",
+    "name": "Uruguay",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "uzbekistan",
+    "name": "Uzbekistan",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "vanuatu",
+    "name": "Vanuatu",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "vatican-city",
+    "name": "Vatican City (Holy See)",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "venezuela",
+    "name": "Venezuela",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "vietnam",
+    "name": "Vietnam",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "yemen",
+    "name": "Yemen",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "zambia",
+    "name": "Zambia",
+    "category": "Country",
+    "plain": false
+  },
+  {
+    "id": "zimbabwe",
+    "name": "Zimbabwe",
+    "category": "Country",
+    "plain": false
+  }
+]

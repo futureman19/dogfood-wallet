@@ -30,7 +30,7 @@ describe("shipped BoxSV cover catalogue (tranche 1.1)", () => {
 
   test("every shipped cover is offline-bundled and points only to https://boxsv.com/", () => {
     const covers = listShippedCovers();
-    expect(covers.length).toBe(4);
+    expect(covers.length).toBe(201);
     for (const entry of covers) {
       expect(entry.caption).toBe("Promotional illustration");
       expect(entry.siteUrl.startsWith("https://boxsv.com/")).toBe(true);
