@@ -22,6 +22,7 @@ export function WalletHome({backup, folder, address}: {backup: WalletBackupStatu
   const [sendBusy,setSendBusy]=useState(false);
   const [sendErr,setSendErr]=useState<string|null>(null);
   const [sendRes,setSendRes]=useState<SendBsvResultDto|null>(null);
+  const [copiedTxid,setCopiedTxid]=useState(false);
   useEffect(()=>{
     api.invoke('listBoxes',undefined).then(setBoxes,()=>{});
     api.invoke('fixtureRules',undefined).then(setRules,()=>{});
@@ -68,21 +69,35 @@ export function WalletHome({backup, folder, address}: {backup: WalletBackupStatu
         <div className="ey-row"><span className="ey">BSV Balance</span><span className="state ok">{balance ? `${(balance.total / 1e8).toFixed(8)} BSV` : 'On demand'}</span></div>
         <h2>{balance ? `${balance.total.toLocaleString('en-US')} sats` : 'Not checked yet'}</h2>
         <p className="muted">{balance ? `${balance.confirmed.toLocaleString('en-US')} confirmed · ${balance.unconfirmed.toLocaleString('en-US')} unconfirmed` : 'Checks WhatsOnChain mainnet only when you click.'}</p>
-        {balErr && <p className="muted" style={{color:'var(--err, #f87171)'}}>{balErr}</p>}
+        {balErr && <div className="warn-box" style={{marginTop:10}}>{balErr}</div>}
         <div className="acts">
           <button type="button" disabled={balBusy} onClick={checkBalance}>{balBusy ? 'Checking…' : balance ? 'Refresh balance' : 'Check balance'}</button>
           <button type="button" onClick={()=>{setSendOpen(v=>!v); setSendErr(null);}}>{sendOpen ? 'Close send' : 'Send BSV'}</button>
         </div>
-        {sendOpen && <div style={{marginTop:12,display:'grid',gap:8}}>
-          <input type="text" placeholder="Recipient BSV address (1…)" value={sendTo} onChange={e=>setSendTo(e.target.value)} />
-          <input type="number" min={546} step={1} placeholder="Amount in satoshis (min 546)" value={sendAmt} onChange={e=>setSendAmt(e.target.value)} />
+        {sendOpen && <div style={{marginTop:14}}>
+          <div className="field">
+            <label htmlFor="send-bsv-to">Recipient BSV address</label>
+            <input id="send-bsv-to" type="text" placeholder="1…" value={sendTo} onChange={e=>setSendTo(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="send-bsv-amt">Amount (satoshis)</label>
+            <input id="send-bsv-amt" type="number" min={546} step={1} placeholder="e.g. 2000 (min 546)" value={sendAmt} onChange={e=>setSendAmt(e.target.value)} />
+            {Number(sendAmt) >= 546 && <small>≈ {(Number(sendAmt) / 1e8).toFixed(8)} BSV</small>}
+          </div>
           <div className="acts">
             <button type="button" disabled={sendBusy} onClick={()=>submitSend(false)}>{sendBusy ? 'Signing…' : 'Sign (dry run)'}</button>
             <button type="button" disabled={sendBusy || !settings?.allowBroadcast} onClick={()=>submitSend(true)} title={settings?.allowBroadcast ? 'Sign and broadcast to BSV mainnet' : 'Turn on Broadcast in Settings first'}>Sign &amp; broadcast</button>
+            {!settings?.allowBroadcast && <button type="button" onClick={()=>go({name:'settings'})}>Broadcast settings</button>}
           </div>
-          {!settings?.allowBroadcast && <p className="muted">Broadcast is off in Settings — dry-run signing works anytime.</p>}
-          {sendErr && <p className="muted" style={{color:'var(--err, #f87171)'}}>{sendErr}</p>}
-          {sendRes && <p className="muted">{sendRes.broadcast ? 'Broadcast sent' : 'Signed (not broadcast)'} · txid {sendRes.txid.slice(0,16)}… · fee {sendRes.feeSats} sats</p>}
+          {!settings?.allowBroadcast && <p className="muted" style={{marginTop:8}}>Broadcast is off in Settings — dry-run signing works anytime.</p>}
+          {sendErr && <div className="warn-box" style={{marginTop:10}}>{sendErr}</div>}
+          {sendRes && <div className="ok-box" style={{marginTop:10}}>
+            <div><strong>{sendRes.broadcast ? 'Broadcast sent' : 'Signed (dry run — not broadcast)'}</strong> · fee {sendRes.feeSats.toLocaleString('en-US')} sats</div>
+            <div style={{marginTop:6,display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+              <code style={{fontSize:12,wordBreak:'break-all'}}>{sendRes.txid}</code>
+              <button type="button" onClick={()=>{navigator.clipboard?.writeText(sendRes.txid).catch(()=>{}); setCopiedTxid(true); setTimeout(()=>setCopiedTxid(false), 2000);}}>{copiedTxid ? 'Copied txid' : 'Copy txid'}</button>
+            </div>
+          </div>}
         </div>}
       </article>
     </section>
