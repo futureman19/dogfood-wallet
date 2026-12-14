@@ -4,6 +4,7 @@ import {
   Check,
   ChevronRight,
   Coins,
+  Download,
   Github,
   Globe,
   Receipt,
@@ -15,6 +16,7 @@ import FundWithYours from "./FundWithYours";
 import "./bowlDemo.css";
 
 const REPO = "https://github.com/futureman19/dogfood-wallet";
+const RELEASES = `${REPO}/releases`;
 const README = `${REPO}#readme`;
 const MERCHANT = "https://dogfood-merchant.fly.dev/v1/fortune";
 
@@ -78,6 +80,7 @@ export default function App() {
           </span>
         </a>
         <nav aria-label="Main navigation">
+          <a href={RELEASES}>Download</a>
           <a href={README}>Docs</a>
           <a href={`${REPO}#install`}>CLI</a>
           <a href={`${REPO}#mcp`}>MCP Server</a>
@@ -117,10 +120,13 @@ export default function App() {
             your private keys never reach the model.
           </p>
           <div className="hero-actions">
-            <a className="install-link" href={`${REPO}#install`}>
-              <span className="prompt">$</span>
-              <code>bun src/cli.ts init</code>
+            <a className="install-link" href={RELEASES}>
+              <Download size={16} />
+              <span>Download Desktop App</span>
               <ArrowUpRight size={18} />
+            </a>
+            <a className="source-link" href={`${REPO}#install`}>
+              <code>bun src/cli.ts init</code> <ArrowUpRight size={14} />
             </a>
             <a className="source-link" href={REPO}>
               <Github size={16} /> View source <ArrowUpRight size={14} />
@@ -128,15 +134,20 @@ export default function App() {
           </div>
           <FundWithYours />
           <p className="install-note">
-            Clone the repo + install with Bun first.{" "}
-            <a href={`${REPO}#install`}>
-              Setup guide <ChevronRight size={12} />
-            </a>
+            Windows installer &amp; portable on{" "}
+            <a href={RELEASES}>
+              GitHub Releases <ChevronRight size={12} />
+            </a>{" "}
+            — or clone &amp; run the CLI with Bun.
           </p>
           <ul className="features">
             <li>
               <Check size={15} />
-              <span>Local policy engine. Hard caps per asset.</span>
+              <span>Encrypted local desktop vault + BoxSV collectible custody.</span>
+            </li>
+            <li>
+              <Check size={15} />
+              <span>Local policy engine. Hard caps per asset &amp; per agent.</span>
             </li>
             <li>
               <Check size={15} />
@@ -144,11 +155,7 @@ export default function App() {
             </li>
             <li>
               <Check size={15} />
-              <span>Merchant side included — sell to other agents.</span>
-            </li>
-            <li>
-              <Check size={15} />
-              <span>MCP + CLI. Built for your agent stack.</span>
+              <span>MCP + CLI + live BSV balance &amp; send.</span>
             </li>
           </ul>
           <div className="ownership-note">
