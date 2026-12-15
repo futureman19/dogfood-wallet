@@ -30,3 +30,10 @@ test('restore checks occupied directories before any store access; backup and re
   expect(await target.restore(path,pass,empty)).toMatchObject({status:{exists:true,unlocked:true,address:wallet.address},boxes:0});
  } finally {source.close();target.close();rmSync(base,{recursive:true,force:true});}
 },15000);
+
+test('copy success requires a clipboard readback match',()=>{
+ const main=readFileSync(resolve(import.meta.dir,'../src/main/index.ts'),'utf8');
+ const copy=main.split('case "copyReceivingId": {')[1]?.split('case "prepareReceive":')[0] ?? '';
+ expect(copy).toContain('await clipboard.writeText(value)');
+ expect(copy).toContain('await clipboard.readText() !== value');
+});
