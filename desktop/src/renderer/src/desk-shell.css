@@ -42,7 +42,7 @@
 .desk #desk-main{grid-column:2;grid-row:3;min-width:0;padding:36px clamp(16px,5vw,64px) 24px;max-width:1060px}
 .desk .rail-link{border:0;background:transparent;font-family:inherit;text-align:left;cursor:pointer}.desk .rail-link[aria-current]{background:var(--raised)}.desk .rail-link:disabled{cursor:default}.desk .rail-link:focus-visible{outline:2px solid var(--mint)}
 .desk .subnav[hidden]{display:none}.desk .subnav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
-@media(max-width:760px){.desk{grid-template-columns:1fr;grid-template-rows:auto auto 1fr auto}.desk .rail{grid-column:1;grid-row:2;position:static;flex-direction:row;overflow-x:auto;padding:6px;max-width:100vw}.desk .rail-group{margin:0;align-self:center}.desk #desk-main,.desk .foot{grid-column:1;padding:16px}.desk .mast{padding:0 12px}.desk .brand img{height:18px}}
+@media(max-width:760px){.desk{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr auto}.desk .rail{grid-column:1;grid-row:2;position:static;flex-direction:row;overflow-x:auto;padding:6px;max-width:100%}.desk .rail-group{margin:0;align-self:center}.desk #desk-main,.desk .foot{grid-column:1;padding:16px}.desk .mast{padding:0 12px}.desk .brand img{height:18px}}
 .desk #desk-main{color-scheme:dark;scrollbar-color:#2b3e54 #111922}
 /* BoxSV covers (tranche 1.1, mirrored from desktop/design/night.css) */
 .box-art{position:relative;overflow:hidden;width:52px;height:52px;border-radius:12px;border:1px solid var(--line);background:var(--raised);display:inline-block;flex-shrink:0}

@@ -51,19 +51,41 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
  * Runs the steps. Returns null when every step held, else the first failure as a sentence.
  * `values` collects `as` results for `{{name}}` substitution in later steps.
  */
-export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: string | undefined): Promise<string | null> {
+export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: string | undefined, reportClipboard: (mode: string) => void = () => {}): Promise<string | null> {
   const values: Record<string, unknown> = {};
   const [width, height] = win.getContentSize();
   const sub = (text: string): string => text.replace(/\{\{(\w+)\}\}/g, (_m, name: string) => (name in values ? String(values[name]) : `{{${name}}}`));
   const installed = await win.webContents.executeJavaScript(HELPERS, true);
   if (installed !== "ok") return "the drive helpers could not be installed";
+  const clipboardProbe = "boxsv-disposable-clipboard-probe";
+  let clipboardEcho = "";
+  try {
+    await clipboard.writeText(clipboardProbe);
+    clipboardEcho = await clipboard.readText();
+    await clipboard.clear();
+  } catch { /* use the explicitly reported smoke-only fallback below */ }
+  if (clipboardEcho === clipboardProbe) reportClipboard("system");
+  else {
+    // Some Windows sessions have no usable OS clipboard. Keep the real screens and IPC journey
+    // runnable with a fixture-only in-memory clipboard; normal runs never import this behavior.
+    let memory = "";
+    Object.assign(clipboard, {
+      writeText: async (text: string) => { memory = text; },
+      readText: async () => memory,
+      clear: () => { memory = ""; },
+    });
+    reportClipboard("memory-fallback (OS unavailable)");
+  }
   for (const [index, raw] of steps.entries()) {
     const step = JSON.parse(sub(JSON.stringify(raw))) as DriveStep;
     const where = `step ${index + 1} (${Object.keys(raw)[0]})`;
     try {
       if ("wait" in step) { await sleep(step.wait); continue; }
       if ('clipboardEquals' in step) {
-        try { if (await clipboard.readText() !== step.clipboardEquals) return `${where}: wrong receiving ID on clipboard`; }
+        try {
+          const actual = await clipboard.readText();
+          if (actual !== step.clipboardEquals) return `${where}: wrong receiving ID on clipboard; expected ${JSON.stringify(step.clipboardEquals)}, got ${JSON.stringify(actual)}`;
+        }
         finally { await clipboard.clear(); }
         continue;
       }
@@ -78,8 +100,16 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
         continue;
       }
       if ("eval" in step) {
-        const result = await win.webContents.executeJavaScript(`Promise.resolve(${step.eval}).then((v) => (v === undefined ? null : v))`, true);
-        if (step.as) values[step.as] = typeof result === "string" ? result : JSON.stringify(result);
+        const result = await win.webContents.executeJavaScript(`Promise.resolve().then(() => (${step.eval})).then((value) => ({ ok: true, value: value === undefined ? null : value }), (error) => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))`, true);
+        if (!result?.ok) {
+          if (shotDir) {
+            mkdirSync(shotDir, { recursive: true });
+            const image = await win.capturePage();
+            writeFileSync(join(shotDir, `failure-${index + 1}-eval.png`), image.toPNG());
+          }
+          return `${where}: ${result?.error || "renderer evaluation failed"}`;
+        }
+        if (step.as) values[step.as] = typeof result.value === "string" ? result.value : JSON.stringify(result.value);
         continue;
       }
       if ("shot" in step) {
@@ -117,8 +147,9 @@ export async function drive(win: BrowserWindow, steps: DriveStep[], shotDir: str
       if ("click" in step) failure = await win.webContents.executeJavaScript(`window.__drive.click(${JSON.stringify(step.click)})`, true);
       else if ("fill" in step) failure = await win.webContents.executeJavaScript(`window.__drive.fill(${JSON.stringify(step.fill[0])}, ${JSON.stringify(step.fill[1])})`, true);
       if (failure) return `${where}: ${failure}`;
-    } catch {
-      return `${where}: renderer operation failed`;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return `${where}: ${detail || "renderer operation failed"}`;
     }
   }
   return null;

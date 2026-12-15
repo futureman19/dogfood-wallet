@@ -46,6 +46,7 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         const exitCode = await launchDrive(ELECTRON, [...OFFLINE, ENTRY], { dataDir, resultPath, journey, shots });
         const result = JSON.parse(readFileSync(resultPath, "utf8")) as { code: number; checks: Record<string, unknown> };
         if (result.checks.drive !== "ok") console.error(JSON.stringify(result, null, 2));
+        console.log(`UI drive clipboard: ${result.checks.clipboard}`);
         expect(exitCode).toBe(0);
         assertDriveJourney(result, journey.files, dataDir);
         const source=WalletStore.open({dataDir});

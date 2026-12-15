@@ -205,7 +205,10 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
         }
       } else value = service.listKeys().find(k => k.keyId === payload.keyId && k.backupVerified)?.keyId;
       if (!value) throw new BoxsvRefused('STATE', 'field' in payload ? 'No matching public value.' : 'No verified receiving key.');
-      try { await clipboard.writeText(value); } catch { throw new BoxsvRefused('IO', 'Could not copy the public value.'); }
+      try {
+        await clipboard.writeText(value);
+        if (await clipboard.readText() !== value) throw new Error('clipboard readback did not match');
+      } catch { throw new BoxsvRefused('IO', 'Could not copy the public value.'); }
       return;
     }
     case "prepareReceive": return service.prepareReceive(payload as ApiMap["prepareReceive"]["req"]);
@@ -460,7 +463,7 @@ async function smoke(): Promise<void> {
       // optional UI drive: real screens, real bridge, scripted dialogs (BOXSV_SMOKE_PATHS)
       checks.drive = "running";
       const steps = JSON.parse(readFileSync(process.env.BOXSV_SMOKE_DRIVE, "utf8")) as DriveStep[];
-      const failure = await drive(mainWindow!, steps, process.env.BOXSV_SMOKE_SHOT_DIR);
+      const failure = await drive(mainWindow!, steps, process.env.BOXSV_SMOKE_SHOT_DIR, (mode) => { checks.clipboard = mode; });
       checks.drive = failure ?? "ok";
       finish(failure ? 1 : 0, checks);
       return;
