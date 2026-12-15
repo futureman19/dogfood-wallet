@@ -7,7 +7,7 @@ import {WalletStore} from '../src/main/wallet-store';
 import {API_METHODS} from '../src/shared/api';
 
 test('two backup calls extend the exact bridge; neither changes the Box service mode',()=>{
-  expect(API_METHODS.map(String).sort()).toEqual('walletStatus setupWallet unlockWallet lockWallet backupWallet restoreWallet fixtureRules fixtureDecision previewBoxFromChain info settings acknowledgeFirstRun setAllowBroadcast importBox importBoxFromChain listBoxes boxDetail setBoxLabel forgetBox listKeys prepareReceive backupBox planAction signAction exportSigned archivedBytes applyConfirmedMove sendNow applyAfterConfirmation ledgerStatus pickOpenPath pickSavePath readTextFile copyReceivingId'.split(' ').sort());
+  expect(API_METHODS.map(String).sort()).toEqual('walletStatus setupWallet unlockWallet lockWallet backupWallet restoreWallet walletBalance sendBsv fixtureRules fixtureDecision previewBoxFromChain info settings acknowledgeFirstRun setAllowBroadcast importBox importBoxFromChain listBoxes boxDetail setBoxLabel forgetBox listKeys prepareReceive backupBox planAction signAction exportSigned archivedBytes applyConfirmedMove sendNow applyAfterConfirmation ledgerStatus pickOpenPath pickSavePath readTextFile copyReceivingId'.split(' ').sort());
   const root=resolve(import.meta.dir,'../src');
   const main=readFileSync(join(root,'main/index.ts'),'utf8');
   const options=main.match(/BoxsvService\.open\(\{([\s\S]*?)\}\);/g);expect(options?.length).toBeGreaterThan(0);expect(options!.join('')).not.toMatch(/\bwallet\s*:/);
