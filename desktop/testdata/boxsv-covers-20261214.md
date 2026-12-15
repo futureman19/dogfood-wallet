@@ -1,0 +1,9 @@
+# BoxSV offline cover sync — 2026-12-14
+
+Base 907518d, branch feat/boxsv-collection-art-sync. Reproduce with `python desktop/scripts/sync-boxsv-covers.py BOXSV_ROOT` (Pillow 13.0.0 / libwebp 1.6.0). Source: `evidence/owner-feedback-release-20261214/final-roster.json` under that root. See `boxsv-covers-20261214.json` for SHA-256 pairs.
+
+- Verified all 29 poster PNGs before conversion. Proportional Lanczos WebP, quality 84, longest edge 600 px. Rerun matched ledger. Git comparison: exactly those 29 thumbnail changes and corresponding plain/caption updates; 172 promotional assets unchanged.
+- Actual model render: contain on list, import and detail. Morocco retains its original fit. Replaced the runtime glob guard that made Chromium bypass Vite's generated asset map. No remote images or site URL changes.
+- Frozen installs, root and desktop typechecks, desktop production build and git diff --check passed. Catalogue: 3 passed (1,346 assertions). All 29 emitted hashes matched. Isolated Electron probe of built catalogue and CSS decoded 201 thumbnails and verified actual-model contain and Morocco cover.
+- Desktop bun test: 277 passed, 5 skipped, 1 failed (pre-existing wallet-files bridge inventory omits `sendBsv` and `walletBalance`). Root bun run verify / bun test: 1,193 passed, 8 skipped, 9 failed from the pre-existing bridge-inventory, UI-drive and package-allowlist gates.
+- Electron launch smoke passed. The release coordinator independently reproduced all three failure families on clean base `907518d`: `bun test test/wallet-files.test.ts` has the same two extra bridge methods; `BOXSV_SMOKE=1 bun test test/smoke.test.ts test/drive.test.ts` has the same step-83 failure; `bun test scripts/package.test.ts` has the same missing `src/agent-policy.ts` allowlist failure. No catalogue assertion or artwork-related path failed. No unrelated fixes or wallet-policy changes.

@@ -19,16 +19,16 @@ export interface BoxCoverEntry {
   readonly coverUrl: string;
   /** True for close-up covers shown uncropped; false for composed cards zoomed onto the Box. */
   readonly plain: boolean;
-  readonly caption: "Promotional illustration";
+  readonly contain: boolean;
+  readonly caption: "Promotional illustration" | "Actual model render";
   readonly siteUrl: `https://boxsv.com/${string}`;
 }
-
-const CAPTION = "Promotional illustration" as const;
 
 export const BOXSV_OFFICIAL_COLLECTION_ID = "boxsv-genesis-201";
 
 const bundledThumbs: Record<string, string> =
-  typeof (import.meta as unknown as { glob?: unknown }).glob === "function"
+  // Vite replaces the call, not a typeof import.meta.glob guard. Bun tests have no DOM.
+  typeof document !== "undefined"
     ? (import.meta as unknown as { glob: (p: string, o: { eager: true; import: "default" }) => Record<string, string> }).glob(
         "./assets/boxsv-catalogue/*-thumb.webp",
         { eager: true, import: "default" },
@@ -36,7 +36,7 @@ const bundledThumbs: Record<string, string> =
     : {};
 
 const OFFICIAL_ENTRIES: Record<string, BoxCoverEntry> = {};
-for (const row of catalogueData as Array<{ id: string; name: string; category: string; plain?: boolean }>) {
+for (const row of catalogueData) {
   const thumbKey = `./assets/boxsv-catalogue/${row.id}-thumb.webp`;
   const thumbUrl = bundledThumbs[thumbKey] ?? thumbKey;
   OFFICIAL_ENTRIES[row.id] = {
@@ -46,7 +46,8 @@ for (const row of catalogueData as Array<{ id: string; name: string; category: s
     thumbUrl,
     coverUrl: row.id === "iceland" ? icelandCover : thumbUrl,
     plain: row.plain === true,
-    caption: CAPTION,
+    contain: row.caption === "Actual model render",
+    caption: row.caption === "Actual model render" ? row.caption : "Promotional illustration",
     siteUrl: `https://boxsv.com/boxes/${row.id}`,
   };
 }
