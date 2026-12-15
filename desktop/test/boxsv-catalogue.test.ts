@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import ledger from "../testdata/boxsv-covers-20261214.json";
 import { describe, expect, test } from "bun:test";
 import { BOXSV_OFFICIAL_COLLECTION_ID, listShippedCovers, lookupBoxCover } from "../src/renderer/src/boxsv-catalogue";
 
@@ -31,11 +35,39 @@ describe("shipped BoxSV cover catalogue (tranche 1.1)", () => {
   test("every shipped cover is offline-bundled and points only to https://boxsv.com/", () => {
     const covers = listShippedCovers();
     expect(covers.length).toBe(201);
+    const pins = new Map(ledger.map(row => [row.id, row]));
+    expect(ledger).toHaveLength(29);
+    expect(pins.size).toBe(29);
+    expect(covers.filter(c => c.caption === "Actual model render")).toHaveLength(29);
+    expect(covers.filter(c => c.caption === "Promotional illustration")).toHaveLength(172);
+    for (const id of ["australia", "pacific-ocean", "qatar"]) {
+      expect(lookupBoxCover(BOXSV_OFFICIAL_COLLECTION_ID, id)?.caption).toBe("Actual model render");
+    }
+    const unchanged: string[] = [];
     for (const entry of covers) {
-      expect(entry.caption).toBe("Promotional illustration");
+      const file = `${entry.slug}-thumb.webp`;
+      const bytes = readFileSync(join(import.meta.dir, "../src/renderer/src/assets/boxsv-catalogue", file));
+      const hash = createHash("sha256").update(bytes).digest("hex");
+      const pin = pins.get(entry.slug);
+      if (pin) {
+        expect(pin.posterPngSha256).toMatch(/^[a-f0-9]{64}$/);
+        expect(hash).toBe(pin.webpSha256);
+        expect(entry.caption).toBe("Actual model render");
+        expect(entry.plain).toBe(true);
+        expect(entry.contain).toBe(true);
+        expect(entry.coverUrl).toBe(entry.thumbUrl);
+      } else {
+        unchanged.push(`${file}:${hash}`);
+        expect(entry.caption).toBe("Promotional illustration");
+        expect(entry.contain).toBe(false);
+      }
+      expect(entry.siteUrl).toBe(`https://boxsv.com/boxes/${entry.slug}`);
       expect(entry.siteUrl.startsWith("https://boxsv.com/")).toBe(true);
       expect(entry.thumbUrl.startsWith("http")).toBe(false);
       expect(entry.coverUrl.startsWith("http")).toBe(false);
     }
+    // Pin the filenames and bytes of the remaining promotional thumbnails at 907518d.
+    expect(createHash("sha256").update(unchanged.sort().join("")).digest("hex"))
+      .toBe("6a7b6abf786bb316510631ccfa153b4faf33ca62167efb3b81d82cd0854113a1");
   });
 });

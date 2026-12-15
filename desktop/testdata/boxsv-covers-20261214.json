@@ -1,0 +1,176 @@
+[
+  {
+    "id": "antigua-and-barbuda",
+    "source": "preview/antigua-and-barbuda-v2/poster.png",
+    "posterPngSha256": "9bff006c95ee7eaed4fdab1b7d10b0f5a4d5c9dc0704318e4e9526d06b44eeef",
+    "webpSha256": "5e30d6d9490f7083073f4f74ac2b5220f6ee59dbfe640ade4724a2282eb352b2"
+  },
+  {
+    "id": "argentina",
+    "source": "preview/argentina-v2/poster.png",
+    "posterPngSha256": "143392019c2ed05212aee97f8ee00a761fa3fcce539b483ec36429f66aac9dd1",
+    "webpSha256": "f8d9c229c169b8c7ad62ac6b942b7a8e64adb01472facfaba6cd6144887f6a23"
+  },
+  {
+    "id": "australia",
+    "source": "preview/australia-v8/poster.png",
+    "posterPngSha256": "79ca34e5644d799568fe91a7d6908e8259fd68129a1a1828e5b048c89e7810ba",
+    "webpSha256": "9fb7d4081afae272e570d0034cd89c542f12420ff86bbcb0555c02fcf011f93b"
+  },
+  {
+    "id": "azerbaijan",
+    "source": "preview/azerbaijan-v3/poster.png",
+    "posterPngSha256": "c0a265b0fb45670f06c0e4f34f2abc26062204de82f299a1ca4733d32198202f",
+    "webpSha256": "381ad9f8fd17372b253a9a02ab65db1506c187c98e777ee304a6d60351ad8c5f"
+  },
+  {
+    "id": "belgium",
+    "source": "preview/belgium-v2/poster.png",
+    "posterPngSha256": "3e5585e2d34acc1dc68def1a58e2decfa0160de85935da54d6ab20c6e75c7405",
+    "webpSha256": "e85d527e42edd94278cac42d8cffe12d25440858299eb37f42351bbad1879749"
+  },
+  {
+    "id": "bhutan",
+    "source": "preview/bhutan-v2/poster.png",
+    "posterPngSha256": "a2b741fc20b7567491dfd65566d04ee4e674121aae503a33b9fa83a4bb7b7ea0",
+    "webpSha256": "82f69a62575df17bbc31a65efc55ed4c92e58d405c275c22b871ba3f59e4f5d9"
+  },
+  {
+    "id": "burundi",
+    "source": "preview/burundi-v3/poster.png",
+    "posterPngSha256": "366015e820e944c07f032b2efbc6e262ff6186ed46fa5e1303c6dfb94f6363c7",
+    "webpSha256": "059cdad4b1893dcaabd99782d1c82391d7c7bb1c5f780c4c9004ddbb759e4ea9"
+  },
+  {
+    "id": "cambodia",
+    "source": "preview/cambodia-v2/poster.png",
+    "posterPngSha256": "fb1935598b97adc70436d80d4ca877161e7426d627ea98bcf38f6594ef7ba890",
+    "webpSha256": "30ad7567b3c914dcc37d9fa5f5c9cd31d9ca2f12442b280a2d224b190edac245"
+  },
+  {
+    "id": "central-african-republic",
+    "source": "preview/central-african-republic-v3/poster.png",
+    "posterPngSha256": "91717f51c0aca2189f7113318f13a81f20620a5cd9314f6956c8f230c62376f4",
+    "webpSha256": "640a4e5c4ac67283ced9bbede288a27b30abe6d51eb01e3349104bed1b5ef8b2"
+  },
+  {
+    "id": "ecuador",
+    "source": "preview/ecuador-v2/poster.png",
+    "posterPngSha256": "5e0752e2ae127e77da7faf21a8458cf578eb2bddf3a084c5558fa564912a0fa5",
+    "webpSha256": "910d670dddd5a3296cceecd2b9c21230a9eada3347b518c6485d18ce3674de54"
+  },
+  {
+    "id": "el-salvador",
+    "source": "preview/el-salvador-v2/poster.png",
+    "posterPngSha256": "2ccb0e45a187f16dae4274e021ab661d78cebc456852eb9254c8386014189865",
+    "webpSha256": "39e69e6981358e50806a6a8c793ebc2598e982188800b4c7eb0a4e84f7948033"
+  },
+  {
+    "id": "egypt",
+    "source": "preview/egypt-v2/poster.png",
+    "posterPngSha256": "f47015c9c53b92ba22e32fd0a997082432e820d39f5c9d2d746070f4e7922f69",
+    "webpSha256": "20f5a56df09cb94dc7b35a2414f6faf9d54ed6863b04bb893e57083196644981"
+  },
+  {
+    "id": "eswatini",
+    "source": "preview/eswatini-v3/poster.png",
+    "posterPngSha256": "6d385f7a1d6cd7c8a0d30b269ea5ae43e3284427598715cfc2d762910b8acb8b",
+    "webpSha256": "079e461abe98268e4a4ea1f469f1e10bf44617b00317f4230fa5dddac5b4c8ae"
+  },
+  {
+    "id": "fiji",
+    "source": "preview/fiji-v2/poster.png",
+    "posterPngSha256": "228a79487dc235813783ba2422cd944276391ecfcc44bef15c678d9e6476ac41",
+    "webpSha256": "b6dded5cbbcfdeda99395bfea53ceb0db62770ea8c8061de16503d9ef7938913"
+  },
+  {
+    "id": "finland",
+    "source": "preview/finland-v2/poster.png",
+    "posterPngSha256": "fe7aa6436390d75c91d2fb0d1f37fa3a607b557dc60cad2ca508919a6fd173b5",
+    "webpSha256": "ab40db2e3c39b5ba173702d5ba78eb93d5ff2e6d65f6c7f7d832276c5b1c2e6c"
+  },
+  {
+    "id": "greece",
+    "source": "preview/greece-v3/poster.png",
+    "posterPngSha256": "920dad04551bc0892e6032c350f5b99858a869b4925a6e0543115fd218b08f33",
+    "webpSha256": "9ad6fe8e80c2ab3b1b102a2f760b3312e5c026bba82d2d45dbb99ac4927adb3a"
+  },
+  {
+    "id": "guatemala",
+    "source": "preview/guatemala-v2/poster.png",
+    "posterPngSha256": "7bacdaf548880a0e1f6f15ed039d3cb6de2b5b2b2fffc05fa6360a36ca116a28",
+    "webpSha256": "50e399102ef2d1adb51fde4e455b1c1025281e3fcab160e17d957f41fc21187f"
+  },
+  {
+    "id": "indian-ocean",
+    "source": "preview/indian-ocean-v2/poster.png",
+    "posterPngSha256": "093101a63220bbeea31eb1cba1ebbdf3c41586fc45d8811ebd2039d087b5e04f",
+    "webpSha256": "226aba15483a467bd884db21b0ad6da5d95278bef274a87a445ed0dacf62fa7d"
+  },
+  {
+    "id": "iraq",
+    "source": "preview/iraq-v2/poster.png",
+    "posterPngSha256": "b7ba6f2a0e54d2df2fff9cd6055a7bd5a45de997e11a52df9b371c9898017764",
+    "webpSha256": "da87d5bbdba838178af173f65a516b2f619f4724fac936cd4c68f25624d4a4c4"
+  },
+  {
+    "id": "ireland",
+    "source": "preview/ireland-v2/poster.png",
+    "posterPngSha256": "55cbd4cd0322b529e1cb96f9cee6cf43ba969409fce60e0e7985d91560ee9abb",
+    "webpSha256": "e1adbb42196931f4895e5cca7b4043f0c676ada35e84db5420ac4dca25c4f4cd"
+  },
+  {
+    "id": "jamaica",
+    "source": "preview/jamaica-v3/poster.png",
+    "posterPngSha256": "f3733ecab441cc7ddbe79eee96df68f14bdd1e9cc2bed5c1fe4aece4e1c59598",
+    "webpSha256": "50380d877d83c6c030087073ebc9b8919511e132537d0fff586e48e1fddab5a1"
+  },
+  {
+    "id": "kenya",
+    "source": "preview/kenya-v2/poster.png",
+    "posterPngSha256": "f29a2111c26dfaf27ea5fcd7efe2d32cc48ef55ec6a0601dc656d6802df5718a",
+    "webpSha256": "cf9daecac981658588b452f325f9568ca9539e4f4ceb1e85d220db95bb2be2fa"
+  },
+  {
+    "id": "laos",
+    "source": "preview/laos-v3/poster.png",
+    "posterPngSha256": "0a7c0f1ea6e681d639b891b612cb693f60c4bb69e6f2464268e80b68237185d8",
+    "webpSha256": "6058f8dd1c6b7560a97058600756bf0dce06b445f20d1f07a32b05c8085af94b"
+  },
+  {
+    "id": "pacific-ocean",
+    "source": "preview/pacific-ocean-v4/poster.png",
+    "posterPngSha256": "7c0cf81958d8623997dc7f1c5a1ddf227ce608159b4b0c2e1d11a5506ab7fe89",
+    "webpSha256": "c5c5ad69cbe1f76d6a43e4d19e464ca9c5e241a9bdc7e12afec45e5b06218a25"
+  },
+  {
+    "id": "philippines",
+    "source": "preview/philippines-v3/poster.png",
+    "posterPngSha256": "b28edaae7fcef0a33d468aaf2b989e55e20e8fa15a2c4f14e157917763f53fe0",
+    "webpSha256": "5ae15c788d5e19c5eb28928e159ca872e6514f937fa5dd32ccae8241f9281a15"
+  },
+  {
+    "id": "qatar",
+    "source": "preview/qatar-v4/poster.png",
+    "posterPngSha256": "9b329e1dff262920f2eb3f3f7cfcb664578b6d7acad319d328137a4509661661",
+    "webpSha256": "9d0b240b3602e3f9df45a81e5e0eca0941c72a4607eba9841671498de2bee5b7"
+  },
+  {
+    "id": "portugal",
+    "source": "preview/portugal-v2/poster.png",
+    "posterPngSha256": "c64fb9f011aa856063705e273188b92158a37d2c0eaf994d9d50e5d989e23885",
+    "webpSha256": "5f17097367fae45c9403502d6ee71dc3dc61f841fef1d9d667183ba1f7e02694"
+  },
+  {
+    "id": "russia",
+    "source": "preview/russia-v3/poster.png",
+    "posterPngSha256": "4ccb5bafbfddb205a2a90483f8a5217b9ab43c11da9d76564bf0ec8a1b7db89d",
+    "webpSha256": "a35c60d335f7745b9996216ff4cd874053334333054a6aadf6416cebf5110cef"
+  },
+  {
+    "id": "venezuela",
+    "source": "preview/venezuela-v3/poster.png",
+    "posterPngSha256": "d5bf02107dbff0ccc5ea3db763de427f8c7766aff98c747975a55a928ce2b916",
+    "webpSha256": "a949c425d5aabe8af9f2d4a703fe11468c9e2e1bc955b2a31b1411c49e4e148c"
+  }
+]

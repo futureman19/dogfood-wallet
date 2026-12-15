@@ -50,6 +50,7 @@
 .box-art.plain img{width:100%;height:100%;left:0;top:0}
 .box-cover{position:relative;overflow:hidden;margin:8px 0 20px;border-radius:16px;border:1px solid var(--line);aspect-ratio:16/9;background:#08090B}
 .box-cover img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 57%}
+.box-art img.actual-model,.box-cover img.actual-model{object-fit:contain;object-position:center}
 .box-cover>.ey{position:absolute;left:16px;top:14px;text-shadow:0 1px 8px rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9)}
 @media (max-width:560px){
   .box-cover{aspect-ratio:4/3}

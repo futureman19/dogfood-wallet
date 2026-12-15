@@ -51,7 +51,7 @@ export function Boxes() {
             <button key={box.boxId} className="card" onClick={() => go({ name: "box", boxId: box.boxId })}>
               {cover ? (
                 <span className={cover.plain ? "box-art plain" : "box-art"} aria-hidden="true">
-                  <img src={cover.thumbUrl} alt="" />
+                  <img className={cover.contain ? "actual-model" : undefined} src={cover.thumbUrl} alt="" />
                 </span>
               ) : (
                 <span className="box-seal" aria-hidden="true">◇ {box.state.sealNo}</span>
@@ -135,7 +135,7 @@ export function ImportBox({chain}: {chain?: boolean}) {
       <div className="eyebrow">Import / Review</div><h1>Add {label.trim() || reviewCover?.title || 'this Box'}?</h1>
       {reviewCover ? (
         <figure className="box-cover">
-          <img src={reviewCover.coverUrl} alt={reviewCover.title} />
+          <img className={reviewCover.contain ? "actual-model" : undefined} src={reviewCover.coverUrl} alt={reviewCover.title} />
           <figcaption className="ey">{reviewCover.caption}</figcaption>
         </figure>
       ) : null}

@@ -33,7 +33,8 @@
     "id": "antigua-and-barbuda",
     "name": "Antigua and Barbuda",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "arctic-ocean",
@@ -45,7 +46,8 @@
     "id": "argentina",
     "name": "Argentina",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "armenia",
@@ -63,7 +65,8 @@
     "id": "australia",
     "name": "Australia",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "austria",
@@ -75,7 +78,8 @@
     "id": "azerbaijan",
     "name": "Azerbaijan",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "bahamas",
@@ -111,7 +115,8 @@
     "id": "belgium",
     "name": "Belgium",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "belize",
@@ -129,7 +134,8 @@
     "id": "bhutan",
     "name": "Bhutan",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "bolivia",
@@ -177,7 +183,8 @@
     "id": "burundi",
     "name": "Burundi",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "cabo-verde",
@@ -189,7 +196,8 @@
     "id": "cambodia",
     "name": "Cambodia",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "cameroon",
@@ -207,7 +215,8 @@
     "id": "central-african-republic",
     "name": "Central African Republic",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "chad",
@@ -309,19 +318,22 @@
     "id": "ecuador",
     "name": "Ecuador",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "egypt",
     "name": "Egypt",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "el-salvador",
     "name": "El Salvador",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "equatorial-guinea",
@@ -345,7 +357,8 @@
     "id": "eswatini",
     "name": "Eswatini",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "ethiopia",
@@ -357,13 +370,15 @@
     "id": "fiji",
     "name": "Fiji",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "finland",
     "name": "Finland",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "france",
@@ -405,7 +420,8 @@
     "id": "greece",
     "name": "Greece",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "grenada",
@@ -417,7 +433,8 @@
     "id": "guatemala",
     "name": "Guatemala",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "guinea",
@@ -471,7 +488,8 @@
     "id": "indian-ocean",
     "name": "Indian Ocean",
     "category": "Ocean",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "indonesia",
@@ -489,13 +507,15 @@
     "id": "iraq",
     "name": "Iraq",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "ireland",
     "name": "Ireland",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "israel",
@@ -513,7 +533,8 @@
     "id": "jamaica",
     "name": "Jamaica",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "japan",
@@ -537,7 +558,8 @@
     "id": "kenya",
     "name": "Kenya",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "kiribati",
@@ -561,7 +583,8 @@
     "id": "laos",
     "name": "Laos",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "latvia",
@@ -795,7 +818,8 @@
     "id": "pacific-ocean",
     "name": "Pacific Ocean",
     "category": "Ocean",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "pakistan",
@@ -843,7 +867,8 @@
     "id": "philippines",
     "name": "Philippines",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "poland",
@@ -855,13 +880,15 @@
     "id": "portugal",
     "name": "Portugal",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "qatar",
     "name": "Qatar",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "republic-of-the-congo",
@@ -879,7 +906,8 @@
     "id": "russia",
     "name": "Russia",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "rwanda",
@@ -1179,7 +1207,8 @@
     "id": "venezuela",
     "name": "Venezuela",
     "category": "Country",
-    "plain": false
+    "plain": true,
+    "caption": "Actual model render"
   },
   {
     "id": "vietnam",

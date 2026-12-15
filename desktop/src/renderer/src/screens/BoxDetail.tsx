@@ -121,7 +121,7 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
       {box.state.phase==='OPENED'?<><Title>{box.label || 'Box'}</Title><span className="badge">Not checked on the chain</span></>:<Title sub="Not checked on the chain">{box.label || 'Box'}</Title>}
       {cover ? (
         <figure className="box-cover">
-          <img src={cover.coverUrl} alt={cover.title} />
+          <img className={cover.contain ? "actual-model" : undefined} src={cover.coverUrl} alt={cover.title} />
           <figcaption className="ey">{cover.caption}</figcaption>
         </figure>
       ) : null}

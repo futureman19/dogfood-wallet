@@ -82,6 +82,7 @@
     "src/agent-message-osp.ts",
     "src/agent-message-send.ts",
     "src/agent-message.ts",
+    "src/agent-policy.ts",
     "src/allowance.ts",
     "src/auth-sign.ts",
     "src/bmp-agent-context.ts",
