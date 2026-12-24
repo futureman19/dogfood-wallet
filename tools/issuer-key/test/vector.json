@@ -1,0 +1,27 @@
+{
+  "pubkey": "027ac1a9108ac4bfd5f50d38b7ca95667162edff7492880cb8a5146d6828657b1a",
+  "issuerId": "673a97f9e629e721c65c0556302f292c6c122b3244baf4ca323377d9cd016357",
+  "certificate": {
+    "app": "boxsv",
+    "type": "coa",
+    "v": 1,
+    "collection": {
+      "id": "e670bc2597c5bfcef613bb4d3ae11f289f3cf9a53ac906b687b1e60b12bc872b",
+      "name": "BoxSV Country",
+      "size": 201
+    },
+    "number": 1,
+    "box": {
+      "id": "125ecc55ef75db1bb8bef2d0a9d36f4af52dc2391ae1eda30ac6dab26e15633c",
+      "genesis": "abababababababababababababababababababababababababababababababab",
+      "check": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "page": "https://example.invalid/disposable"
+    },
+    "issuer": {
+      "alg": "BSM",
+      "pubkey": "027ac1a9108ac4bfd5f50d38b7ca95667162edff7492880cb8a5146d6828657b1a",
+      "sig": "H8ziRzfY1f5iO3YdIrtQCg/q6jWHbvFj79lFflNS+Z69aMRnVK+Oo5kSyM6RbhADstEwTjxuJFpwPsGqqg/82l4="
+    }
+  },
+  "verified": true
+}
