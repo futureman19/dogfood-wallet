@@ -1,6 +1,6 @@
 import { PrivateKey, PublicKey } from "@bsv/sdk";
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
-import { closeSync, fsyncSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { isUtf8 } from "node:buffer";
@@ -103,15 +103,24 @@ export function createIdentity(path: string, password: Buffer, confirm: Buffer) 
   const key = PrivateKey.fromRandom();
   const data = encrypt(key, password);
   const fd = openSync(path, "wx", 0o600);
+  let created;
   try {
-    if (process.platform === "win32") ownerOnly(path);
-    writeFileSync(fd, serialize(data));
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
+    try {
+      created = fstatSync(fd, { bigint: true });
+      if (process.platform === "win32") ownerOnly(path);
+      writeFileSync(fd, serialize(data));
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    withIdentity(path, password, opened => {
+      if (!opened.eq(key)) throw Error("Read-back failed");
+    });
+    return { pubkey: data.pubkey, issuerId: data.issuerId };
+  } catch (error) {
+    // Never remove a replacement at the same path.
+    const current = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    if (created && current && created.dev === current.dev && created.ino === current.ino) unlinkSync(path);
+    throw error;
   }
-  withIdentity(path, password, opened => {
-    if (!opened.eq(key)) throw Error("Read-back failed");
-  });
-  return { pubkey: data.pubkey, issuerId: data.issuerId };
 }

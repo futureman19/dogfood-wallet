@@ -83,6 +83,33 @@ test("exclusive creation refuses a file arriving after the prompts start", () =>
   expect(lines.join("")).not.toContain(password);
 }));
 
+test("failed creation removes its own file without revealing the password", () => temporary(async (path, dir) => {
+  const result = Bun.spawnSync([process.execPath, "-e", `
+    import { mock } from "bun:test";
+    import fs from "node:fs";
+    const path = process.env.TEST_OUT;
+    let forced = false;
+    if (process.platform === "win32") {
+      process.env.SystemRoot = path + ".missing";
+    } else {
+      mock.module("node:fs", () => ({ ...fs, default: fs, fsyncSync(fd) {
+        forced = fs.fstatSync(fd).size > 0;
+        throw Error("forced sync failure");
+      }}));
+    }
+    const { run } = await import("./issuer-key.ts");
+    const status = await run(["create", "--out", path], async () => Buffer.from(process.env.TEST_PASSWORD));
+    process.exitCode = process.platform !== "win32" && !forced ? 2 : status;
+  `], {
+    cwd: import.meta.dir,
+    env: { ...process.env, TEST_OUT: path, TEST_PASSWORD: password },
+  });
+  expect(result.exitCode).toBe(1);
+  expect(result.stdout.toString()).toStartWith("Failed.");
+  expect(result.stdout.toString() + result.stderr.toString()).not.toContain(password);
+  expect(readdirSync(dir)).toEqual([]);
+}), 20000);
+
 test("short and mismatched passwords write nothing", () => temporary(async (path, dir) => {
   for (const pair of [["é".repeat(11), "é".repeat(11)], [password, password + "!"]]) {
     expect((await cli(["create", "--out", path], ...pair)).status).toBe(1);
