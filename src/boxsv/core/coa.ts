@@ -10,7 +10,7 @@ import { canonicalJson, canonicalSha256, concat, fromHex, isHex32, pushData, sha
 //
 // The signed message is the canonical JSON (bytes.ts canonicalJson) of the certificate WITHOUT the
 // signature: { app, type, v, collection, number, box, issuer: { alg, pubkey } }. The signature is a
-// Bitcoin Signed Message (BSM) signature by the issuer's key, and SHA-256(public key) must equal the
+// Bitcoin Signed Message (BSM) signature by the issuer's key, and SHA-256(BoxSV/issuer/v1 || public key) must equal the
 // issuerId compiled into the collection's contract, so the signer is pinned by the template, not by
 // the certificate. The card is a reference: selling it does not sell the Box.
 //
@@ -135,10 +135,10 @@ function validate(value: unknown, signed: boolean): CertificateOfAuthenticity {
   return cert as CertificateOfAuthenticity;
 }
 
-/** The issuer identity compiled into a contract: SHA-256 of the compressed public key. */
+/** Collection identity §2.1: ASCII domain followed by the compressed public key. */
 export function issuerIdOf(pubkeyHex: string): string {
   if (!isHex(pubkeyHex, 33)) throw new CoaError("COA_IDENTITY", "the issuer public key must be 33 bytes of hex");
-  return toHex(sha256(fromHex(pubkeyHex)));
+  return toHex(sha256(concat(utf8("BoxSV/issuer/v1"), fromHex(pubkeyHex))));
 }
 
 /** The signed message: canonical JSON of the certificate with the signature removed. */
