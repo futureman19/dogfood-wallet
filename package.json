@@ -26,7 +26,7 @@
   },
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tools/issuer-key/tsconfig.json",
     "verify": "bun run typecheck && bun test",
     "wallet": "bun src/cli.ts",
     "mcp": "bun src/mcp.ts",

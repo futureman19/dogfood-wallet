@@ -56,11 +56,11 @@ bun run verify:package
 What ran for this commit, on Windows x64 with Bun 1.3.9, Node 24.13.0, `@bsv/sdk` 3.1.0 and
 `scryptlib` 2.2.6:
 
-- `bun test` at the repository root: 2,195 tests across 132 files, 2,190 pass, 5 skip, 0 fail (at
-  `9f52176`, 2026-12-09). The root count includes the desktop app's test files under `desktop/test/`;
-  in `desktop/` alone: 137 tests across 10 files, 132 pass, 5 skip, 0 fail. The core's own files are
-  under `src/boxsv/`; the derived-key work added `derive.test.ts`, `derive-gate.test.ts` and
-  `wallet-container.test.ts`, all offline).
+- `bun test` at the repository root: 2,571 tests across 161 files, 2,566 pass, 5 skip, 0 fail,
+  33,406 expect() calls (at `bd0d469`, 2026-12-24). The root count includes the desktop app's test files
+  under `desktop/test/`; in `desktop/` alone: 288 tests across 30 files, 283 pass, 5 skip, 0 fail. The
+  core's own files are under `src/boxsv/`; the derived-key work added `derive.test.ts`,
+  `derive-gate.test.ts` and `wallet-container.test.ts`, all offline.
 - The cross-language gate runs inside `message.test.ts`: the 5 Python vectors of
   `testdata/boxsv/xlang-vectors.json` are reproduced through `fromTestSeed` (test-support, the expansion
   of `lamport.ts`) + `message.ts`. `derive.test.ts` proves that this string-seed expansion and the strict
@@ -356,8 +356,10 @@ MAP output (0 sat):     OP_RETURN <MAP prefix> "SET" app boxsv type coa v 1 coll
 
 The signed message is the canonical JSON of the certificate without the signature:
 `{ app, type, v, collection, number, box, issuer: { alg, pubkey } }`. The signature is a Bitcoin Signed
-Message by the issuer's key, and SHA-256(public key) must equal the `issuerId` compiled into the
-collection's contract, so the signer is pinned by the template and not by the certificate.
+Message by the issuer's key, and `SHA-256(ascii("BoxSV/issuer/v1") ‖ pubkey)` must equal the `issuerId`
+compiled into the collection's contract, where `pubkey` is the 33-byte compressed public key (collection
+identity §2.1, `design/issue42/collection-identity.md` in bsv-vault-box), so the signer is pinned by
+the template and not by the certificate.
 `verifyCoaInscription` reads both output scripts back, requires the inscribed JSON to be canonical and
 the MAP fields to agree with it. The card is a reference: selling it does not sell the Box.
 

@@ -1,0 +1,4 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": ["identity.ts", "issuer-key.ts", "identity.test.ts"]
+}
