@@ -276,7 +276,7 @@ export async function stepCommand(args: StepArgs, io: Io): Promise<Result> {
     let outcome: "accepted" | "unclear" | "rejected";
     let text: string;
     try {
-      const answer = await session.node.reader.broadcast(receipt.txHex);
+      const answer = await session.node.broadcast(receipt.txHex);
       outcome = answer.txid === receipt.txid ? "accepted" : "unclear";
       text = outcome === "accepted"
         ? `The node accepted the transaction and acknowledged it as ${answer.txid}. It is NOT confirmed yet.`

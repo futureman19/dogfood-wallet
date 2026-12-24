@@ -224,7 +224,7 @@ export interface SettingsDto {
   /** The ONE switch for broadcasting. False until the owner turns it on; then the BSV test network only. */
   allowBroadcast: boolean;
   allowBroadcastAt: string | null;
-  broadcastNetwork: "test";
+  broadcastNetwork: "main";
 }
 
 export interface AppInfoDto {
@@ -233,7 +233,7 @@ export interface AppInfoDto {
   /** "never" while the broadcast switch is off (the default); "owner-enabled" only after the owner turned it on. */
   broadcast: "never" | "owner-enabled";
   /** The chain reader of this build and when it is contacted. */
-  chain: { reader: "whatsonchain" | "none"; network: "test"; contact: string };
+  chain: { reader: "whatsonchain" | "none"; network: "main"; contact: string };
   /** The pinned collection: the network-0 fixture until a real collection is pinned. */
   collection: { network: number; issuerId: string; collectionId: string; artifactMd5: string; maskedTemplateHash: string; kind: "fixture" };
 }
@@ -351,4 +351,3 @@ export interface SendBsvResultDto {
   rawTxHex: string;
   broadcast: boolean;
 }
-

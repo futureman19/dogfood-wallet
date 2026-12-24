@@ -46,7 +46,7 @@ import { WalletStore, WalletStoreError, type WalletBackupStatus, type WalletStat
 //   - one-time discipline comes from the core's ledger: reserve before the secret is opened, archive
 //     the exact bytes before release, retrieve never re-sign, a reservation without bytes is burned
 //     and quarantined. This service surfaces those states and offers no retry;
-//   - nothing is broadcast unless the owner turns that on (Settings, off by default, BSV test network
+//   - nothing is broadcast unless the owner turns that on (Settings, off by default, BSV mainnet
 //     only): sendNow hands over archived bytes. Only a verified file export releases the key;
 //   - the chain is asked only by an explicit owner action (import a Box by transaction id, broadcast,
 //     check a broadcast move): nothing polls in the background. A reader is injected; without one every
@@ -97,8 +97,8 @@ export interface ServiceOptions {
    */
   chainReader?: ChainReader;
   scriptedExampleSend?: boolean;
-  /** The chain the reader speaks to, named in messages and in the UI. This build: the BSV test network. */
-  chainNetwork?: "test";
+  /** The chain the reader speaks to, named in messages and in the UI. This build: the BSV mainnet. */
+  chainNetwork?: "main";
   now?: () => Date;
   /**
    * WALLET MODE (design/issue42/derived-keys-spec.md; owner decision D20: one backup for everything).
@@ -439,7 +439,7 @@ export class BoxsvService {
   private readonly now: () => Date;
   private readonly chainReader: ChainReader | undefined;
   private readonly scriptedExampleSend: boolean;
-  private readonly chainNetwork: "test";
+  private readonly chainNetwork: "main";
   /** The store of wallet mode; null outside it. */
   private readonly wallet: WalletStore | null;
   private registry: RegistryFile;
@@ -474,7 +474,7 @@ export class BoxsvService {
     }
     this.chainReader = options.chainReader;
     this.scriptedExampleSend = options.scriptedExampleSend === true;
-    this.chainNetwork = options.chainNetwork ?? "test";
+    this.chainNetwork = options.chainNetwork ?? "main";
     mkdirSync(this.dataDir, { recursive: true });
     const registry = readJson<Partial<RegistryFile>>(join(this.dataDir, "registry.json"), { version: 1, boxes: [], keys: [] });
     this.registry = {
@@ -2605,7 +2605,7 @@ function describePlan(box: StoredBox, plan: BoxPlan, targetIsOurs: boolean, quot
   lines.push(
     `Size: up to ${quote.budgetBytes} bytes. Miner fee ${quote.feeSats} sats at ${quote.rateSats} sat per ${quote.rateBytes} byte(s), cap ${quote.maxFeeSats} sats${BigInt(quote.changeSats) > 0n ? `, change ${quote.changeSats} sats` : ""}.`,
     who,
-    "This app sends only the archived signed bytes, only to the BSV test network, and only when you allow it in Settings and press Send now.",
+    "This app sends only the archived signed bytes, only to the BSV mainnet, and only when you allow it in Settings and press Send now.",
   );
   return lines;
 }

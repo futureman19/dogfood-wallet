@@ -126,7 +126,7 @@ export async function fundSplitCommand(args: FundSplitArgs, io: Io): Promise<Res
     let outcome: "accepted" | "rejected" | "unclear";
     let text: string;
     try {
-      const answer = await session.node.reader.broadcast(built.txHex);
+      const answer = await session.node.broadcast(built.txHex);
       outcome = "accepted";
       text = `The node accepted the transaction and acknowledged it as ${answer.txid}. It is not confirmed yet.`;
     } catch (error) {

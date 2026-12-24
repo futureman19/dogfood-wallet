@@ -292,22 +292,24 @@ describe("WocReader reads: a 404 is 'not known', a throttle is a wait, anything 
   });
 });
 
-describe("WocReader broadcasts: sent once, to the test network only, and only the transaction's own id counts", () => {
-  test("refuses on main without sending anything", async () => {
+const mainReader = (replies: Reply[]) => reader(replies, { network: "main" });
+
+describe("WocReader broadcasts: sent once, to mainnet only, and only the transaction's own id counts", () => {
+  test("refuses on test without sending anything", async () => {
     const { txHex } = signedLike();
     const nothing = scripted();
-    const error = await refusal(new WocReader({ network: "main", fetchFn: nothing.fetchFn }).broadcast(txHex));
+    const error = await refusal(new WocReader({ network: "test", fetchFn: nothing.fetchFn }).broadcast(txHex));
     expect(error.code).toBe("BROADCAST_REJECTED");
-    expect(error.message).toMatch(/test network only/);
+    expect(error.message).toBe("This wallet broadcasts on the real BSV network (mainnet) only. Nothing was sent.");
     expect(nothing.calls).toEqual([]);
   });
 
   test("accepted: the node names the transaction's id, and exactly one request was made", async () => {
     const { txHex, txid } = signedLike();
-    const { woc, calls } = reader([json(txid)]);
+    const { woc, calls } = mainReader([json(txid)]);
     expect(await woc.broadcast(txHex)).toEqual({ txid });
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.url).toBe(`${TEST}/tx/raw`);
+    expect(calls[0]!.url).toBe(`${MAIN}/tx/raw`);
     expect(calls[0]!.init.method).toBe("POST");
     expect(calls[0]!.init.redirect).toBe("error");
     expect(calls[0]!.init.headers).toEqual({ "User-Agent": WOC_USER_AGENT, Accept: "application/json", "Content-Type": "application/json" });
@@ -318,25 +320,25 @@ describe("WocReader broadcasts: sent once, to the test network only, and only th
   test("a refusal is final, even when it is a throttle: a broadcast is never retried", async () => {
     const { txHex } = signedLike();
     const throttled = scripted(text("Too many requests", 429), text("unused", 200));
-    const error = await refusal(new WocReader({ network: "test", fetchFn: throttled.fetchFn, readRetryDelaysMs: [0, 0], sleep: async () => {} }).broadcast(txHex));
+    const error = await refusal(new WocReader({ network: "main", fetchFn: throttled.fetchFn, readRetryDelaysMs: [0, 0], sleep: async () => {} }).broadcast(txHex));
     expect(error.code).toBe("BROADCAST_REJECTED");
-    expect(error.message).toBe("WhatsOnChain (test) did not accept the transaction: HTTP 429: Too many requests Nothing was sent again.");
+    expect(error.message).toBe("WhatsOnChain (main) did not accept the transaction: HTTP 429: Too many requests Nothing was sent again.");
     expect(throttled.calls).toHaveLength(1);
-    const rejected = await refusal(reader([text('{"error":"Missing inputs"}', 400)]).woc.broadcast(txHex));
+    const rejected = await refusal(mainReader([text('{"error":"Missing inputs"}', 400)]).woc.broadcast(txHex));
     expect(rejected.code).toBe("BROADCAST_REJECTED");
     expect(rejected.message).toMatch(/HTTP 400: \{"error":"Missing inputs"\} Nothing was sent again\.$/);
     for (const status of [401, 403, 404, 413, 429]) {
-      expect((await refusal(reader([text("no", status)]).woc.broadcast(txHex))).code).toBe("BROADCAST_REJECTED");
+      expect((await refusal(mainReader([text("no", status)]).woc.broadcast(txHex))).code).toBe("BROADCAST_REJECTED");
     }
   });
 
   test("a timeout or a server failure proves nothing: the outcome is unclear, never a rejection", async () => {
     const { txHex } = signedLike();
     for (const status of [408, 500, 502, 503, 504]) {
-      const script = reader([text("Gateway Time-out", status)]);
+      const script = mainReader([text("Gateway Time-out", status)]);
       const error = await refusal(script.woc.broadcast(txHex));
       expect(error.code).toBe("BROADCAST_UNCLEAR");
-      expect(error.message).toBe(`WhatsOnChain (test) gave no clear answer: HTTP ${status}: Gateway Time-out The transaction may or may not have been accepted; it is not sent again, check the chain for it first.`);
+      expect(error.message).toBe(`WhatsOnChain (main) gave no clear answer: HTTP ${status}: Gateway Time-out The transaction may or may not have been accepted; it is not sent again, check the chain for it first.`);
       expect(script.calls).toHaveLength(1);
     }
   });
@@ -350,7 +352,7 @@ describe("WocReader broadcasts: sent once, to the test network only, and only th
       [new TypeError("fetch failed: ECONNRESET"), /gave no answer to POST \/tx\/raw \(fetch failed: ECONNRESET\)\. The transaction may or may not have been accepted; it is not sent again/],
     ];
     for (const [reply, pattern] of cases) {
-      const script = reader([reply]);
+      const script = mainReader([reply]);
       const error = await refusal(script.woc.broadcast(txHex));
       expect(error.code).toBe("BROADCAST_UNCLEAR");
       expect(error.message).toMatch(pattern);
@@ -360,18 +362,18 @@ describe("WocReader broadcasts: sent once, to the test network only, and only th
     }
     const redirected = new Response(JSON.stringify(txid), { status: 200 });
     Object.defineProperty(redirected, "redirected", { value: true });
-    expect((await refusal(reader([redirected]).woc.broadcast(txHex))).code).toBe("BROADCAST_UNCLEAR");
+    expect((await refusal(mainReader([redirected]).woc.broadcast(txHex))).code).toBe("BROADCAST_UNCLEAR");
   });
 
   test("bytes that are not a canonical transaction are refused before anything is sent", async () => {
     const { txHex } = signedLike();
     for (const hex of [txHex + "00", txHex.toUpperCase(), "zz" + txHex.slice(2), ""]) {
-      const nothing = reader([]);
+      const nothing = mainReader([]);
       const error = await refusal(nothing.woc.broadcast(hex));
       expect(error.code).toBe("ARGUMENT");
       expect(nothing.calls).toEqual([]);
     }
-    expect((await refusal(reader([]).woc.broadcast(null as unknown as string))).code).toBe("ARGUMENT");
+    expect((await refusal(mainReader([]).woc.broadcast(null as unknown as string))).code).toBe("ARGUMENT");
     expect(() => new WocReader(null as unknown as ConstructorParameters<typeof WocReader>[0])).toThrow(ChainError);
   });
 });

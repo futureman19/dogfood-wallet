@@ -11,7 +11,8 @@ import { openWallet, type OpenedWallet, type WalletName } from "../../src/backup
 import { main } from "../../src/cli";
 import { readPasswordFile, type EvidenceRow, type StateFile } from "../../src/store";
 import type { Io, VmChecker } from "../../src/session";
-import { FakeNode } from "./fake-node";
+import { WocReader, wocBase } from "../../../../src/boxsv/woc";
+import { BASE, FakeNode } from "./fake-node";
 
 export interface Run {
   argv: string[];
@@ -49,7 +50,15 @@ export class Rehearsal {
     const run: Run = { argv, code: -1, out: [], err: [] };
     this.runs.push(run);
     const io: Io = {
-      deps: { fetchFn: this.node.fetchLike(), sleep: this.node.clock.sleep, now: this.node.clock.now },
+      deps: {
+        fetchFn: this.node.fetchLike(), sleep: this.node.clock.sleep, now: this.node.clock.now,
+        // Exercise the actual mainnet-only sender, routing only its exact POST to the paced
+        // in-memory fixture. The historical evidence and all fake-node assertions stay testnet.
+        simulateBroadcast: (fake, hex) => new WocReader({ network: "main", fetchFn: (async (url, init) => {
+          if (url !== `${wocBase("main")}/tx/raw` || init?.method !== "POST") throw new Error("unexpected rehearsal request");
+          return fake(`${BASE}/tx/raw`, init);
+        }) as typeof fetch }).broadcast(hex),
+      },
       out: (line) => run.out.push(line),
       err: (line) => run.err.push(line),
       vm: this.vm,

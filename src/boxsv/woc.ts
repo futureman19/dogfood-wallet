@@ -277,24 +277,24 @@ export class WocReader implements ChainReader, PreSendReader {
   }
 
   /**
-   * Sends a signed transaction ONCE. This build sends to the BSV test network only. A PROVEN refusal
+   * Sends a signed transaction ONCE. This build sends to BSV mainnet only. A PROVEN refusal
    * (nothing was sent, or the server refused the request: PROVEN_REFUSAL_STATUSES) is
    * ChainError("BROADCAST_REJECTED"); every other outcome is ChainError("BROADCAST_UNCLEAR"): the
    * transaction may or may not have been accepted. Neither is ever retried, and the unclear message
    * says not to send it again.
    */
   async broadcast(txHex: string): Promise<{ txid: string }> {
-    if (this.network !== "test") {
-      throw new ChainError("BROADCAST_REJECTED", "This build broadcasts to the BSV test network only. Nothing was sent.");
+    if (this.network !== "main") {
+      throw new ChainError("BROADCAST_REJECTED", "This wallet broadcasts on the real BSV network (mainnet) only. Nothing was sent.");
     }
     const expected = expectedTxid(txHex);
     const request = broadcastRequest(this.network, txHex);
     const answer = await this.send(request, "broadcast");
     if (answer.status < 200 || answer.status >= 300) {
       if (!PROVEN_REFUSAL_STATUSES.has(answer.status)) {
-        throw new ChainError("BROADCAST_UNCLEAR", `WhatsOnChain (test) gave no clear answer: HTTP ${answer.status}${quote(answer.text)} The transaction may or may not have been accepted; it is not sent again, check the chain for it first.`);
+        throw new ChainError("BROADCAST_UNCLEAR", `WhatsOnChain (main) gave no clear answer: HTTP ${answer.status}${quote(answer.text)} The transaction may or may not have been accepted; it is not sent again, check the chain for it first.`);
       }
-      throw new ChainError("BROADCAST_REJECTED", `WhatsOnChain (test) did not accept the transaction: HTTP ${answer.status}${quote(answer.text)} Nothing was sent again.`);
+      throw new ChainError("BROADCAST_REJECTED", `WhatsOnChain (main) did not accept the transaction: HTTP ${answer.status}${quote(answer.text)} Nothing was sent again.`);
     }
     let json: unknown;
     try { json = JSON.parse(answer.text); } catch {
