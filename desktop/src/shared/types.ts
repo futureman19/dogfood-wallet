@@ -221,10 +221,10 @@ export interface ExportedDto {
 export interface SettingsDto {
   firstRunAcknowledgedAt: string | null;
   backupsCreated: number;
-  /** The ONE switch for broadcasting. False until the owner turns it on; then the BSV test network only. */
+  /** The ONE switch for broadcasting. False until the owner turns it on; then BSV mainnet only. */
   allowBroadcast: boolean;
   allowBroadcastAt: string | null;
-  broadcastNetwork: "test";
+  broadcastNetwork: "main";
 }
 
 export interface AppInfoDto {
@@ -233,7 +233,7 @@ export interface AppInfoDto {
   /** "never" while the broadcast switch is off (the default); "owner-enabled" only after the owner turned it on. */
   broadcast: "never" | "owner-enabled";
   /** The chain reader of this build and when it is contacted. */
-  chain: { reader: "whatsonchain" | "none"; network: "test"; contact: string };
+  chain: { reader: "whatsonchain" | "none"; network: "main"; contact: string };
   /** The pinned collection: the network-0 fixture until a real collection is pinned. */
   collection: { network: number; issuerId: string; collectionId: string; artifactMd5: string; maskedTemplateHash: string; kind: "fixture" };
 }
@@ -313,12 +313,12 @@ export interface PlanRequest {
   payHash160?: string;
   /** transfer only: the target is a key this wallet did not back up (a buyer's key). */
   acknowledgeExternalTarget?: boolean;
-  fee: FeeInputRequest;
+  fee?: FeeInputRequest; // Per-key only; wallet mode supplies its own funding.
 }
 
 export interface SignRequest {
   planId: string;
-  fee: FeeInputRequest;
+  fee?: FeeInputRequest; // Per-key only; wallet mode supplies its own funding.
   /** The password of the current key's backup, when that backup is password-sealed. */
   password?: string;
 }
@@ -351,4 +351,3 @@ export interface SendBsvResultDto {
   rawTxHex: string;
   broadcast: boolean;
 }
-

@@ -16,6 +16,8 @@ import { READ_RETRY_DELAYS_MS, REQUEST_GAP_MS, WOC_NETWORK } from "./collection"
 export interface Deps {
   /** The `fetch` to use. Tests hand in a scripted one; nothing here needs the real one to be reached. */
   fetchFn: typeof fetch;
+  /** Offline replay only. The historical testnet reader cannot broadcast in this build. */
+  simulateBroadcast?: (fetch: FetchLike, hex: string) => Promise<{txid: string}>;
   sleep: (ms: number) => Promise<void>;
   /** Milliseconds since the epoch. */
   now: () => number;
@@ -143,6 +145,7 @@ export function pacedFetch(deps: Deps, log: NodeLog, options: NodeOptions = {}):
 
 export interface Node {
   readonly reader: WocReader;
+  broadcast(hex: string): Promise<{txid: string}>;
   /** The paced `fetch`, for the routes the adapter does not have. */
   readonly fetch: FetchLike;
   readonly log: NodeLog;
@@ -161,7 +164,7 @@ export function openNode(deps: Deps, options: NodeOptions = {}): Node {
   // not to add a second retry loop of its own. Nothing else about the reader is changed: `broadcast` is
   // still sent exactly once and never retried.
   const reader = new WocReader({ network: "test", fetchFn: fetch as unknown as WocReaderOptions["fetchFn"], readRetryDelaysMs: [] });
-  return { reader, fetch, log, deps };
+  return { reader, fetch, log, deps, broadcast: hex => deps.simulateBroadcast ? deps.simulateBroadcast(fetch, hex) : reader.broadcast(hex) };
 }
 
 // ---- unspent outputs of an address -------------------------------------------------------------------------

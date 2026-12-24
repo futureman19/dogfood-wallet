@@ -236,6 +236,24 @@ export class WocReader implements ChainReader, PreSendReader {
   }
 
   /** The raw transaction. Unknown to the node: ChainError("READ"), which the watch treats as unreadable. */
+  async unspent(address: string) {
+    if (!/^[1-9A-HJ-NP-Za-km-z]{25,35}$/.test(address)) rejected("invalid BSV address");
+    const path = `/address/${address}/unspent`;
+    const answer = await this.read({ label: `GET ${path}`, method: "GET", url: wocBase(this.network) + path, headers: READ_HEADERS });
+    let rows: unknown;
+    try { rows = JSON.parse(answer?.text ?? ""); } catch { return unreadable("an unspent list"); }
+    if (!Array.isArray(rows)) return unreadable("an unspent list");
+    return rows.map((row: unknown) => {
+      if (!row || typeof row !== "object") return unreadable("an unspent list");
+      const { tx_hash: txid, tx_pos: vout, value: satoshis, height } = row as Record<string, unknown>;
+      if (typeof txid !== "string" || !TXID_RE.test(txid) ||
+          typeof vout !== "number" || !Number.isSafeInteger(vout) || vout < 0 || vout > 0xffffffff ||
+          typeof satoshis !== "number" || !Number.isSafeInteger(satoshis) || satoshis < 0 ||
+          typeof height !== "number" || !Number.isSafeInteger(height)) return unreadable("an unspent list");
+      return { txid, vout, satoshis, height };
+    });
+  }
+
   async fetchTxHex(txid: string): Promise<string> {
     const request = txHexRequest(this.network, txid);
     const answer = await this.read(request);
@@ -277,24 +295,24 @@ export class WocReader implements ChainReader, PreSendReader {
   }
 
   /**
-   * Sends a signed transaction ONCE. This build sends to the BSV test network only. A PROVEN refusal
+   * Sends a signed transaction ONCE. This build sends to BSV mainnet only. A PROVEN refusal
    * (nothing was sent, or the server refused the request: PROVEN_REFUSAL_STATUSES) is
    * ChainError("BROADCAST_REJECTED"); every other outcome is ChainError("BROADCAST_UNCLEAR"): the
    * transaction may or may not have been accepted. Neither is ever retried, and the unclear message
    * says not to send it again.
    */
   async broadcast(txHex: string): Promise<{ txid: string }> {
-    if (this.network !== "test") {
-      throw new ChainError("BROADCAST_REJECTED", "This build broadcasts to the BSV test network only. Nothing was sent.");
+    if (this.network !== "main") {
+      throw new ChainError("BROADCAST_REJECTED", "This wallet broadcasts on the real BSV network (mainnet) only. Nothing was sent.");
     }
     const expected = expectedTxid(txHex);
     const request = broadcastRequest(this.network, txHex);
     const answer = await this.send(request, "broadcast");
     if (answer.status < 200 || answer.status >= 300) {
       if (!PROVEN_REFUSAL_STATUSES.has(answer.status)) {
-        throw new ChainError("BROADCAST_UNCLEAR", `WhatsOnChain (test) gave no clear answer: HTTP ${answer.status}${quote(answer.text)} The transaction may or may not have been accepted; it is not sent again, check the chain for it first.`);
+        throw new ChainError("BROADCAST_UNCLEAR", `WhatsOnChain (main) gave no clear answer: HTTP ${answer.status}${quote(answer.text)} The transaction may or may not have been accepted; it is not sent again, check the chain for it first.`);
       }
-      throw new ChainError("BROADCAST_REJECTED", `WhatsOnChain (test) did not accept the transaction: HTTP ${answer.status}${quote(answer.text)} Nothing was sent again.`);
+      throw new ChainError("BROADCAST_REJECTED", `WhatsOnChain (main) did not accept the transaction: HTTP ${answer.status}${quote(answer.text)} Nothing was sent again.`);
     }
     let json: unknown;
     try { json = JSON.parse(answer.text); } catch {

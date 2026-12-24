@@ -2,7 +2,7 @@ import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PrivateKey, Transaction } from "@bsv/sdk";
+import { P2PKH, PrivateKey, Transaction } from "@bsv/sdk";
 import { executeGenesis, executeOwnerMove } from "../../src/boxsv/core/build";
 import { fromHex, randomBytes, toHex } from "../../src/boxsv/core/bytes";
 import { deriveBoxKey, deriveKeyId } from "../../src/boxsv/core/derive";
@@ -128,9 +128,27 @@ function world(name: string, idleMs?: () => number): World {
 
 /** The scripted reader with the one read a send makes before the bytes leave (the wallet file tests never touch a chain). */
 class WalletSendReader extends ScriptedReader {
-  feeAnswers = new Map<string,'unspent'|'spent'|'unknown'>();
+  coinId = "";
+  statusOverride?: 'spent' | 'unknown';
+  private coins = new Map<string,string>();
+  async unspent(address: string) {
+    const decoy = feeUtxo(500_000, feeN++).source;
+    const own = feeUtxo(400_000, feeN++).source;
+    own.outputs[0]!.lockingScript = new P2PKH().lock(address);
+    this.coinId = own.id('hex');
+    return [decoy, own].map(tx => {
+      const txid = tx.id('hex');
+      this.coins.set(txid, tx.toHex());
+      fixtureFees.add(`${txid}:0`);
+      return {txid, vout:0, height:10, satoshis:tx.outputs[0]!.satoshis!};
+    });
+  }
+  override async fetchTxHex(id: string) {
+    return this.coins.get(id) ?? super.fetchTxHex(id);
+  }
+
   async outpointSpendStatus(txid: string, vout: number) {
-    if (fixtureFees.has(`${txid}:${vout}`)) return this.feeAnswers.get(`${txid}:${vout}`) ?? 'unspent';
+    if (fixtureFees.has(`${txid}:${vout}`)) return this.statusOverride ?? 'unspent';
     const result = await this.outpointSpent(txid, vout);
     return result.spent ? "spent" as const : "unspent" as const;
   }
@@ -337,7 +355,7 @@ describe("wallet mode: the journey (setup, lock, unlock, receive, locate, plan, 
     const attempts = [
       () => w.service.importBox({ parentTxHex: "00", vout: 0 }),
       () => w.service.importBoxFromChain({ txid: "ab".repeat(32), vout: 0 }),
-      () => w.service.signAction({ planId: "none", fee: fee() }),
+      () => w.service.signAction({ planId: "none" }),
       () => w.service.exportSigned(J.boxId, exporter(w.files, "never")),
       () => w.service.applyConfirmedMove(J.boxId),
       () => w.service.applyAfterConfirmation(J.boxId),
@@ -410,14 +428,14 @@ describe("wallet mode: the journey (setup, lock, unlock, receive, locate, plan, 
     const w = journey;
     const next = keyIdOf(w, 0, 1);
     expect(next).not.toBe(receive!.keyId);
-    const plan = await w.service.planAction({ boxId: J.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    const plan = await w.service.planAction({ boxId: J.boxId, action: "seal", manifestHash: MANIFEST });
     expect(plan).toMatchObject({ boxId: J.boxId, action: "seal", targetKeyId: next, targetIsOurs: true, canSign: true, blockers: [] });
     // the next owner is not the owner's to choose
-    const chosen = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "seal", targetKeyId: buyer.keyId, manifestHash: MANIFEST, fee: fee() }));
+    const chosen = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "seal", targetKeyId: buyer.keyId, manifestHash: MANIFEST }));
     expect(chosen?.code).toBe("ARGUMENT");
     expect(chosen?.message).toMatch(/it is not chosen/);
     // a transfer to a key that is not this wallet's still needs the owner's confirmation, as today
-    const unconfirmed = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "transfer", targetKeyId: buyer.keyId, fee: fee() }));
+    const unconfirmed = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "transfer", targetKeyId: buyer.keyId }));
     expect(unconfirmed?.code).toBe("EXTERNAL_TARGET");
     // the line the Box arrived on is the Box's in the wallet's line map too (specification 7.3 step 3)
     expect(w.store.records().lines).toEqual([{ boxId: J.boxId, index: 0, keyIds: [], label: "first", receiveKeyId: receive!.keyId, startGen: 0, state: "bound" }]);
@@ -425,10 +443,11 @@ describe("wallet mode: the journey (setup, lock, unlock, receive, locate, plan, 
 
   test("sign: the chain check passes (three questions, in order), the key is derived inside the store, and the ledger says signed; no password is taken", async () => {
     const w = journey;
-    const plan = await w.service.planAction({ boxId: J.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    const plan = await w.service.planAction({ boxId: J.boxId, action: "seal", manifestHash: MANIFEST });
     w.reader.calls.length = 0;
-    const signed = await w.service.signAction({ planId: plan.planId, fee: fee() });
+    const signed = await w.service.signAction({ planId: plan.planId });
     expect(signed).toMatchObject({ boxId: J.boxId, action: "seal", ledgerState: "signed", broadcast: "never" });
+    expect(Transaction.fromHex(signed.txHex).inputs[1]!.sourceTXID).toBe((w.reader as WalletSendReader).coinId);
     expect(signed.bytes).toBeGreaterThan(99_000);
     expect(w.reader.calls).toEqual([`hex ${genesis.txid}`, `status ${genesis.txid}`, `spent ${genesis.txid}:0`]);
     const box = w.service.boxDetail(J.boxId);
@@ -469,11 +488,11 @@ describe("wallet mode: the journey (setup, lock, unlock, receive, locate, plan, 
 
   test("a second move (open): planned, signed behind the chain check, exported, and left pending; the wallet is backed up with all of it", async () => {
     const w = journey;
-    const plan = await w.service.planAction({ boxId: J.boxId, action: "open", fee: fee() });
+    const plan = await w.service.planAction({ boxId: J.boxId, action: "open" });
     expect(plan.targetKeyId).toBe(keyIdOf(w, 0, 2));
     expect(plan.canSign).toBe(true);
     w.reader.calls.length = 0;
-    const signed = await w.service.signAction({ planId: plan.planId, fee: fee() });
+    const signed = await w.service.signAction({ planId: plan.planId });
     expect(w.reader.calls).toEqual([`hex ${applied.txid}`, `status ${applied.txid}`, `spent ${applied.txid}:0`]);
     const exported = await w.service.exportSigned(J.boxId, exporter(w.files, "open"));
     expect(exported.ledgerState).toBe("released");
@@ -561,7 +580,7 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
   const CHAIN_GATE = /^Chain check failed \(([a-z-]+)\): /;
 
   async function freshPlan(): Promise<void> {
-    plan = await w.service.planAction({ boxId: N.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    plan = await w.service.planAction({ boxId: N.boxId, action: "seal", manifestHash: MANIFEST });
     expect(plan.canSign).toBe(true);
     w.reader.calls.length = 0;
   }
@@ -582,7 +601,7 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
 
   test("wallet locked: WALLET_LOCKED, and the chain is not asked", async () => {
     w.service.lockWallet();
-    const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
+    const refused = await refusal(() => w.service.signAction({ planId: plan.planId }));
     expect(refused?.code).toBe("WALLET_LOCKED");
     expect(w.reader.calls).toEqual([]);
     expectNothingSigned(w, N.boxId);
@@ -591,8 +610,7 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
 
   test("no reader configured: CHAIN_GATE naming the reader, and nothing is asked", async () => {
     const blind = open("gate-blind", w.dataDir, w.store, undefined);
-    const blindPlan = await blind.planAction({ boxId: N.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
-    const refused = await refusal(() => blind.signAction({ planId: blindPlan.planId, fee: fee() }));
+    const refused = await refusal(() => blind.planAction({ boxId: N.boxId, action: "seal", manifestHash: MANIFEST }));
     // without a reader a receive ID is issued on what the wallet and this device hold: nothing is asked
     const blindKey = await blind.prepareReceive({ label: "blind" });
     expect(blindKey.line).toBe(1);
@@ -608,7 +626,7 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
 
   test("a reader that throws: CHAIN_GATE naming the check that was in progress", async () => {
     w.reader.hex.set(outpoint.txid, new Error("the node is down for maintenance"));
-    const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
+    const refused = await refusal(() => w.service.signAction({ planId: plan.planId }));
     expect(refused?.code).toBe("CHAIN_GATE");
     expect(refused?.message).toMatch(/^Chain check failed \(outpoint-known\): /);
     onChain(w.reader, outpoint);
@@ -617,7 +635,7 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
 
   test("the parent transaction is unknown to the chain: CHAIN_GATE (outpoint-known)", async () => {
     w.reader.hex.delete(outpoint.txid);
-    const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
+    const refused = await refusal(() => w.service.signAction({ planId: plan.planId }));
     expect(refused?.code).toBe("CHAIN_GATE");
     expect(refused?.message).toMatch(/Chain check failed \(outpoint-known\): .*not known to the chain/);
     onChain(w.reader, outpoint);
@@ -626,7 +644,7 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
 
   test("fewer than 6 confirmations: CHAIN_GATE (confirmations)", async () => {
     w.reader.status.set(outpoint.txid, inBlock(MIN_CONFIRMATIONS - 1));
-    const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
+    const refused = await refusal(() => w.service.signAction({ planId: plan.planId }));
     expect(refused?.code).toBe("CHAIN_GATE");
     expect(refused?.message).toMatch(new RegExp(`Chain check failed \\(confirmations\\): .*has ${MIN_CONFIRMATIONS - 1} confirmations`));
     onChain(w.reader, outpoint);
@@ -637,7 +655,7 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
     const state = parseBoxScript(fromHex(record.scriptHex), template).state;
     const other = toHex(successorScript(record.scriptHex, template, successorState(state, "seal", { target: foreign.keyId, manifest: MANIFEST })));
     record.scriptHex = other;
-    const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
+    const refused = await refusal(() => w.service.signAction({ planId: plan.planId }));
     record.scriptHex = outpoint.scriptHex;
     expect(refused?.code).toBe("CHAIN_GATE");
     expect(refused?.message).toMatch(/Chain check failed \(output-matches\): .*does not carry the Box script this wallet recorded/);
@@ -648,7 +666,7 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
     // A spent Box refuses independently of the fee.
     const racer = fixtureHash("boxsv-desktop-wallet-racer");
     w.reader.spent.set(`${outpoint.txid}:0`, spentBy(racer));
-    const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
+    const refused = await refusal(() => w.service.signAction({ planId: plan.planId }));
     onChain(w.reader, outpoint);
     expect(refused?.code).toBe("CHAIN_GATE");
     expect(refused?.message).toMatch(new RegExp(`Chain check failed \\(unspent\\): .*spent by transaction ${racer}`));
@@ -656,15 +674,13 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
   });
 
   for(const status of ['spent','unknown'] as const) test(`fee output ${status}: no key access, signature or ledger reservation`,async()=>{
-    const input=fee();
-    (w.reader as WalletSendReader).feeAnswers.set(`${Transaction.fromHex(input.fundingTxHex).id('hex')}:0`,status);
+    (w.reader as WalletSendReader).statusOverride = status;
     const seed=spyOn(w.store,'withSeed'),wif=spyOn(PrivateKey,'fromWif');
     let error:BoxsvRefused|undefined,seedCalls=0,wifCalls=0;
-    try{error=await refusal(()=>w.service.signAction({planId:plan.planId,fee:input}));seedCalls=seed.mock.calls.length;wifCalls=wif.mock.calls.length;}
-    finally{seed.mockRestore();wif.mockRestore();}
+    try{error=await refusal(()=>w.service.signAction({planId:plan.planId}));seedCalls=seed.mock.calls.length;wifCalls=wif.mock.calls.length;}
+    finally{seed.mockRestore();wif.mockRestore();delete (w.reader as WalletSendReader).statusOverride;}
     expect(error?.code).toBe('CHAIN_GATE');
-    expect(error?.message).toContain('coin that pays the fee');
-    expect(error?.message).toContain('Nothing was signed.');
+    expect(error?.message).toBe('Not enough confirmed BSV in this wallet to pay the network fee.');
     expect(seedCalls).toBe(0);
     expect(wifCalls).toBe(0);
     expectNothingSigned(w,N.boxId);
@@ -673,9 +689,9 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
   test("another owner: a record whose key index is stale derives a key that does not own the Box: CHAIN_GATE (owner)", async () => {
     // the record says key index 1 while the Box sits on key index 0: the plan follows the record, the chain does not
     record.binding!.keyIndex = 1;
-    const stalePlan = await w.service.planAction({ boxId: N.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    const stalePlan = await w.service.planAction({ boxId: N.boxId, action: "seal", manifestHash: MANIFEST });
     expect(stalePlan.targetKeyId).toBe(keyIdOf(w, 0, 2));
-    const refused = await refusal(() => w.service.signAction({ planId: stalePlan.planId, fee: fee() }));
+    const refused = await refusal(() => w.service.signAction({ planId: stalePlan.planId }));
     record.binding!.keyIndex = 0;
     expect(refused?.code).toBe("CHAIN_GATE");
     expect(refused?.message).toMatch(/Chain check failed \(owner\): /);
@@ -689,7 +705,7 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
     const state = parseBoxScript(fromHex(outpoint.scriptHex), template).state;
     const other = toHex(successorScript(outpoint.scriptHex, template, successorState(state, "seal", { target: foreign.keyId, manifest: MANIFEST })));
     record.scriptHex = other;
-    const inconsistent = await refusal(() => w.service.planAction({ boxId: N.boxId, action: "open", fee: fee() }));
+    const inconsistent = await refusal(() => w.service.planAction({ boxId: N.boxId, action: "open" }));
     record.scriptHex = outpoint.scriptHex;
     expect(inconsistent?.code).toBe("BUILD");
     expect(inconsistent?.message).toMatch(/does not match the plan/);
@@ -706,7 +722,7 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
     const plans = (w.service as unknown as { plans: Map<string, object> }).plans;
     plans.set(forged.plan.digest, { ...plans.get(plan.planId)!, plan: forged.plan, targetKeyId: next });
     w.reader.calls.length = 0;
-    const refused = await refusal(() => w.service.signAction({ planId: forged.plan.digest, fee: fee() }));
+    const refused = await refusal(() => w.service.signAction({ planId: forged.plan.digest }));
     plans.delete(forged.plan.digest);
     // the chain is asked its three questions and says the Box is at generation 0
     expect(w.reader.calls).toEqual([`hex ${outpoint.txid}`, `status ${outpoint.txid}`, `spent ${outpoint.txid}:0`]);
@@ -722,11 +738,11 @@ describe("wallet mode: nothing is signed when the chain does not prove the recor
   });
 
   test("a pending record already on the Box: nothing is planned or signed again (PENDING, as today), and the one signature is the only record", async () => {
-    const signed = await w.service.signAction({ planId: plan.planId, fee: fee() });
+    const signed = await w.service.signAction({ planId: plan.planId });
     expect(signed.ledgerState).toBe("signed");
-    const again = await refusal(() => w.service.planAction({ boxId: N.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() }));
+    const again = await refusal(() => w.service.planAction({ boxId: N.boxId, action: "seal", manifestHash: MANIFEST }));
     expect(again?.code).toBe("PENDING");
-    expect((await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() })))?.code).toBe("PLAN");
+    expect((await refusal(() => w.service.signAction({ planId: plan.planId })))?.code).toBe("PLAN");
     expect(deviceLedger(w)).toHaveLength(1);
     // the one record, and the one archive of its bytes: nothing else is in the ledger
     expect(ledgerFiles(w).filter((name) => name.endsWith(".json"))).toHaveLength(1);
@@ -756,7 +772,7 @@ describe("wallet mode: a Box this wallet cannot sign for is locked, and is never
     expect(box).toMatchObject({ holder: "external", backupVerified: false, currentKeyId: foreign.keyId });
     expect(box.line).toMatchObject({ kind: "none", line: null, keyIndex: null, startGen: null });
     expect(box.line!.reason).toBe("locked — this wallet cannot sign for it");
-    const refused = await refusal(() => w.service.planAction({ boxId: B.theirs, action: "seal", manifestHash: MANIFEST, fee: fee() }));
+    const refused = await refusal(() => w.service.planAction({ boxId: B.theirs, action: "seal", manifestHash: MANIFEST }));
     expect(refused?.code).toBe("HOLDER");
     expect(refused?.message).toMatch(/is locked — this wallet cannot sign for it: no receive key of this wallet/);
     expectNothingSigned(w, B.theirs);
@@ -774,7 +790,7 @@ describe("wallet mode: a Box this wallet cannot sign for is locked, and is never
     expect(second).toMatchObject({ boxId: twinId, holder: "external", backupVerified: false, currentKeyId: issued.keyId });
     expect(second.line).toMatchObject({ kind: "conflict", line: 0, keyIndex: null, startGen: null, reason: "locked — this wallet cannot sign for it" });
     expect(second.line!.detail).toMatch(/key line 0 of this wallet is bound to another Box of this wallet \(ours\)/);
-    const refused = await refusal(() => w.service.planAction({ boxId: twinId, action: "seal", manifestHash: MANIFEST, fee: fee() }));
+    const refused = await refusal(() => w.service.planAction({ boxId: twinId, action: "seal", manifestHash: MANIFEST }));
     expect(refused?.code).toBe("HOLDER");
     expect(refused?.message).toMatch(/is locked — this wallet cannot sign for it: key line 0 of this wallet is bound to another Box of this wallet/);
     expectNothingSigned(w, twinId);
@@ -785,20 +801,20 @@ describe("wallet mode: a Box this wallet cannot sign for is locked, and is never
   }, 60_000);
 
   test("a Box that leaves the line (a transfer to another key, confirmed): locked from then on; backing up a Box key has no place in wallet mode", async () => {
-    const seal = await w.service.planAction({ boxId: B.ours, action: "seal", manifestHash: MANIFEST, fee: fee() });
-    await w.service.signAction({ planId: seal.planId, fee: fee() });
+    const seal = await w.service.planAction({ boxId: B.ours, action: "seal", manifestHash: MANIFEST });
+    await w.service.signAction({ planId: seal.planId });
     const sealed = held((await w.service.exportSigned(B.ours, exporter(w.files, "seal"))).txHex, 0);
     onChain(w.reader, sealed);
     expect(w.service.applyConfirmedMove(B.ours)).toMatchObject({ holder: "self", state: { phase: "SEALED" } });
-    const transfer = await w.service.planAction({ boxId: B.ours, action: "transfer", targetKeyId: buyer.keyId, acknowledgeExternalTarget: true, fee: fee() });
+    const transfer = await w.service.planAction({ boxId: B.ours, action: "transfer", targetKeyId: buyer.keyId, acknowledgeExternalTarget: true });
     expect(transfer).toMatchObject({ targetKeyId: buyer.keyId, targetIsOurs: false, canSign: true });
-    await w.service.signAction({ planId: transfer.planId, fee: fee() });
+    await w.service.signAction({ planId: transfer.planId });
     gone = held((await w.service.exportSigned(B.ours, exporter(w.files, "transfer"))).txHex, 0);
     onChain(w.reader, gone);
     const box = w.service.applyConfirmedMove(B.ours) as WalletBoxDto;
     expect(box).toMatchObject({ holder: "external", backupVerified: false, currentKeyId: buyer.keyId });
     expect(box.line).toMatchObject({ kind: "left", line: 0, keyIndex: null, reason: "locked — this wallet cannot sign for it" });
-    const refused = await refusal(() => w.service.planAction({ boxId: B.ours, action: "transfer", targetKeyId: issued.keyId, acknowledgeExternalTarget: true, fee: fee() }));
+    const refused = await refusal(() => w.service.planAction({ boxId: B.ours, action: "transfer", targetKeyId: issued.keyId, acknowledgeExternalTarget: true }));
     expect(refused?.code).toBe("HOLDER");
     expect(refused?.message).toMatch(/is locked — this wallet cannot sign for it: it was on key line 0/);
     // one backup for everything: a Box key has no backup of its own in wallet mode
@@ -826,7 +842,7 @@ describe("wallet mode: a Box this wallet cannot sign for is locked, and is never
     expect(box).toMatchObject({ holder: "external", backupVerified: false, currentKeyId: issued.keyId });
     expect(box.state).toMatchObject({ gen: "3" });
     expect(box.line).toMatchObject({ kind: "conflict", line: 0, keyIndex: null, startGen: null, reason: "locked — this wallet cannot sign for it" });
-    const refused = await refusal(() => w.service.planAction({ boxId: B.ours, action: "seal", manifestHash: MANIFEST, fee: fee() }));
+    const refused = await refusal(() => w.service.planAction({ boxId: B.ours, action: "seal", manifestHash: MANIFEST }));
     expect(refused?.code).toBe("HOLDER");
     expect(refused?.message).toMatch(/is locked — this wallet cannot sign for it: the receive key of key line 0 occurs twice/);
     expect(deviceLedger(w)).toHaveLength(2);
@@ -851,17 +867,17 @@ describe("wallet mode: a transfer whose next owner is another receive key this w
     const box = w.service.importBox({ parentTxHex: arrival.txHex, vout: 0 }) as WalletBoxDto;
     expect(box.line).toMatchObject({ kind: "held", line: 1, keyIndex: 0, startGen: "0" });
     // a PACKED Box cannot be transferred: sealed first, with the next key of its line
-    const seal = await w.service.planAction({ boxId: H.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    const seal = await w.service.planAction({ boxId: H.boxId, action: "seal", manifestHash: MANIFEST });
     expect(seal.targetKeyId).toBe(keyIdOf(w, 1, 1));
-    await w.service.signAction({ planId: seal.planId, fee: fee() });
+    await w.service.signAction({ planId: seal.planId });
     const sealed = held((await w.service.exportSigned(H.boxId, exporter(w.files, "seal"))).txHex, 0);
     onChain(w.reader, sealed);
     w.service.applyConfirmedMove(H.boxId);
     expect(w.service.lineBinding(H.boxId)).toMatchObject({ kind: "held", line: 1, keyIndex: 1, startGen: "0" });
     // the transfer goes to the receive key of the first line: this wallet's key, so nothing outside confirms it
-    const transfer = await w.service.planAction({ boxId: H.boxId, action: "transfer", targetKeyId: first.keyId, fee: fee() });
+    const transfer = await w.service.planAction({ boxId: H.boxId, action: "transfer", targetKeyId: first.keyId });
     expect(transfer).toMatchObject({ targetKeyId: first.keyId, targetIsOurs: true, canSign: true, blockers: [] });
-    await w.service.signAction({ planId: transfer.planId, fee: fee() });
+    await w.service.signAction({ planId: transfer.planId });
     const hopped = held((await w.service.exportSigned(H.boxId, exporter(w.files, "transfer"))).txHex, 0);
     onChain(w.reader, hopped);
     const moved = w.service.applyConfirmedMove(H.boxId) as WalletBoxDto;
@@ -870,7 +886,7 @@ describe("wallet mode: a transfer whose next owner is another receive key this w
     expect(moved.line).toMatchObject({ kind: "held", line: 0, keyIndex: 0, startGen: "2" });
     expect(w.service.lineBinding(H.boxId)).toEqual(moved.line);
     // from there the Box moves on along the first line
-    const next = await w.service.planAction({ boxId: H.boxId, action: "open", fee: fee() });
+    const next = await w.service.planAction({ boxId: H.boxId, action: "open" });
     expect(next.targetKeyId).toBe(keyIdOf(w, 0, 1));
     await expectMirror(w);
   });
@@ -878,7 +894,7 @@ describe("wallet mode: a transfer whose next owner is another receive key this w
   test("not to the receive key of the Box's own line, and not to a line that holds another Box already", async () => {
     const w = worlds.find((one) => one.name === H.name)!;
     const own = keyIdOf(w, 0, 0);
-    const back = await refusal(() => w.service.planAction({ boxId: H.boxId, action: "open", targetKeyId: own, fee: fee() }));
+    const back = await refusal(() => w.service.planAction({ boxId: H.boxId, action: "open", targetKeyId: own }));
     // an action that keeps the Box never takes a next owner at all
     expect(back?.code).toBe("ARGUMENT");
     const third = await w.service.prepareReceive({ label: "third" });
@@ -887,12 +903,12 @@ describe("wallet mode: a transfer whose next owner is another receive key this w
     onChain(w.reader, otherArrival);
     expect(w.service.importBox({ parentTxHex: otherArrival.txHex, vout: 0 })).toMatchObject({ holder: "self", line: { kind: "held", line: 2 } });
     // the second Box sits on line 2; it cannot be transferred onto line 0, which holds the first
-    const seal = await w.service.planAction({ boxId: otherId, action: "seal", manifestHash: MANIFEST, fee: fee() });
-    await w.service.signAction({ planId: seal.planId, fee: fee() });
+    const seal = await w.service.planAction({ boxId: otherId, action: "seal", manifestHash: MANIFEST });
+    await w.service.signAction({ planId: seal.planId });
     const sealed = held((await w.service.exportSigned(otherId, exporter(w.files, "seal"))).txHex, 0);
     onChain(w.reader, sealed);
     w.service.applyConfirmedMove(otherId);
-    const refused = await refusal(() => w.service.planAction({ boxId: otherId, action: "transfer", targetKeyId: keyIdOf(w, 0, 0), fee: fee() }));
+    const refused = await refusal(() => w.service.planAction({ boxId: otherId, action: "transfer", targetKeyId: keyIdOf(w, 0, 0) }));
     expect(refused?.code).toBe("STATE");
     expect(refused?.message).toMatch(/key line 0, which already holds another Box of this wallet/);
     // three signatures in all so far, each with the next key of its line, all exported; nothing was signed for the refused transfer
@@ -926,9 +942,9 @@ describe("wallet mode: a Box on a key line the wallet has not issued yet (a back
     onChain(w.reader, twin);
     expect(w.service.importBox({ parentTxHex: twin.txHex, vout: 0 })).toMatchObject({ holder: "external", line: { kind: "conflict", line: 1 } });
     // it moves with the keys of line 1, behind the chain check
-    const plan = await w.service.planAction({ boxId: F.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
+    const plan = await w.service.planAction({ boxId: F.boxId, action: "seal", manifestHash: MANIFEST });
     expect(plan.targetKeyId).toBe(keyIdOf(w, 1, 1));
-    const signed = await w.service.signAction({ planId: plan.planId, fee: fee() });
+    const signed = await w.service.signAction({ planId: plan.planId });
     expect(signed.lamport).toMatchObject({ keyId: arrival });
     const exported = await w.service.exportSigned(F.boxId, exporter(w.files, "seal"));
     await expectMirror(w);
@@ -973,6 +989,45 @@ describe("wallet mode: the wallet's line map outlives this device's Box records"
   }, 60_000);
 });
 
+const rejection = "The Box's own contract refused the move this wallet built, before anything left. Nothing was sent.";
+function rejectContract(service: BoxsvService) {
+  return spyOn(service as unknown as { checkContract(hex:string, parents:string[]): string | null }, 'checkContract').mockReturnValue('fixture failure');
+}
+
+test('wallet funding refuses pasted coins and quarantines a contract rejection', async () => {
+  const w = world('contract-rejection');
+  await w.service.setupWallet(PASSWORD, join(w.files, 'backup.boxw'));
+  await w.service.unlockWallet(PASSWORD);
+  const issued = await w.service.prepareReceive({label:'reject'});
+  const boxId = fixtureHash('contract-rejection');
+  const parent = await mint(boxId, issued.keyId);
+  onChain(w.reader, parent);
+  w.service.importBox({parentTxHex:parent.txHex, vout:0});
+  const request = {boxId, action:'seal' as const, manifestHash:MANIFEST};
+  const pasted = "In this wallet the network fee is paid from the wallet's own BSV. Nothing was signed.";
+  expect((await refusal(() => w.service.planAction({...request, fee:fee()})))?.message).toBe(pasted);
+  const {planId, quote} = await w.service.planAction(request);
+  expect(quote).toMatchObject({rateSats:'1', rateBytes:'1', maxFeeSats:'250000'});
+  expect(BigInt(quote.changeSats)).toBeGreaterThanOrEqual(1000n);
+  expect((await refusal(() => w.service.signAction({planId, fee:fee()})))?.message).toBe(pasted);
+  expectNothingSigned(w, boxId);
+  const vm = rejectContract(w.service);
+  const err = await refusal(() => w.service.signAction({planId}));
+  expect(err?.message).toBe(rejection + ' The key that signed is used and will not sign again.');
+  const [hex, parents] = vm.mock.calls[0]!;
+  expect(parents[0]).toBe(parent.txHex);
+  expect(Transaction.fromHex(parents[1]!).id('hex')).toBe((w.reader as WalletSendReader).coinId);
+  expect(deviceLedger(w)).toEqual([expect.objectContaining({keyId:issued.keyId,state:'signed'})]);
+  expect(w.service.archivedBytes(boxId)).toBeNull();
+  expect((await refusal(() => w.service.exportSigned(boxId, exporter(w.files,'never'))))?.code).toBe('STATE');
+  w.service.setAllowBroadcast(true);
+  expect(await refusal(() => w.service.sendNow(boxId))).toBeDefined();
+  expect((await refusal(() => w.service.signAction({planId})))?.code).toBe('PLAN');
+  const events = readFileSync(join(w.dataDir,'events.jsonl'),'utf8').trim().split('\n').map(line => JSON.parse(line));
+  expect(events).toContainEqual(expect.objectContaining({event:'move.rejected',error:'fixture failure',txid:Transaction.fromHex(hex).id('hex')}));
+  await expectMirror(w);
+});
+
 // ---- claims in wallet mode --------------------------------------------------------------------------------
 
 describe("wallet mode: a claim puts a listed Box on a receive key of this wallet (specification 3.5 and 7.3 step 4)", () => {
@@ -1009,7 +1064,7 @@ describe("wallet mode: a claim puts a listed Box on a receive key of this wallet
     return listed;
   }
 
-  test("a claim to this wallet's issued key is planned, made and exported: no owner key is derived, the chain is not asked, the line is bound; applied, the Box is held on that line's receive key", async () => {
+  test("a claim to this wallet's issued key is planned, made and exported: no owner key is derived, only the fee coin is checked, the line is bound; applied, the Box is held on that line's receive key", async () => {
     w = world(C.name);
     await w.service.setupWallet(PASSWORD, join(w.files, "first-backup.boxw"));
     await w.service.unlockWallet(PASSWORD);
@@ -1020,11 +1075,18 @@ describe("wallet mode: a claim puts a listed Box on a receive key of this wallet
     expect(box).toMatchObject({ holder: "external", backupVerified: false, currentKeyId: sellerLast.keyId, state: { phase: "SEALED", price: "300", sellerHash: C.payHash160 } });
     expect(box.line).toMatchObject({ kind: "none" });
     w.reader.calls.length = 0;
-    const plan = await w.service.planAction({ boxId: C.boxId, action: "claim", targetKeyId: mine.keyId, fee: fee() });
+    const rejectedPlan = await w.service.planAction({ boxId: C.boxId, action: "claim", targetKeyId: mine.keyId });
+    const check = rejectContract(w.service);
+    try {
+      expect((await refusal(() => w.service.signAction({planId:rejectedPlan.planId})))?.message).toBe(rejection);
+      expect(w.service.archivedBytes(C.boxId)).toBeNull();
+      expect(ledgerFiles(w)).toEqual([]);
+    } finally { check.mockRestore(); }
+    const plan = await w.service.planAction({ boxId: C.boxId, action: "claim", targetKeyId: mine.keyId });
     expect(plan).toMatchObject({ action: "claim", method: "claim", targetKeyId: mine.keyId, targetIsOurs: true, canSign: true, blockers: [], successor: { owner: mine.keyId, price: "0" } });
-    const signed = await w.service.signAction({ planId: plan.planId, fee: fee() });
+    const signed = await w.service.signAction({ planId: plan.planId });
     expect(signed).toMatchObject({ boxId: C.boxId, action: "claim", ledgerState: null, lamport: null, broadcast: "never" });
-    // no owner key was derived: the ledger holds nothing. And the chain was not asked
+    // no owner key was derived: the ledger holds nothing. Only fee reads occur; the Box is not queried
     expect(ledgerFiles(w)).toEqual([]);
     expect(w.reader.calls).toEqual([]);
     // the line is the Box's from the successor generation, and the claim's bytes are the Box's pending move
@@ -1034,7 +1096,7 @@ describe("wallet mode: a claim puts a listed Box on a receive key of this wallet
     const otherId = fixtureHash("boxsv-desktop-wallet-claim-other");
     const otherOffered = await offeredBox(otherId);
     w.service.importBox({ parentTxHex: otherOffered.txHex, vout: 0 });
-    const ontoTaken = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: mine.keyId, fee: fee() }));
+    const ontoTaken = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: mine.keyId }));
     expect(ontoTaken?.code).toBe("STATE");
     expect(ontoTaken?.message).toMatch(/key line 0, which already holds another Box of this wallet \(offered\)/);
     // exported: the file holds the claim's bytes
@@ -1057,7 +1119,7 @@ describe("wallet mode: a claim puts a listed Box on a receive key of this wallet
     // the chain comes to know the claim, as it would once it is broadcast and confirmed: its output is the Box's now
     w.reader.hex.set(applied.outpoint.txid, exported.txHex);
     // and it moves on from there, with the next key of the line
-    const open = await w.service.planAction({ boxId: C.boxId, action: "open", fee: fee() });
+    const open = await w.service.planAction({ boxId: C.boxId, action: "open" });
     expect(open.targetKeyId).toBe(keyIdOf(w, 0, 1));
     expect(open.canSign).toBe(true);
     await expectMirror(w);
@@ -1065,16 +1127,16 @@ describe("wallet mode: a claim puts a listed Box on a receive key of this wallet
 
   test("a claim to a line that is bound already, or to a key of another wallet, is refused with nothing made", async () => {
     const otherId = fixtureHash("boxsv-desktop-wallet-claim-other");
-    const bound = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: mine.keyId, fee: fee() }));
+    const bound = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: mine.keyId }));
     expect(bound?.code).toBe("STATE");
     expect(bound?.message).toMatch(/key line 0, which already holds another Box of this wallet \(offered\): one key line holds one Box\./);
     // a key of another wallet, with or without the owner's word: a claim goes to a receive key of this wallet only, as outside wallet mode
-    const stranger = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: buyer.keyId, fee: fee() }));
+    const stranger = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: buyer.keyId }));
     expect(stranger?.code).toBe("EXTERNAL_TARGET");
-    const confirmed = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: buyer.keyId, acknowledgeExternalTarget: true, fee: fee() }));
+    const confirmed = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: buyer.keyId, acknowledgeExternalTarget: true }));
     expect(confirmed?.code).toBe("EXTERNAL_TARGET");
     // the seller's own key, the owner the Box has now
-    const own = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: sellerLast.keyId, fee: fee() }));
+    const own = await refusal(() => w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: sellerLast.keyId }));
     expect(own?.code).toBe("EXTERNAL_TARGET");
     expectNothingSigned(w, otherId);
     expect(w.store.records().lines.map((line) => [line.index, line.state])).toEqual([[0, "bound"]]);
@@ -1085,7 +1147,7 @@ describe("wallet mode: a claim puts a listed Box on a receive key of this wallet
     const otherId = fixtureHash("boxsv-desktop-wallet-claim-other");
     const second = await w.service.prepareReceive({ label: "second" });
     expect(second.line).toBe(1);
-    const plan = await w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: second.keyId, fee: fee() });
+    const plan = await w.service.planAction({ boxId: otherId, action: "claim", targetKeyId: second.keyId });
     expect(plan).toMatchObject({ action: "claim", targetKeyId: second.keyId, canSign: true });
     // a Box arrives on that line's receive key before the claim is made
     const arrivalId = fixtureHash("boxsv-desktop-wallet-claim-arrival");
@@ -1093,7 +1155,7 @@ describe("wallet mode: a claim puts a listed Box on a receive key of this wallet
     onChain(w.reader, arrival);
     expect(w.service.importBox({ parentTxHex: arrival.txHex, vout: 0, label: "arrival" })).toMatchObject({ holder: "self" });
     expect(w.store.records().lines[1]).toMatchObject({ boxId: arrivalId, state: "bound" });
-    const refused = await refusal(() => w.service.signAction({ planId: plan.planId, fee: fee() }));
+    const refused = await refusal(() => w.service.signAction({ planId: plan.planId }));
     expect(refused?.code).toBe("STATE");
     expect(refused?.message).toMatch(/key line 1, which already holds another Box of this wallet \(arrival\)/);
     expectNothingSigned(w, otherId);
@@ -1103,8 +1165,8 @@ describe("wallet mode: a claim puts a listed Box on a receive key of this wallet
   test("a line the wallet's map still binds to a Box that left it does not take that Box back: refused at plan, and nothing is made", async () => {
     // the claimed Box leaves its line for a key of another wallet (the owner confirms it), and its new holder offers it again
     onChain(w.reader, held(claimHex, 0));
-    const away = await w.service.planAction({ boxId: C.boxId, action: "transfer", targetKeyId: buyer.keyId, acknowledgeExternalTarget: true, fee: fee() });
-    await w.service.signAction({ planId: away.planId, fee: fee() });
+    const away = await w.service.planAction({ boxId: C.boxId, action: "transfer", targetKeyId: buyer.keyId, acknowledgeExternalTarget: true });
+    await w.service.signAction({ planId: away.planId });
     const sent = await w.service.exportSigned(C.boxId, exporter(w.files, "away"));
     onChain(w.reader, held(sent.txHex, 0));
     expect(w.service.applyConfirmedMove(C.boxId)).toMatchObject({ holder: "external", line: { kind: "left", line: 0 } });
@@ -1118,7 +1180,7 @@ describe("wallet mode: a claim puts a listed Box on a receive key of this wallet
     const offeredAgain = held(listing.receipt.txHex, 0);
     expect(w.service.importBox({ parentTxHex: offeredAgain.txHex, vout: 0 })).toMatchObject({ holder: "external", line: { kind: "left", line: 0 } });
     // claimed again onto that line's receive key: that line held this Box already, so it is not free for it
-    const back = await refusal(() => w.service.planAction({ boxId: C.boxId, action: "claim", targetKeyId: mine.keyId, fee: fee() }));
+    const back = await refusal(() => w.service.planAction({ boxId: C.boxId, action: "claim", targetKeyId: mine.keyId }));
     expect(back?.code).toBe("STATE");
     expect(back?.message).toMatch(/held this Box already, from generation \d+: a Box that leaves its line comes back on a new one/);
     // nothing is made: the only ledger record is the transfer's, and no move waits
@@ -1135,8 +1197,8 @@ describe("wallet mode: a claim puts a listed Box on a receive key of this wallet
     const mineKept = await lost.service.prepareReceive({ label: "kept" });
     const offered = await offeredBox(kept, lost);
     lost.service.importBox({ parentTxHex: offered.txHex, vout: 0, label: "kept" });
-    const plan = await lost.service.planAction({ boxId: kept, action: "claim", targetKeyId: mineKept.keyId, fee: fee() });
-    await lost.service.signAction({ planId: plan.planId, fee: fee() });
+    const plan = await lost.service.planAction({ boxId: kept, action: "claim", targetKeyId: mineKept.keyId });
+    await lost.service.signAction({ planId: plan.planId });
     const exported = await lost.service.exportSigned(kept, exporter(lost.files, "claim"));
     await expectMirror(lost);
     // the registry file is gone: when the app starts again this device holds no Box record at all
@@ -1175,8 +1237,8 @@ describe("wallet mode: a move this app sent is followed one owner-requested step
     genesis = await mint(W.boxId, receive.keyId);
     onChain(w.reader, genesis);
     expect(w.service.importBox({ parentTxHex: genesis.txHex, vout: 0 })).toMatchObject({ holder: "self" });
-    const plan = await w.service.planAction({ boxId: W.boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
-    signed = await w.service.signAction({ planId: plan.planId, fee: fee() });
+    const plan = await w.service.planAction({ boxId: W.boxId, action: "seal", manifestHash: MANIFEST });
+    signed = await w.service.signAction({ planId: plan.planId });
     await w.service.exportSigned(W.boxId, exporter(w.files, "seal"));
     w.service.setAllowBroadcast(true);
     w.reader.broadcastAnswer = { txid: signed.txid };
@@ -1254,9 +1316,9 @@ describe("wallet mode: a move this app sent is followed one owner-requested step
   test("the mirror is AWAITED: a record that cannot be mirrored is said by the call that moved it, after the record moved", async () => {
     // a second move (open), signed behind the chain check, exported and sent
     w.reader.spent.set(`${signed.txid}:0`, UNSPENT);
-    const plan = await w.service.planAction({ boxId: W.boxId, action: "open", fee: fee() });
+    const plan = await w.service.planAction({ boxId: W.boxId, action: "open" });
     expect(plan.targetKeyId).toBe(keyIdOf(w, 0, 2));
-    const second = await w.service.signAction({ planId: plan.planId, fee: fee() });
+    const second = await w.service.signAction({ planId: plan.planId });
     await w.service.exportSigned(W.boxId, exporter(w.files, "open"));
     w.reader.broadcastAnswer = { txid: second.txid };
     expect((await w.service.sendNow(W.boxId)).outcome).toBe("accepted");
@@ -1308,13 +1370,13 @@ describe("wallet mode: a receive ID never equals a key that is already in a Box 
     const genesis = await mint(boxId, first.keyId);
     onChain(w.reader, genesis);
     w.service.importBox({ parentTxHex: genesis.txHex, vout: 0 });
-    const seal = await w.service.planAction({ boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
-    await w.service.signAction({ planId: seal.planId, fee: fee() });
+    const seal = await w.service.planAction({ boxId, action: "seal", manifestHash: MANIFEST });
+    await w.service.signAction({ planId: seal.planId });
     const sealed = held((await w.service.exportSigned(boxId, exporter(w.files, "seal"))).txHex, 0);
     onChain(w.reader, sealed);
     w.service.applyConfirmedMove(boxId);
-    const transfer = await w.service.planAction({ boxId, action: "transfer", targetKeyId: buyer.keyId, acknowledgeExternalTarget: true, fee: fee() });
-    await w.service.signAction({ planId: transfer.planId, fee: fee() });
+    const transfer = await w.service.planAction({ boxId, action: "transfer", targetKeyId: buyer.keyId, acknowledgeExternalTarget: true });
+    await w.service.signAction({ planId: transfer.planId });
     const gone = held((await w.service.exportSigned(boxId, exporter(w.files, "transfer"))).txHex, 0);
     onChain(w.reader, gone);
     w.service.applyConfirmedMove(boxId);
@@ -1431,8 +1493,8 @@ describe("wallet mode: a receive ID never equals a key that is already in a Box 
     const wholeGenesis = await mint(wholeId, arrival);
     onChain(whole.reader, wholeGenesis);
     expect(whole.service.importBox({ parentTxHex: wholeGenesis.txHex, vout: 0 })).toMatchObject({ holder: "self", line: { kind: "held", line: 1, keyIndex: 0 } });
-    const wholePlan = await whole.service.planAction({ boxId: wholeId, action: "seal", manifestHash: MANIFEST, fee: fee() });
-    await whole.service.signAction({ planId: wholePlan.planId, fee: fee() });
+    const wholePlan = await whole.service.planAction({ boxId: wholeId, action: "seal", manifestHash: MANIFEST });
+    await whole.service.signAction({ planId: wholePlan.planId });
     const wholeSealed = held((await whole.service.exportSigned(wholeId, exporter(whole.files, "seal"))).txHex, 0);
     onChain(whole.reader, wholeSealed);
     whole.service.applyConfirmedMove(wholeId);
@@ -1476,8 +1538,8 @@ describe("wallet mode: a receive ID never equals a key that is already in a Box 
     for (const output of [start, sealedBox, moved]) onChain(part.reader, output);
     // located where it sits on line 1: this device can account for that key, and for nothing before it
     expect(part.service.importBox({ parentTxHex: moved.txHex, vout: 0 })).toMatchObject({ holder: "self", line: { kind: "held", line: 1, keyIndex: 0 } });
-    const partPlan = await part.service.planAction({ boxId: partId, action: "open", fee: fee() });
-    await part.service.signAction({ planId: partPlan.planId, fee: fee() });
+    const partPlan = await part.service.planAction({ boxId: partId, action: "open" });
+    await part.service.signAction({ planId: partPlan.planId });
     const partSealed = held((await part.service.exportSigned(partId, exporter(part.files, "open"))).txHex, 0);
     onChain(part.reader, partSealed);
     part.service.applyConfirmedMove(partId);
@@ -1539,16 +1601,16 @@ describe("wallet mode: restore on a new device from the backup file", () => {
     expect(w.service.listKeys()).toMatchObject([{ keyId: receive!.keyId, origin: "derived", line: 0, keyIndex: 0, backupVerified: true, backup: null, backupNote: "covered by the wallet backup", ledgerState: "released" }]);
     // a Box with a spent key and archived bytes: the bytes are offered, and the spent key never signs again
     expect(w.service.archivedBytes(J.boxId)).toMatchObject({ txid: journey.service.boxDetail(J.boxId).pending!.txid, txHex: exportedSecond, ledgerState: "released" });
-    const notAgain = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "open", fee: fee() }));
+    const notAgain = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "open" }));
     expect(notAgain?.code).toBe("PENDING");
-    expect((await refusal(() => w.service.signAction({ planId: "none", fee: fee() })))?.code).toBe("PLAN");
+    expect((await refusal(() => w.service.signAction({ planId: "none" })))?.code).toBe("PLAN");
     expect(deviceLedger(w)).toEqual(deviceLedger(journey));
     // applied on the owner's word, as on the first device: still not located here, so nothing is planned for it
     const moved = w.service.applyConfirmedMove(J.boxId) as WalletBoxDto;
     expect(moved).toMatchObject({ holder: "external", backupVerified: false, currentKeyId: keyIdOf(w, 0, 2), pending: null });
     expect(moved.line).toBeNull();
     expect(w.service.lineBinding(J.boxId)).toBeNull();
-    const notLocated = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "reseal", manifestHash: MANIFEST, fee: fee() }));
+    const notLocated = await refusal(() => w.service.planAction({ boxId: J.boxId, action: "reseal", manifestHash: MANIFEST }));
     expect(notLocated?.code).toBe("HOLDER");
     expect(notLocated?.message).toMatch(/is locked — this wallet cannot sign for it: it was not located on one of this wallet's key lines on this device/);
     // located again where it is now (imported at its outpoint): the same line, two keys on, and the next key is free to sign
@@ -1556,7 +1618,7 @@ describe("wallet mode: restore on a new device from the backup file", () => {
     onChain(w.reader, second);
     const located = w.service.importBox({ parentTxHex: second.txHex, vout: 0 }) as WalletBoxDto;
     expect(located.line).toMatchObject({ kind: "held", line: 0, keyIndex: 2, startGen: "0" });
-    const plan = await w.service.planAction({ boxId: J.boxId, action: "reseal", manifestHash: MANIFEST, fee: fee() });
+    const plan = await w.service.planAction({ boxId: J.boxId, action: "reseal", manifestHash: MANIFEST });
     expect(plan).toMatchObject({ targetKeyId: keyIdOf(w, 0, 3), canSign: true, blockers: [] });
     expect(deviceLedger(w)).toEqual(deviceLedger(journey));
     // the two keys that already signed are spent for good: nothing plans with them, and no third record appears before a signature
@@ -1706,8 +1768,8 @@ describe("wallet mode: a mirror that fails for another reason than RECORD_BEHIND
     const outpoint = await mint(boxId, issued.keyId);
     onChain(w.reader, outpoint);
     w.service.importBox({ parentTxHex: outpoint.txHex, vout: 0 });
-    const plan = await w.service.planAction({ boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
-    await w.service.signAction({ planId: plan.planId, fee: fee() });
+    const plan = await w.service.planAction({ boxId, action: "seal", manifestHash: MANIFEST });
+    await w.service.signAction({ planId: plan.planId });
     await w.service.exportSigned(boxId, exporter(w.files, "seal"));
     await expectMirror(w);
     expect(w.service.walletStatus()).toMatchObject({ mirrorBehind: false, mirrorMessage: null });
@@ -1839,8 +1901,8 @@ describe("wallet mode: Box records are a union: a device that lost its registry 
     const genesis = await mint(boxId, issued.keyId);
     onChain(w.reader, genesis);
     w.service.importBox({ parentTxHex: genesis.txHex, vout: 0 });
-    const plan = await w.service.planAction({ boxId, action: "seal", manifestHash: MANIFEST, fee: fee() });
-    await w.service.signAction({ planId: plan.planId, fee: fee() });
+    const plan = await w.service.planAction({ boxId, action: "seal", manifestHash: MANIFEST });
+    await w.service.signAction({ planId: plan.planId });
     await w.service.exportSigned(boxId, exporter(w.files, "seal"));
     await expectMirror(w);
     return { w, boxId };

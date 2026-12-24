@@ -130,13 +130,13 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
   test("the broadcast switch is OFF by default: info says 'never', the file says so, and turning it on is recorded", () => {
     expect(service.settings().allowBroadcast).toBe(false);
     expect(service.settings().allowBroadcastAt).toBeNull();
-    expect(service.info()).toMatchObject({ broadcast: "never", chain: { reader: "whatsonchain", network: "test" } });
+    expect(service.info()).toMatchObject({ broadcast: "never", chain: { reader: "whatsonchain", network: "main" } });
     const settingsPath = join(dataDir, "settings.json");
     expect(existsSync(settingsPath) ? readFileSync(settingsPath, "utf8") : "").not.toMatch(/"allowBroadcast":\s*true/);
     const on = service.setAllowBroadcast(true);
     expect(on.allowBroadcast).toBe(true);
     expect(on.allowBroadcastAt).toBe(clock.toISOString());
-    expect(on.broadcastNetwork).toBe("test");
+    expect(on.broadcastNetwork).toBe("main");
     expect(service.info().broadcast).toBe("owner-enabled");
     expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toMatchObject({ allowBroadcast: true, allowBroadcastAt: clock.toISOString() });
     expect(events().some((line) => line.includes('"event":"broadcast.enabled"'))).toBe(true);
@@ -309,7 +309,7 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
         const sends: string[] = [];
         const legacy = new ScriptedReader();
         let retryPress = false;
-        const http = new WocReader({ network: 'test', sleep: async () => { waits++; }, fetchFn: (async (url, init) => {
+        const http = new WocReader({ network: 'main', sleep: async () => { waits++; }, fetchFn: (async (url, init) => {
           calls.push(`${init?.method} ${url}`);
           if (init?.method === 'POST') { sends.push(JSON.parse(String(init.body)).txhex); return Response.json(first.txid); }
           if (retryPress) return new Response('Not Found', {status:404});
@@ -324,8 +324,8 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
           const answer = await refusal(() => instance.sendNow(BOX_A));
           const sent = decision === 'unspent';
           expect(answer?.message).toBe(sent ? undefined : decision === 'spent' ? 'Nothing was sent. This Box has already moved.' : "Nothing was sent. The chain's answer was not clear, so this wallet did not send.");
-          const feeGet=`GET https://api.whatsonchain.com/v1/bsv/test/tx/${feePoint(first.txHex,'/')}/spent`;
-          expect(calls).toEqual(status === -1 ? [] : [`GET https://api.whatsonchain.com/v1/bsv/test/tx/${txid}/${vout}/spent`, ...(sent ? [feeGet,'POST https://api.whatsonchain.com/v1/bsv/test/tx/raw'] : [])]);
+          const feeGet=`GET https://api.whatsonchain.com/v1/bsv/main/tx/${feePoint(first.txHex,'/')}/spent`;
+          expect(calls).toEqual(status === -1 ? [] : [`GET https://api.whatsonchain.com/v1/bsv/main/tx/${txid}/${vout}/spent`, ...(sent ? [feeGet,'POST https://api.whatsonchain.com/v1/bsv/main/tx/raw'] : [])]);
           expect(waits, 'no retry or wait timer').toBe(0);
           expect(sends).toEqual(sent ? [first.txHex] : []);
           expect(legacy.calls).toEqual([]);
@@ -334,7 +334,7 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
             retryPress = true;
             const pre = calls.length;
             expect((await instance.sendNow(BOX_A)).outcome).toBe('accepted');
-            expect(calls.slice(pre)).toEqual([`GET https://api.whatsonchain.com/v1/bsv/test/tx/${txid}/${vout}/spent`,feeGet,'POST https://api.whatsonchain.com/v1/bsv/test/tx/raw']);
+            expect(calls.slice(pre)).toEqual([`GET https://api.whatsonchain.com/v1/bsv/main/tx/${txid}/${vout}/spent`,feeGet,'POST https://api.whatsonchain.com/v1/bsv/main/tx/raw']);
             expect(sends).toEqual([first.txHex]);
           }
         } finally { instance.close(); }
@@ -497,7 +497,7 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
     const point = service.boxDetail(BOX_B).outpoint;
     const unspentKey = `${point.txid}:${point.vout}`;
     reader.spent.set(unspentKey, UNSPENT);
-    reader.broadcastAnswer = new ChainError("BROADCAST_REJECTED", "WhatsOnChain (test) did not accept the transaction: HTTP 400.");
+    reader.broadcastAnswer = new ChainError("BROADCAST_REJECTED", "WhatsOnChain (main) did not accept the transaction: HTTP 400.");
     const refused = await refusal(() => service.sendNow(BOX_B));
     expect(refused?.code).toBe("BROADCAST");
     expect(refused?.message).toMatch(/HTTP 400/);

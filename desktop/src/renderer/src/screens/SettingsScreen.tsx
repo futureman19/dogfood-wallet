@@ -50,8 +50,8 @@ export function SettingsScreen({info}: {info: AppInfoDto}) {
     <div className="installation">
       <div className="ey">Settings · This computer</div><h1>Your installation</h1>
       <section className="settings-grid"><article className="panel">
-        <div className="ey">Network and signing</div><h2>Test network</h2>
-        <p>This wallet uses the test network. There is no switch here that moves your money between networks.</p>
+        <div className="ey">Network and signing</div><h2>Network</h2>
+        <p>This wallet uses the real BSV network (mainnet) only. Boxes and the wallet's own BSV address are both on it. Boxes from a test network are not recognised. There is no switch here that moves your money between networks.</p>
         <label className="check">
           <input type="checkbox" checked={on} disabled={busy} onChange={(e) => flip(e.target.checked)} />
           <span>{BROADCAST_SETTING_LABEL}</span>

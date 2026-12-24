@@ -1,7 +1,10 @@
 import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { PrivateKey, Transaction } from "@bsv/sdk";
+import { P2PKH, PrivateKey, Transaction } from "@bsv/sdk";
+import { chooseFeeInput, InsufficientFunds, type FeeReader } from "../../../src/boxsv/core/fund";
+import { verifyInVm } from "../../../src/boxsv/core/vm";
+import { MIN_CHANGE_SATS } from "../../../src/boxsv/core/build";
 import { backupText as backupFileText, createBackup, createSharedBackup, restoreFromText, shareText, type RestoreProof } from "../../../src/boxsv/core/backup";
 import { fromHex, isHex32, toHex, utf8 } from "../../../src/boxsv/core/bytes";
 import { BuildRefused, executeClaim, executeOwnerMove, quoteMove, type Funding, type SettledFunding } from "../../../src/boxsv/core/build";
@@ -46,7 +49,7 @@ import { WalletStore, WalletStoreError, type WalletBackupStatus, type WalletStat
 //   - one-time discipline comes from the core's ledger: reserve before the secret is opened, archive
 //     the exact bytes before release, retrieve never re-sign, a reservation without bytes is burned
 //     and quarantined. This service surfaces those states and offers no retry;
-//   - nothing is broadcast unless the owner turns that on (Settings, off by default, BSV test network
+//   - nothing is broadcast unless the owner turns that on (Settings, off by default, BSV mainnet
 //     only): sendNow hands over archived bytes. Only a verified file export releases the key;
 //   - the chain is asked only by an explicit owner action (import a Box by transaction id, broadcast,
 //     check a broadcast move): nothing polls in the background. A reader is injected; without one every
@@ -97,8 +100,8 @@ export interface ServiceOptions {
    */
   chainReader?: ChainReader;
   scriptedExampleSend?: boolean;
-  /** The chain the reader speaks to, named in messages and in the UI. This build: the BSV test network. */
-  chainNetwork?: "test";
+  /** The chain the reader speaks to, named in messages and in the UI. This build: the BSV mainnet. */
+  chainNetwork?: "main";
   now?: () => Date;
   /**
    * WALLET MODE (design/issue42/derived-keys-spec.md; owner decision D20: one backup for everything).
@@ -431,7 +434,7 @@ function variantOf(backup: StoredBackup): BackupDto {
 export class BoxsvService {
   readonly dataDir: string;
   private readonly template: BoxTemplate;
-  private readonly policy: WalletPolicy;
+  private readonly policy: WalletPolicy & { fee: Funding["quote"] };
   private readonly freshContext: FreshContext;
   /** Reopened when a restore materialises the wallet's ledger into the data directory. */
   private ledger: KeyLedger;
@@ -439,7 +442,7 @@ export class BoxsvService {
   private readonly now: () => Date;
   private readonly chainReader: ChainReader | undefined;
   private readonly scriptedExampleSend: boolean;
-  private readonly chainNetwork: "test";
+  private readonly chainNetwork: "main";
   /** The store of wallet mode; null outside it. */
   private readonly wallet: WalletStore | null;
   private registry: RegistryFile;
@@ -462,7 +465,8 @@ export class BoxsvService {
   private constructor(options: ServiceOptions, ledger: KeyLedger, wallet: WalletStore | null) {
     this.dataDir = options.dataDir;
     this.template = loadCollectionTemplate(options.artifactText);
-    this.policy = { network: COLLECTION.network };
+    // Service-owned policy: G3 rehearsal rate and cap. Never accept these from wallet-mode IPC.
+    this.policy = { network: COLLECTION.network, fee: { rate: { sats: 1n, bytes: 1n }, maxFeeSats: 250_000n } };
     this.freshContext = options.freshContext;
     this.now = options.now ?? (() => new Date());
     this.ledger = ledger;
@@ -474,7 +478,7 @@ export class BoxsvService {
     }
     this.chainReader = options.chainReader;
     this.scriptedExampleSend = options.scriptedExampleSend === true;
-    this.chainNetwork = options.chainNetwork ?? "test";
+    this.chainNetwork = options.chainNetwork ?? "main";
     mkdirSync(this.dataDir, { recursive: true });
     const registry = readJson<Partial<RegistryFile>>(join(this.dataDir, "registry.json"), { version: 1, boxes: [], keys: [] });
     this.registry = {
@@ -946,6 +950,54 @@ export class BoxsvService {
     return { source, outputIndex: fee.outputIndex };
   }
 
+  private rejectPastedFee(fee: FeeInputRequest | undefined): void {
+    if (this.wallet && fee !== undefined) refuse("ARGUMENT", "In this wallet the network fee is paid from the wallet's own BSV. Nothing was signed.");
+  }
+
+  private async walletCoin(plan: BoxPlan, quotedFee = 0n) {
+    const reader = this.chainReader as FeeReader | undefined;
+    if (!reader?.unspent || !reader.outpointSpendStatus) return refuse("CHAIN_GATE", "Chain check failed (reader): This run cannot read the wallet's coins. Nothing was signed.");
+    const address = this.withWallet(store => store.status().address);
+    if (!address) return refuse("WALLET_LOCKED", "Unlock this wallet first.");
+    const hash = new P2PKH().lock(address).toHex().slice(6, 46);
+    // During planning size against the largest proven input, not a fabricated parent. If that
+    // cannot leave change, no smaller coin can. Signing selects afresh with the quoted fee.
+    const extra = plan.successorValue + (plan.payout?.satoshis ?? 0n) - plan.spent!.satoshis;
+    const minimum = MIN_CHANGE_SATS + (extra > 0n ? extra : 0n);
+    try {
+      const input = await chooseFeeInput(reader, address, hash, minimum + quotedFee);
+      return { address, input, minimum };
+    } catch (error) {
+      if (error instanceof InsufficientFunds) return refuse("CHAIN_GATE", error.message);
+      return refuse("CHAIN_GATE", "Chain check failed (reader): Cannot check the wallet's coins. Nothing was signed.");
+    }
+  }
+
+  private walletFunding({address, input}: {address: string; input: Funding["input"]}): Funding {
+    const key = this.withWallet(store => store.withBsvKey(bytes => new PrivateKey(Array.from(bytes))));
+    if (key.toAddress() !== address) return refuse("WALLET", "The wallet address changed. Nothing was signed.");
+    return { key, input, quote: this.policy.fee };
+  }
+
+  private checkContract(hex: string, parents: string[]): string | null {
+    const result = verifyInVm(hex, parents);
+    return result.success ? null : result.error || "Script failed";
+  }
+
+  private async requireContract(plan: BoxPlan, receipt: {txid: string; txHex: string}, parent: Transaction, funding: Funding): Promise<void> {
+    let error: string | null;
+    try { error = this.checkContract(receipt.txHex, [parent.toHex(), funding.input.source.toHex()]); }
+    catch { error = "Script verifier failed"; }
+    if (error === null) return;
+    this.plans.delete(plan.digest);
+    this.event("move.rejected", { txid: receipt.txid, error });
+    // Ledger consumption survives even though no pending (exportable) move is installed.
+    this.startMirror();
+    await this.mirrorSettled();
+    refuse("BUILD", "The Box's own contract refused the move this wallet built, before anything left. Nothing was sent." +
+      (plan.method === "claim" ? "" : " The key that signed is used and will not sign again."));
+  }
+
   private parseFeeInput(fee: FeeInputRequest | undefined, outpoint?: { source: Transaction; outputIndex: number }): { funding: Funding; rateSats: bigint; rateBytes: bigint; maxFeeSats: bigint } {
     const { source, outputIndex } = outpoint ?? this.parseFeeOutpoint(fee);
     if (!fee || typeof fee.wif !== "string" || !/^[5KL9c][1-9A-HJ-NP-Za-km-z]{50,51}$/.test(fee.wif.trim())) refuse("ARGUMENT", "the fee key must be a WIF private key");
@@ -1010,6 +1062,7 @@ export class BoxsvService {
     if (box.lost) refuse("LOST", `this Box was raced away and is no longer where this wallet recorded it: ${box.lost.reason}`);
     if (box.pending) refuse("PENDING", `${box.boxId} has a signed move that was not applied yet; export it and apply the confirmed move before planning another`);
     // ---- wallet mode: the wallet must be unlocked, and the next owner is computed there, not chosen ----
+    this.rejectPastedFee(req.fee);
     const walletTarget = this.wallet !== null ? await this.walletPlan(box, req) : null;
     // wallet mode: a claim is made for a Box someone else holds (no key of this wallet signs it), so the Box need not be held here
     const claiming = this.wallet !== null && (req.action as BoxAction) === "claim";
@@ -1020,7 +1073,7 @@ export class BoxsvService {
     if (!isHex32(targetKeyId)) refuse("ARGUMENT", "the next owner's key ID (32 bytes of hex) is required");
     if (targetKeyId === "00".repeat(32)) refuse("ARGUMENT", "the next owner's key ID must be non-zero: every Box transaction rotates the key");
     const target = this.targetPolicy(action, targetKeyId, req.acknowledgeExternalTarget, walletTarget?.ours);
-    const { funding } = this.parseFeeInput(req.fee);
+    const pasted = this.wallet ? null : this.parseFeeInput(req.fee);
     const amount = req.amount === undefined ? undefined : parseAmount(String(req.amount), "the amount");
     const request: MoveRequest = {
       action, box: this.outpointOf(box), targetKeyId,
@@ -1031,13 +1084,19 @@ export class BoxsvService {
     const decision = planMove(request, this.template, this.policy);
     if (!decision.ok) refuse("PLAN", `${decision.message} [${decision.code}]`);
     const plan = decision.plan;
+    const coin = pasted ? null : await this.walletCoin(plan);
+    const funding = pasted?.funding ?? this.walletFunding(coin!);
     try { verifyPlan(plan, this.template); } catch (error) { return refuse("PLAN", `the plan does not verify (${(error as Error).message})`); }
     let settled: SettledFunding;
     try {
       settled = quoteMove(plan, this.template, Transaction.fromHex(box.parentTxHex), funding);
     } catch (error) {
+      if (coin && error instanceof BuildRefused && error.code === "UNDERFUNDED") return refuse("CHAIN_GATE", new InsufficientFunds({}).message);
       const code = error instanceof BuildRefused ? error.code : "BUILD";
       return refuse(code === "FEE_QUOTE" ? "FEE_QUOTE" : "BUILD", (error as Error).message.replace(/^REJECTED: /, ""));
+    }
+    if (coin && (!settled.changeOutput || BigInt(coin.input.source.outputs[coin.input.outputIndex]!.satoshis!) < coin.minimum + settled.feeSats)) {
+      refuse("CHAIN_GATE", new InsufficientFunds({}).message);
     }
     const blockers = this.blockersFor(box, plan);
     const quote: FeeQuoteDto = {
@@ -1077,6 +1136,7 @@ export class BoxsvService {
     this.live();
     // ---- wallet mode: the wallet first, unlocked; nothing of the plan is read before it ----
     if (this.wallet !== null) await this.walletReady();
+    this.rejectPastedFee(req?.fee);
     const entry = this.plans.get(req?.planId ?? "");
     if (!entry) refuse("PLAN", "unknown plan: plan the action again before signing");
     const plan = entry.plan;
@@ -1093,8 +1153,9 @@ export class BoxsvService {
     const isClaim = plan.method === "claim";
     // The public fee outpoint and its chain answer are checked before either the wallet seed or the
     // fee WIF is opened. Only an explicit unspent answer passes; an absent or unclear reader refuses.
-    const feeOutpoint = this.parseFeeOutpoint(req.fee);
-    if (!isClaim) {
+    const ownFunding = this.wallet ? await this.walletCoin(plan, entry.quote.feeSats) : null;
+    const feeOutpoint = ownFunding?.input ?? this.parseFeeOutpoint(req.fee);
+    if (!isClaim && !ownFunding) {
       const reader = this.chainReader as Partial<import('../../../src/boxsv/woc').PreSendReader> | undefined;
       if (!reader) refuse('CHAIN_GATE', 'Chain check failed (reader): This run has no chain reader, so the Box cannot be checked against the chain and nothing is signed.');
       const why = await feeRefusal(reader, feeOutpoint.source.id('hex'), feeOutpoint.outputIndex);
@@ -1114,7 +1175,7 @@ export class BoxsvService {
       if (used) refuse(codeForLedger(used), ledgerBlocker(used));
       if (this.wallet === null && !this.key(state.owner)?.backup) refuse("NO_BACKUP", "the Box's current key has no verified backup: nothing is signed until it does");
     }
-    const { funding } = this.parseFeeInput(req.fee, feeOutpoint);
+    const funding = ownFunding ? this.walletFunding(ownFunding) : this.parseFeeInput(req.fee, feeOutpoint).funding;
     const parent = Transaction.fromHex(box.parentTxHex);
     let settled: SettledFunding;
     try {
@@ -1142,6 +1203,7 @@ export class BoxsvService {
       const signedAt = this.now().toISOString();
       if (isClaim) {
         const receipt = await executeClaim({ request: request as MoveRequest & { action: "claim" }, template: this.template, policy: this.policy, parent, funding });
+        if (this.wallet) await this.requireContract(plan, receipt, parent, funding);
         pending = {
           action: "claim", planDigest: plan.digest, keyId: null, intentId: null, txid: receipt.txid, bytes: receipt.bytes, feeSats: receipt.feeSats.toString(),
           targetKeyId: plan.successor.owner, successor, claimTxHex: receipt.txHex, signedAt, exportedTo: null, exportedAt: null, watch: null, broadcastAt: null,
@@ -1163,6 +1225,7 @@ export class BoxsvService {
           ownerArg = owner;
         }
         const { receipt, grant } = await executeOwnerMove({ request, template: this.template, policy: this.policy, parent, funding, ledger: this.ledger, intentId, owner: ownerArg });
+        if (this.wallet) await this.requireContract(plan, receipt, parent, funding);
         lamport = receipt.lamport;
         pending = {
           action: receipt.action as BoxAction, planDigest: plan.digest, keyId: grant.keyId, intentId: grant.intentId, txid: receipt.txid, bytes: receipt.bytes, feeSats: receipt.feeSats.toString(),
@@ -1373,7 +1436,7 @@ export class BoxsvService {
     this.live();
     // the switch comes first: while it is off this method refuses everything and reveals nothing
     if (this.settingsFile.allowBroadcast !== true) {
-      refuse("BROADCAST", "Nothing was sent. Broadcasting is switched off. This app sends nothing until you turn on 'Allow broadcasting signed transactions (testnet only)' in Settings; the signed file is yours to broadcast with a tool you trust.");
+      refuse("BROADCAST", "Nothing was sent. Broadcasting is switched off. This app sends nothing until you turn on 'Allow this app to send signed transactions (real BSV)' in Settings; the signed file is yours to broadcast with a tool you trust.");
     }
     // ---- wallet mode: the watch record this starts is mirrored into the wallet, which must be unlocked ----
     if (this.wallet !== null) await this.walletReady();
@@ -2605,7 +2668,7 @@ function describePlan(box: StoredBox, plan: BoxPlan, targetIsOurs: boolean, quot
   lines.push(
     `Size: up to ${quote.budgetBytes} bytes. Miner fee ${quote.feeSats} sats at ${quote.rateSats} sat per ${quote.rateBytes} byte(s), cap ${quote.maxFeeSats} sats${BigInt(quote.changeSats) > 0n ? `, change ${quote.changeSats} sats` : ""}.`,
     who,
-    "This app sends only the archived signed bytes, only to the BSV test network, and only when you allow it in Settings and press Send now.",
+    "This app sends only the archived signed bytes, only to the BSV mainnet, and only when you allow it in Settings and press Send now.",
   );
   return lines;
 }

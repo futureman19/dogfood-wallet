@@ -23,7 +23,7 @@ export interface ApiMap {
   info: { req: void; res: AppInfoDto };
   settings: { req: void; res: SettingsDto };
   acknowledgeFirstRun: { req: void; res: SettingsDto };
-  /** The ONE switch for broadcasting. Off by default; on, the BSV test network only. Sends nothing by itself. */
+  /** The ONE switch for broadcasting. Off by default; on, BSV mainnet only. Sends nothing by itself. */
   setAllowBroadcast: { req: { enabled: boolean }; res: SettingsDto };
   importBox: { req: ImportBoxRequest; res: BoxDto };
   /** One read-only chain lookup by transaction id, then the import path of the hex import. */
@@ -38,7 +38,7 @@ export interface ApiMap {
   prepareReceive: { req: ReceiveRequest; res: KeyDto };
   backupBox: { req: BackupBoxRequest; res: BoxDto };
   planAction: { req: PlanRequest; res: PlanDto };
-  signAction: { req: { planId: string; fee: PlanRequest["fee"]; password?: string }; res: SignedDto };
+  signAction: { req: { planId: string; fee?: PlanRequest["fee"]; password?: string }; res: SignedDto };
   exportSigned: { req: { boxId: string }; res: ExportedDto };
   archivedBytes: { req: { boxId: string }; res: { txid: string; txHex: string; ledgerState: string | null } | null };
   applyConfirmedMove: { req: { boxId: string }; res: BoxDto };

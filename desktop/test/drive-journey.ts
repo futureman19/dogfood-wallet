@@ -239,7 +239,7 @@ export async function ownerMoveJourney(base: string, dataDir: string): Promise<D
         }
         const page=action==='addValue'?'add':action;
         const long=action==='transfer'||action==='open'||action==='reseal';
-        if(action==='delist') drive.push({click:'Settings'},{click:'Allow broadcasting signed transactions (testnet only)'},{text:'Broadcasting to testnet is ON'},{click:'Boxes'});
+        if(action==='delist') drive.push({click:'Settings'},{click:'Allow this app to send signed transactions (real BSV)'},{text:'Sending is ON: Box moves and BSV payments go to the real BSV network (mainnet)'},{click:'Boxes'});
         drive.push({click:label},{text:'Current key backup verified on this device.'});
         if(action==='open'||action==='reseal'||action==='delist') drive.push({text:action==='open'?'Plan opening seal #2':action==='reseal'?'Plan seal #3':'Remove listing'},{shot:action==='open'?'sealed':action==='reseal'?'opened':'listed-owner'});
         if(action==='reseal') drive.push(...narrowShot('opened'));
@@ -254,7 +254,7 @@ export async function ownerMoveJourney(base: string, dataDir: string): Promise<D
         drive.push({shot:page},{click:long?'Review fee and plan':'Review fee and outcome'},{text:'I approve this move.'},{text:'Signing uses the current key once. It cannot sign again, even if you never broadcast.'},
           {eval:`(()=>{const lines=document.body.innerText.split(String.fromCharCode(10)).filter(x=>x.startsWith('Network fee:'));if(lines.length!==1||!/^Network fee: [0-9]+ sats[.]$/.test(lines[0]))throw Error('Expected one owner fee');})()`},
           {shot:page+'quote'},{fill:['Password of the current key',password]},{click:'I approve this move.'},{click:'Approve this plan and sign once'},{text:'Signed. Send it now?'},{shot:page+(long?'signed':'done')});
-        if(action==='delist') drive.push({text:'Save the file instead'},{click:'Send this move…'},{text:'Send this move?'},{click:'Send now'},{text:'Sent. Waiting for confirmation'},{click:'Back to BoxSV'},{click:'Settings'},{click:'Allow broadcasting signed transactions (testnet only)'},{text:'Signs only'},{click:'Boxes'});
+        if(action==='delist') drive.push({text:'Save the file instead'},{click:'Send this move…'},{text:'Send this move?'},{click:'Send now'},{text:'Sent. Waiting for confirmation'},{click:'Back to BoxSV'},{click:'Settings'},{click:'Allow this app to send signed transactions (real BSV)'},{text:'Signs only'},{click:'Boxes'});
         else { drive.push({click:'Save the file instead'},{text:'Written to'},{shot:page+'export'},{click:'Back to BoxSV'}); exports.push(join(base,page+'.hex')); }
       } finally {owner.destroy();}
     }
@@ -332,7 +332,7 @@ function frames(name:string):DriveStep[] {
     }
     if(rows.nextElementSibling.getBoundingClientRect().top-rows.getBoundingClientRect().bottom!==18)throw Error('Done gap');
   })()`});
-  const scroll:DriveStep[]=name==='settings-backup-lock'?[{eval:`(()=>{const p=document.querySelector('.backup-lock');p.scrollIntoView({block:'start'});const r=p.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)throw Error('Settings panel outside narrow frame');})()`}]:[];
+  const scroll:DriveStep[]=name==='settings-backup-lock'?[{eval:`(()=>{const p=document.querySelector('.backup-lock');p.scrollIntoView({block:'center',behavior:'instant'});const r=p.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight||r.left<0||r.right>innerWidth)throw Error('Settings panel outside narrow frame: '+JSON.stringify(r));})()`}]:[];
   return [...settings,...proof,{shot:name},...narrowShot(name).flatMap(step=>'shot' in step?[...proof,...scroll,step]:[step])];
 }
 export function restoreJourney(address:string):DriveStep[] { return [{wait:600},{text:'Set up your wallet'},{click:'Settings'},{click:'I understand that lost device'},{click:'Open my wallet'},{text:'A place for your first Box.'},{click:'Settings'},{text:'Locks after 15 minutes idle'},...frames('settings-backup-lock'),{click:'Restore from a backup'},{text:'Restore your wallet'},{click:'Choose a file…'},{text:'copy.boxw'},...frames('restore-1'),{click:'Continue'},{text:'Enter the password for this backup'},{fill:['Password','wrong disposable password']},...frames('restore-2'),{click:'Restore'},{text:'There is no reset. Try again, or use a copy of the backup you are sure about.'},...frames('restore-2-wrong'),{click:'Try again'},{fill:['Password',WALLET_FIXTURE]},{click:'Restore'},{text:'This computer now holds your wallet.'},{text:address},...frames('restore-3'),{click:'Open my wallet'},{text:'Your wallet'},{text:address},...frames('wallet').filter(step=>!('shot' in step))]; }
@@ -487,14 +487,14 @@ function steps(): DriveStep[] {
     {shot:'buyquote'},{click:'I approve this move'},{click:'Approve this plan and sign'},{text:'Signed. Send it now?'},{shot:'buydone'},
     // The confirmation below exercises the scripted sender only.
     { click: "Settings" },
-    { text: "Allow broadcasting signed transactions (testnet only)" },
+    { text: "Allow this app to send signed transactions (real BSV)" },
     { text: "Your installation" }, {text:"Keep the whole folder together, including payment records."},
     { text: "Off (the default): this app signs and exports" },
     { text: "Signs only" },
     { shot: "17-settings-off" },
-    { click: "Allow broadcasting signed transactions (testnet only)" },
-    { text: "Broadcasting to testnet is ON" },
-    { text: "It never sends to mainnet" },
+    { click: "Allow this app to send signed transactions (real BSV)" },
+    { text: "Sending is ON: Box moves and BSV payments go to the real BSV network (mainnet)" },
+    { text: "On: this app may send a Box move to the real BSV network (mainnet) when you press Send now, and may send a BSV payment on the same network from Wallet Home when you press Sign & broadcast. Nothing is sent without your press, and nothing is signed again." },
     { shot: "18-settings-on" },
     {eval:`(()=>{const [ey,tag,edition]=document.querySelector('.installation .tagline').parentElement.children;const gap=(a,b)=>Math.round(b.getBoundingClientRect().top-a.getBoundingClientRect().bottom);const got=[gap(ey,tag),gap(tag,edition),getComputedStyle(edition).color,getComputedStyle(document.querySelector('.settings-grid p.muted')).color];if(String(got)!==String([12,10,'rgb(143, 163, 184)','rgb(143, 163, 184)']))throw Error('Settings About metrics: '+JSON.stringify(got))})()`},
     { click: "Boxes" },
@@ -505,7 +505,7 @@ function steps(): DriveStep[] {
     { eval: '(([...document.querySelectorAll("h2")].find((h) => (h.textContent || "").includes("Signed move")) || {}).scrollIntoView(), "scrolled")' },
     { shot: "19-box-move-not-broadcast" },
     { click: "Settings" },
-    { click: "Allow broadcasting signed transactions (testnet only)" },
+    { click: "Allow this app to send signed transactions (real BSV)" },
     { text: "Signs only" },
     { click: "Boxes" },
     { click: "fixture 1" },
@@ -514,14 +514,14 @@ function steps(): DriveStep[] {
     { eval: '(([...document.querySelectorAll("h2")].find((h) => (h.textContent || "").includes("Signed move")) || {}).scrollIntoView(), "scrolled")' },
     { shot: "20-box-move-switch-off" },
     {click:'Send this saved move…'},{text:'Nothing was sent. Broadcasting is switched off.'},{notext:'Send this move?'},{notext:'Check the chain'},{shot:'send-off'},
-    {click:'Settings'},{click:'Allow broadcasting signed transactions (testnet only)'},{text:'Broadcasting to testnet is ON'},
-    {click:'Boxes'},{click:'fixture 1'},{click:'Send this saved move…'},{text:'Send this move?'},{text:'BSV testnet'},{text:'The key cannot sign again.'},
+    {click:'Settings'},{click:'Allow this app to send signed transactions (real BSV)'},{text:'Sending is ON: Box moves and BSV payments go to the real BSV network (mainnet)'},
+    {click:'Boxes'},{click:'fixture 1'},{click:'Send this saved move…'},{text:'Send this move?'},{text:'BSV mainnet'},{text:'The key cannot sign again.'},
     {eval:`(()=>{const t=document.querySelector('.move-ticket'),w=getComputedStyle(t.querySelector('.warning')); const actual=[w.backgroundColor,w.borderLeft,w.borderTopWidth,w.borderRightWidth,w.borderBottomWidth,w.borderRadius,w.padding,w.color,w.fontSize,getComputedStyle(t).boxShadow];const expected=['rgba(11, 16, 13, 0.1)','3px solid rgb(11, 16, 13)','0px','0px','0px','0px 8px 8px 0px','12px 14px','rgb(11, 16, 13)','15px','rgba(0, 0, 0, 0.45) 0px 18px 40px 0px, rgba(255, 255, 255, 0.45) 0px 1px 0px 0px inset'];if(String(actual)!==String(expected))throw Error(JSON.stringify(actual))})()`},
     {shot:'sendconfirm'},...narrowShot('sendconfirm'),{click:'Not yet'},
     {click:'Send this saved move…'},{click:'Send now'},{text:'Nothing was sent. This wallet could not read the chain, so it did not send.'},{text:'Send now'},{text:'Not yet'},{notext:'Check the chain'},{shot:'sendconfirm-refused'},...narrowShot('sendconfirm-refused'),
     {click:'Send now'},{text:'Sent. Waiting for confirmation'},{text:'The key stays marked used: do not sign again.'},{shot:'sent'},...narrowShot('sent'),{click:'View move status'},{text:'Check the chain'},{notext:'Send this saved move…'},
     {click:'Boxes'},{click:'Inspect backup warning: Marsh Edition'},{text:'One Box is waiting'},{click:'Inspect Marsh Edition'},{click:'Send this move…'},{text:'Send this move?'},{notext:'The key cannot sign again.'},{shot:'sendconfirm-claim'},{click:'Not yet'},{text:'Not broadcast'},
-    {click:'Settings'},{click:'Allow broadcasting signed transactions (testnet only)'},{text:'Signs only'},
+    {click:'Settings'},{click:'Allow this app to send signed transactions (real BSV)'},{text:'Signs only'},
     ...Object.entries({gryd:'Gryd',access:'Access & payments',makers:'Makers'}).flatMap(([page,title])=>[
       {eval:`(()=>{const button=[...document.querySelectorAll('.rail button.soon')].find(b=>b.textContent.startsWith(${JSON.stringify(title)})); button?.focus(); if(!button || button.disabled || button.tabIndex!==0 || document.activeElement!==button)throw Error('Rail focus failed: ${page}'); button.click()})()`},
       {text:'In the wallet later · Not available in this release'},

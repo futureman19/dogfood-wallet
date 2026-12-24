@@ -4,13 +4,13 @@ import { errorMessage } from "./api";
 
 export const LOST_WARNING = "Lost device + lost backup = locked forever. There is no reset and no 12-word recovery.";
 export const SHARES_WARNING = "Two of your three people together can recover this Box - choose people you would trust with the Box itself.";
-export const SIGNED_NOT_BROADCAST = "Signed, not broadcast. This app builds and signs transactions and exports the bytes; broadcasting is your separate, later step - outside this app, or here only if you allow it in Settings (BSV testnet only).";
+export const SIGNED_NOT_BROADCAST = "Signed, not broadcast. This app builds and signs transactions and exports the bytes; broadcasting is your separate, later step - outside this app, or here for a Box move only if you allow it in Settings.";
 
 /** The ONE switch for broadcasting, named plainly. Off until the owner turns it on. */
-export const BROADCAST_SETTING_LABEL = "Allow broadcasting signed transactions (testnet only)";
+export const BROADCAST_SETTING_LABEL = "Allow this app to send signed transactions (real BSV)";
 export const BROADCAST_SETTING_OFF = "Off (the default): this app signs and exports, and never sends a transaction anywhere.";
-export const BROADCAST_SETTING_ON = "On: this app may send the archived signed bytes to the BSV test network when you press Send now. It never sends to mainnet, and nothing is signed again.";
-export const SWITCH_OFF = "Nothing was sent. Broadcasting is switched off. This app sends nothing until you turn on 'Allow broadcasting signed transactions (testnet only)' in Settings; the signed file is yours to broadcast with a tool you trust.";
+export const BROADCAST_SETTING_ON = "On: this app may send a Box move to the real BSV network (mainnet) when you press Send now, and may send a BSV payment on the same network from Wallet Home when you press Sign & broadcast. Nothing is sent without your press, and nothing is signed again.";
+export const SWITCH_OFF = "Nothing was sent. Broadcasting is switched off. This app sends nothing until you turn on 'Allow this app to send signed transactions (real BSV)' in Settings; the signed file is yours to broadcast with a tool you trust.";
 export const CHECK_CHAIN_LABEL = "Check the chain (one lookup)";
 
 /**

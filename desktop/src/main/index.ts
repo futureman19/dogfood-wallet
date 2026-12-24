@@ -4,7 +4,7 @@ import { openWalletLifecycle } from './wallet-lifecycle';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { API_METHODS, type ApiMap, type ApiMethod } from "../shared/api";
-import { WocReader } from "../../../src/boxsv/woc";
+import { WocReader, type WocNetwork } from "../../../src/boxsv/woc";
 import { buildAndSendOrdinaryBsv, fetchWalletBalance } from "./ordinary-bsv";
 import { ChainError } from '../../../src/boxsv/core/chain';
 import { Transaction } from '@bsv/sdk';
@@ -22,7 +22,7 @@ import { renameSync } from 'node:fs';
 // single-instance lock (one process per ledger directory). Everything the renderer can do goes
 // through the preload's one `invoke` function and the whitelist below.
 //
-// The chain (WhatsOnChain, BSV test network) is reached only in this process, only through the
+// The chain (WhatsOnChain, BSV mainnet) is reached only in this process, only through the
 // service's injected reader, and only inside the four explicit owner actions (import by transaction
 // id, switch broadcasting on or off, broadcast, check a broadcast move). Nothing polls, and the
 // renderer cannot reach any network itself.
@@ -351,15 +351,16 @@ function openWallet(dataDir: string): BoxsvService {
   // --smoke run is offline by construction: its reader has no fetch at all, so no chain can be reached
   // from it even by mistake.
   // (a plain function is cast: the fetch TYPE also carries a `preconnect` property this stub never uses)
+  const APP_NETWORK: WocNetwork = 'main';
   const offlineFetch = (async (url: string, init?: RequestInit) => {
     const answer = join(dataDir, 'smoke-chain-answer.json');
     if (SMOKE && init?.method === 'GET' && existsSync(answer)) {
       const {txid, hex} = JSON.parse(readFileSync(answer, 'utf8'));
-      if (/^[a-f0-9]{64}$/.test(txid) && String(url).endsWith(`/tx/${txid}/hex`)) return new Response(hex);
+      if (/^[a-f0-9]{64}$/.test(txid) && String(url).endsWith(`/v1/bsv/main/tx/${txid}/hex`)) return new Response(hex);
     }
     throw new Error("the smoke run has no network: nothing is asked of any chain");
   }) as unknown as typeof fetch;
-  const chainReader = new WocReader(SMOKE ? { network: 'test', fetchFn: offlineFetch } : { network: 'test' });
+  const chainReader = new WocReader({ network: APP_NETWORK, ...(SMOKE ? { fetchFn: offlineFetch } : {}) });
   const rehearsal: Partial<import('./service').ServiceOptions> = {};
   if (SMOKE && process.env.BOXSV_SMOKE_DRIVE && existsSync(join(dataDir,'smoke-chain-answer.json'))) {
     rehearsal.scriptedExampleSend = true;
@@ -373,7 +374,7 @@ function openWallet(dataDir: string): BoxsvService {
       facts.reads++; record();
       if (facts.reads===1 && target?.boxId !== unsavedFixture) throw new Error('scripted unavailable read');
       // WhatsOnChain main, 2026-12-09, #4 comment 7563482575. Exercise the production response parser offline.
-      const offline = new WocReader({network:'test', fetchFn:(async () => new Response('Not Found', {status:404})) as unknown as typeof fetch});
+      const offline = new WocReader({network: APP_NETWORK, fetchFn:(async () => new Response('Not Found', {status:404})) as unknown as typeof fetch});
       return offline.outpointSpendStatus(txid, vout);
     };
     chainReader.broadcast = async hex => {
@@ -457,7 +458,7 @@ async function smoke(): Promise<void> {
     checks.firstRun = (await dispatch("settings", undefined) as { firstRunAcknowledgedAt: string | null }).firstRunAcknowledgedAt;
     if (failures.length) { checks.lockedStart = failures.join('; '); finish(1, checks); return; }
     const ok = checks.bridgeExposed === true && checks.noNodeInRenderer === true && checks.bridgeKeys === "invoke" && checks.rendererScreen === true
-      && checks.boxes === 0 && checks.keys === 0 && checks.infoBroadcast === "never" && checks.chainReader === "whatsonchain" && checks.chainNetwork === "test"
+      && checks.boxes === 0 && checks.keys === 0 && checks.infoBroadcast === "never" && checks.chainReader === "whatsonchain" && checks.chainNetwork === "main"
       && checks.ledgerLock === false && checks.firstRun === null;
     if (process.env.BOXSV_SMOKE_DRIVE) {
       // optional UI drive: real screens, real bridge, scripted dialogs (BOXSV_SMOKE_PATHS)
