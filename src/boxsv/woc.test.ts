@@ -294,6 +294,22 @@ describe("WocReader reads: a 404 is 'not known', a throttle is a wait, anything 
 
 const mainReader = (replies: Reply[]) => reader(replies, { network: "main" });
 
+test("unspent: mainnet rows, read retries, empty and malformed answers", async () => {
+  const address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT";
+  const row = { height: 1774066, tx_pos: 1, tx_hash: A, value: 1000000 };
+  const waits: number[] = [];
+  const { woc, calls } = reader([text("slow", 429), json([row]), json([]), json([{ ...row, value: "1" }]), json({})],
+    { network: "main", readRetryDelaysMs: [17], sleep: async ms => { waits.push(ms); } });
+  expect(await woc.unspent(address)).toEqual([{ height: row.height, txid: A, vout: 1, satoshis: row.value }]);
+  expect(waits).toEqual([17]);
+  expect(await woc.unspent(address)).toEqual([]);
+  for (let i = 0; i < 2; i++) expect((await refusal(woc.unspent(address))).message).toBe("WhatsOnChain answered with something that is not an unspent list");
+  for (const call of calls) {
+    expect(call.url).toBe(`${MAIN}/address/${address}/unspent`);
+    expect(call.init.method).toBe("GET");
+  }
+});
+
 describe("WocReader broadcasts: sent once, to mainnet only, and only the transaction's own id counts", () => {
   test("refuses on test without sending anything", async () => {
     const { txHex } = signedLike();

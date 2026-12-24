@@ -236,6 +236,24 @@ export class WocReader implements ChainReader, PreSendReader {
   }
 
   /** The raw transaction. Unknown to the node: ChainError("READ"), which the watch treats as unreadable. */
+  async unspent(address: string) {
+    if (!/^[1-9A-HJ-NP-Za-km-z]{25,35}$/.test(address)) rejected("invalid BSV address");
+    const path = `/address/${address}/unspent`;
+    const answer = await this.read({ label: `GET ${path}`, method: "GET", url: wocBase(this.network) + path, headers: READ_HEADERS });
+    let rows: unknown;
+    try { rows = JSON.parse(answer?.text ?? ""); } catch { return unreadable("an unspent list"); }
+    if (!Array.isArray(rows)) return unreadable("an unspent list");
+    return rows.map((row: unknown) => {
+      if (!row || typeof row !== "object") return unreadable("an unspent list");
+      const { tx_hash: txid, tx_pos: vout, value: satoshis, height } = row as Record<string, unknown>;
+      if (typeof txid !== "string" || !TXID_RE.test(txid) ||
+          typeof vout !== "number" || !Number.isSafeInteger(vout) || vout < 0 || vout > 0xffffffff ||
+          typeof satoshis !== "number" || !Number.isSafeInteger(satoshis) || satoshis < 0 ||
+          typeof height !== "number" || !Number.isSafeInteger(height)) return unreadable("an unspent list");
+      return { txid, vout, satoshis, height };
+    });
+  }
+
   async fetchTxHex(txid: string): Promise<string> {
     const request = txHexRequest(this.network, txid);
     const answer = await this.read(request);
