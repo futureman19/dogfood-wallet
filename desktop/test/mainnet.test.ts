@@ -10,3 +10,7 @@ test('every app reader including smoke uses the mainnet pin', () => {
   expect(readers.length).toBeGreaterThanOrEqual(2);
   for (const [,args] of readers) expect(args).toMatch(/^\{\s*network:\s*APP_NETWORK\s*,/);
 });
+
+test('no obsolete network promises remain', () => {
+  expect(source.match(/testnet only|never sends to mainnet|This wallet uses the test network|Broadcasting to testnet is ON|\(BSV testnet only\)/gi)).toBeNull();
+});

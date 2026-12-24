@@ -23,7 +23,7 @@ export interface ApiMap {
   info: { req: void; res: AppInfoDto };
   settings: { req: void; res: SettingsDto };
   acknowledgeFirstRun: { req: void; res: SettingsDto };
-  /** The ONE switch for broadcasting. Off by default; on, the BSV test network only. Sends nothing by itself. */
+  /** The ONE switch for broadcasting. Off by default; on, BSV mainnet only. Sends nothing by itself. */
   setAllowBroadcast: { req: { enabled: boolean }; res: SettingsDto };
   importBox: { req: ImportBoxRequest; res: BoxDto };
   /** One read-only chain lookup by transaction id, then the import path of the hex import. */

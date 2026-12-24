@@ -1373,7 +1373,7 @@ export class BoxsvService {
     this.live();
     // the switch comes first: while it is off this method refuses everything and reveals nothing
     if (this.settingsFile.allowBroadcast !== true) {
-      refuse("BROADCAST", "Nothing was sent. Broadcasting is switched off. This app sends nothing until you turn on 'Allow broadcasting signed transactions (testnet only)' in Settings; the signed file is yours to broadcast with a tool you trust.");
+      refuse("BROADCAST", "Nothing was sent. Broadcasting is switched off. This app sends nothing until you turn on 'Allow this app to send signed transactions (real BSV)' in Settings; the signed file is yours to broadcast with a tool you trust.");
     }
     // ---- wallet mode: the watch record this starts is mirrored into the wallet, which must be unlocked ----
     if (this.wallet !== null) await this.walletReady();

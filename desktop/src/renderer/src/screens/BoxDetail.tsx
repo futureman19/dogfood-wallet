@@ -90,7 +90,7 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
 
   const forget = () => run(() => api.invoke("forgetBox", { boxId }).then(() => go({ name: "boxes" })));
 
-  if (ticket && pending && canBroadcast(pending)) return <SendTicket boxName={box.label || 'Box'} method={pending.action==='claim'?'claim':'move'} feeSats={pending.feeSats} network="BSV testnet" busy={busy} error={actionError} onSend={broadcast} onCancel={()=>{setActionError(null);setTicket(false);}}/>;
+  if (ticket && pending && canBroadcast(pending)) return <SendTicket boxName={box.label || 'Box'} method={pending.action==='claim'?'claim':'move'} feeSats={pending.feeSats} network="BSV mainnet" busy={busy} error={actionError} onSend={broadcast} onCancel={()=>{setActionError(null);setTicket(false);}}/>;
   if (sent && pending) return <SentReceipt method={pending.action==='claim'?'claim':'move'} onStatus={()=>{setSent(false);setShowStatus(true);}} onBack={()=>go({name:'boxes'})}/>;
   if (showStatus && pending) return <section className="panel">
     <p className="eyebrow">History / Move status</p><Title>Where is my move?</Title>
@@ -262,7 +262,7 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
           <p className="muted small">
             {pending.watch
               ? "The chain decides from here. This wallet applies the move only when the chain shows it confirmed with the planned successor Box inside, and marks the Box lost if another transaction spent it first. Applying never signs."
-              : "Broadcast happens outside this app unless you allow it in Settings (BSV testnet only). Applying only records; it never signs."}
+              : "Broadcast happens outside this app unless you allow it in Settings (mainnet). Applying only records; it never signs."}
           </p>
         </div>
       ) : box.holder === "self" || (box.official && box.state.price !== '0') ? (
@@ -298,7 +298,7 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
       {box.history.length ? (
         <div className="panel">
           <h2>History on this device</h2>
-          {box.history.at(-1)?.via === 'chain' && <><p className="eyebrow">Testnet / Confirmed</p><h3>Move applied</h3><p>Confirmed transaction matches the signed plan. The Box record now uses the new key and outpoint.</p></>}
+          {box.history.at(-1)?.via === 'chain' && <><p className="eyebrow">Mainnet / Confirmed</p><h3>Move applied</h3><p>Confirmed transaction matches the signed plan. The Box record now uses the new key and outpoint.</p></>}
           <table>
             <thead>
               <tr>

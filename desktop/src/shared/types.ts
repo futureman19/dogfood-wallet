@@ -221,7 +221,7 @@ export interface ExportedDto {
 export interface SettingsDto {
   firstRunAcknowledgedAt: string | null;
   backupsCreated: number;
-  /** The ONE switch for broadcasting. False until the owner turns it on; then the BSV test network only. */
+  /** The ONE switch for broadcasting. False until the owner turns it on; then BSV mainnet only. */
   allowBroadcast: boolean;
   allowBroadcastAt: string | null;
   broadcastNetwork: "main";

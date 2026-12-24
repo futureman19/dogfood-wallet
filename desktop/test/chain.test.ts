@@ -497,7 +497,7 @@ describe("the chain layer in the desktop service, over a scripted reader (offlin
     const point = service.boxDetail(BOX_B).outpoint;
     const unspentKey = `${point.txid}:${point.vout}`;
     reader.spent.set(unspentKey, UNSPENT);
-    reader.broadcastAnswer = new ChainError("BROADCAST_REJECTED", "WhatsOnChain (test) did not accept the transaction: HTTP 400.");
+    reader.broadcastAnswer = new ChainError("BROADCAST_REJECTED", "WhatsOnChain (main) did not accept the transaction: HTTP 400.");
     const refused = await refusal(() => service.sendNow(BOX_B));
     expect(refused?.code).toBe("BROADCAST");
     expect(refused?.message).toMatch(/HTTP 400/);
