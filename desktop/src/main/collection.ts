@@ -6,7 +6,9 @@ import { type TemplatePin, loadTemplate, type BoxTemplate } from "../../../src/b
 // for (src/boxsv/core/test-support/fixtures.ts, testdata/boxsv/qps2box.json). They are not secrets and
 // not production constants: a testnet or mainnet collection needs its own artifact, its own pin
 // (artifact md5, issuerId, collectionId, masked template hash) and a re-run of the core's gates.
-// Until then this wallet recognises official Boxes of the fixture collection only.
+// BoxSV efa22f0 design/issue42/collection-identity.md §§5, end: no network-02 issuer ID,
+// collection ID or masked hash. The shared D22 artifact alone proves no deployed collection.
+// Until a mainnet descriptor and its artifact are authenticated, keep the fixture only.
 
 export type CollectionPin = TemplatePin;
 
