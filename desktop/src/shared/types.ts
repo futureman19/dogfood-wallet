@@ -313,12 +313,12 @@ export interface PlanRequest {
   payHash160?: string;
   /** transfer only: the target is a key this wallet did not back up (a buyer's key). */
   acknowledgeExternalTarget?: boolean;
-  fee: FeeInputRequest;
+  fee?: FeeInputRequest; // Per-key only; wallet mode supplies its own funding.
 }
 
 export interface SignRequest {
   planId: string;
-  fee: FeeInputRequest;
+  fee?: FeeInputRequest; // Per-key only; wallet mode supplies its own funding.
   /** The password of the current key's backup, when that backup is password-sealed. */
   password?: string;
 }

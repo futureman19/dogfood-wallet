@@ -38,7 +38,7 @@ export interface ApiMap {
   prepareReceive: { req: ReceiveRequest; res: KeyDto };
   backupBox: { req: BackupBoxRequest; res: BoxDto };
   planAction: { req: PlanRequest; res: PlanDto };
-  signAction: { req: { planId: string; fee: PlanRequest["fee"]; password?: string }; res: SignedDto };
+  signAction: { req: { planId: string; fee?: PlanRequest["fee"]; password?: string }; res: SignedDto };
   exportSigned: { req: { boxId: string }; res: ExportedDto };
   archivedBytes: { req: { boxId: string }; res: { txid: string; txHex: string; ledgerState: string | null } | null };
   applyConfirmedMove: { req: { boxId: string }; res: BoxDto };
