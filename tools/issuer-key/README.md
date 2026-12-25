@@ -24,6 +24,23 @@
 - Keep the file and password in two separate safe places. Keep a tested backup of the file.
 - Never share the password, file or private key with anyone, including any AI lane. Only the public key and issuer ID are for sharing.
 
+## Sign the certificates
+
+Do this yourself, once per collection, in private, only after the lane has reviewed and approved the `sign-coa` command and has given you the collection's **mint record**: a small public file with the collection's IDs and one line per Box (its Box ID and its deposit transaction). The record is public data, so the lanes prepare it and you may keep it anywhere. Your password and identity file stay yours.
+
+1. On the same trusted computer, offline, with the reviewed Dogfood Wallet source, save the mint record (the examples use your home folder). Plug in the backup drive and replace `E:` with its letter. Open PowerShell in the wallet folder.
+2. Run:
+
+   ```powershell
+   bun tools/issuer-key/issuer-key.ts sign-coa "$HOME\boxsv-country-mint-record.json" --identity "E:\boxsv-issuer-identity.json" --out "E:\boxsv-country-certificates.json"
+   ```
+
+   Type the password and press Enter. Nothing appears while you type. Wait a moment: one certificate is signed for every Box.
+3. You should see five lines: **Signed 201 certificates**, the **issuer ID** (the same one you recorded when you created the identity; if it differs, stop), the **collection ID**, the **file location** on the backup drive, and a long **hash**. If the count is not 201, or a line starts with **Refused**, **Failed** or **Authentication failed**, stop: nothing was signed and nothing was written. Read the sentence, correct what it names (usually the record file or a path), and run again. Never add `--allow-non-mainnet` for the real collection.
+4. Send the lanes the certificates file (or its location) and the hash. Both are public. The identity file and the password never leave you, and the password never goes in chat. Disconnect and secure the backup drive.
+
+The tool checks everything it can before it asks for your password: the record must be for mainnet and for your issuer ID, every Box must be listed exactly once with the Box ID that follows from the collection, and the certificates file must not exist yet. It never overwrites a file.
+
 ## For reviewers — boxsv-issuer-identity/v1
 
 Source-only offline tool, not part of the published wallet. `create` without `--out` uses `boxsv-issuer-identity.json` in the current folder. Exclusive creation, mode 0600; on Windows the empty file's inherited permissions are removed and access granted to the current user before writing. Use a private directory; copies may inherit different permissions. Administrators, compromised hosts, memory dumps and swap are outside this protection. Mutable buffers are cleared where possible; JS and SDK objects cannot be reliably erased.
@@ -36,5 +53,54 @@ The exact file is compact UTF-8 JSON in this order, followed by one LF (no BOM).
 
 - `format` = `boxsv-issuer-identity/v1`. scrypt uses the exact UTF-8 password, N=131072, r=8, p=1, fresh 16-byte salt, 32-byte result. `cipher` = `aes-256-gcm`, fresh 12-byte IV, 16-byte tag. Plaintext is just the SDK-generated secp256k1 scalar (32 bytes, big endian).
 - GCM additional authenticated data is the same compact JSON without `ciphertext` and `tag`, no trailing LF. `createdAt` is UTC `toISOString()`. `pubkey` is compressed (33 bytes); `issuerId` is the wallet core's SHA-256 of ASCII `BoxSV/issuer/v1` followed by the public key bytes. Old bare-public-key hash pins are not accepted.
-- `show` validates structure, point and derived ID only. It cannot authenticate encrypted data. `check` authenticates and matches the recovered key to the public key. A future certificate signer can use the synchronous `withIdentity` callback; no signing command here.
+- `show` validates structure, point and derived ID only. It cannot authenticate encrypted data. `check` authenticates and matches the recovered key to the public key. `sign-coa` (below) is the certificate signer and uses the same synchronous `withIdentity` callback; the key exists only inside it.
 - `test/vector.json` is disposable, never a launch identity. Its certificate uses the network 02 test run's collection and Box #1 IDs, synthetic genesis and manifest values, and a placeholder page. No mint or network transaction occurred.
+
+### `sign-coa` — reviewer notes
+
+`sign-coa RECORD --identity FILE --out FILE [--allow-non-mainnet]`. Source-only, offline, outside the published package, like the rest of the tool. Order of events:
+
+1. The mint record is read and checked (`boxsv-mint-record/v1`, below). Refused: a field that is unknown or missing, a `collectionId` that does not recompute from `issuerId`, `name` and `size`, a `network` other than `02` unless `--allow-non-mainnet` is given, `size` and the number of entries that disagree, a Box number listed twice or missing, a `boxId` that is not `boxId(n)`, and a `genesis`, `seal` or `manifest` that is not 32 bytes of lowercase hex.
+2. The identity file is read through `loadIdentity` (public data only, read-only) and the record's `issuerId` must equal the identity's.
+3. Every certificate document is validated by the core's `validateCoa`, with a placeholder signature that passes the shape check only, so a `page` or name the certificate cannot carry is refused before the password is asked.
+4. An existing `--out` is refused before the password. At write time the file is created with `wx`, so a file that arrives meanwhile is refused as well and never overwritten.
+5. Only then is the password asked (`check`'s hidden prompt, cleared in the same `finally`) and `withIdentity` called. The key exists only inside its callback, where every Box is signed with the core's `issueCoa` against `{ issuerId, collectionId }` from the record. Nothing in the tool opens the identity file for writing; a test proves its bytes, size, inode and modification time are identical before and after.
+6. After the callback, every certificate must equal the document the record describes (canonical JSON, byte for byte), carry this identity's public key, and pass the core's `verifyCoa` with the same `issuerId`, `collectionId` and `boxId`. Any failure prints one sentence and writes nothing; a signer that returns garbage, signs as somebody else or stops halfway is caught the same way.
+7. The bundle is created exclusively and fsynced. A failure after the file exists removes only the file this run created (same device and inode, never a replacement). Printed: the count, the issuer ID, the collection ID, the absolute path and the SHA-256 of the file, all public. A wrong password is `Authentication failed: …`, with nothing signed and nothing written.
+
+Every refusal is one plain sentence that carries public data only; the error objects of the SDK and of node are never printed. `create`, `show` and `check` are unchanged.
+
+The derivations `collectionId` and `boxId(n)` (collection-identity §2.3 and §2.4) are implemented in `mint-record.ts` because the wallet core has neither; `mint-record.test.ts` reproduces the published worked examples of that document (§7) and the `g3-testnet` descriptor's sample Box IDs. `maskedTemplateHash` is carried and shape-checked only: this tool cannot verify it (that is `collection.js --verify` in bsv-vault-box). The offline gate is `offline-gate.test.ts`: the runtime sources name no network module or API, every import they reach transitively is a local module, `@bsv/sdk` or a node builtin that cannot open a socket, and a full run with `fetch`, `Bun.connect` and `Bun.listen` forbidden calls none of them. Every test uses disposable identities and records in temporary folders.
+
+Out of scope for this command, by decision: publishing or inscribing the certificates (1Sat ordinal, website), a second hash-based signature on the certificate, any network call, any change to the certificate format.
+
+### The mint record — `boxsv-mint-record/v1`
+
+No format for a per-Box mint record existed in dogfood-wallet or bsv-vault-box, so it is defined here. Public data only; JSON; at most 8 MiB. The `collection` section carries the field names of the `boxsv-qps2-collection` descriptor (bsv-vault-box `vault/qps2/artifacts/collections/`); the Box entries may be listed in any order and must number exactly 1 to `size`.
+
+```json
+{
+  "format": "boxsv-mint-record/v1",
+  "collection": {
+    "network": "02",
+    "issuerId": "<64 hex>",
+    "collectionId": "<64 hex>",
+    "name": "BoxSV Country",
+    "size": 201,
+    "maskedTemplateHash": "<64 hex>"
+  },
+  "boxes": [
+    { "n": 1, "boxId": "<64 hex>", "genesis": "<64 hex>", "seal": "<64 hex, or null when not sealed>", "manifest": "<64 hex>", "page": "https://<where the certificate page lives>" },
+    { "n": 2, "boxId": "<64 hex>", "genesis": "<64 hex>", "seal": null, "manifest": "<64 hex>", "page": "https://…", "upgradedFrom": "<64 hex, only for a Box imported from a Classic Box>" }
+  ]
+}
+```
+
+- `collectionId` must equal SHA-256(`BoxSV/collection/v1` ‖ issuerId ‖ utf8(name) ‖ u32le(size)); every `boxId` must equal SHA-256(`BoxSV/box/v1` ‖ collectionId ‖ u32le(n)). `name` follows the collection tool's text rule (NFC, no edge whitespace or control characters, 1–256 bytes).
+- `genesis` is the deposit (or import) transaction id: the certificate's `box.genesis`. `manifest` is SHA-256 of the canonical content manifest: the certificate's `box.check`. `page` is where the certificate page lives: the certificate's `box.page` (1–256 characters, composed form). `upgradedFrom` is the Classic transaction an imported Box was upgraded from, and is omitted otherwise.
+- `seal` is the seal transaction id, or `null` when the Box is not sealed yet. It is kept for the record only: the certificate format has no field for it.
+- `maskedTemplateHash` is the descriptor's value; this tool checks its shape only.
+
+### The certificate bundle — `boxsv-coa-bundle/v1`
+
+The `--out` file, public data only: `{ format, issuerPubkey, issuerId, collectionId, createdAt, certificates }`, with `certificates` in Box order (1 to `size`), each exactly as the core's `issueCoa` returned it. The exact JSON to inscribe is the core's canonical form of a certificate (`coaInscriptionJson`), not the bundle's indentation. Signing the same record again with the same identity gives the same certificates (deterministic nonce); only `createdAt` differs.
