@@ -1,4 +1,4 @@
 {
   "extends": "../../tsconfig.json",
-  "include": ["identity.ts", "issuer-key.ts", "mint-record.ts", "sign-coa.ts", "identity.test.ts", "mint-record.test.ts", "sign-coa.test.ts", "test/record.ts"]
+  "include": ["identity.ts", "issuer-key.ts", "mint-record.ts", "sign-coa.ts", "identity.test.ts", "mint-record.test.ts", "sign-coa.test.ts", "offline-gate.test.ts", "test/record.ts"]
 }
