@@ -1,0 +1,182 @@
+import { closeSync, existsSync, fstatSync, fsyncSync, lstatSync, openSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { resolve } from "node:path";
+import type { PrivateKey } from "@bsv/sdk";
+import { canonicalJson } from "../../src/boxsv/core/bytes";
+import { COA_ALG, CoaError, issueCoa, validateCoa, verifyCoa, type CertificateOfAuthenticity, type CoaDocument, type CoaIdentity } from "../../src/boxsv/core/coa";
+import { loadIdentity, withIdentity } from "./identity";
+import { certificateDocuments, loadMintRecord, MAINNET, RecordError, type MintRecord } from "./mint-record";
+
+// `sign-coa`: the owner signs the Certificates of Authenticity of one collection with his issuer identity.
+// The public mint record is checked completely BEFORE the password is asked; the key exists only inside
+// the withIdentity callback of identity.ts, which is the only place that opens the identity file, and it
+// opens it read-only; every certificate is verified by the core's verifyCoa before anything is written;
+// the bundle is created exclusively and never overwrites. Nothing here touches the network.
+
+export const BUNDLE_FORMAT = "boxsv-coa-bundle/v1";
+
+/** A refusal: one plain sentence that carries public data only. Nothing was written when it is thrown. */
+export class Refusal extends Error {}
+
+export interface CertificateBundle {
+  format: typeof BUNDLE_FORMAT;
+  /** The signer's compressed public key (33 bytes of hex). */
+  issuerPubkey: string;
+  issuerId: string;
+  collectionId: string;
+  createdAt: string;
+  /** In Box order, 1 to size. */
+  certificates: CertificateOfAuthenticity[];
+}
+
+export interface Signed {
+  count: number;
+  issuerId: string;
+  collectionId: string;
+  path: string;
+  sha256: string;
+}
+
+/** Everything prepareSigning decided without the password. */
+export interface Prepared {
+  record: MintRecord;
+  identityPath: string;
+  pubkey: string;
+  issuerId: string;
+  documents: CoaDocument[];
+  outPath: string;
+}
+
+export type Issue = (document: CoaDocument, key: PrivateKey, identity: CoaIdentity) => CertificateOfAuthenticity;
+
+export interface SignOptions {
+  /** The core's issueCoa unless a test substitutes it. */
+  issue?: Issue;
+  now?: () => Date;
+  /** Writes the bundle into the freshly created file; a test may fail it on purpose. */
+  write?: (fd: number, bytes: Buffer) => void;
+}
+
+// Passes the core's signature SHAPE check only (validateCoa with a real signature would verify nothing
+// either: the signature is checked by BSM.verify in verifyCoa). It lets every document be validated by
+// the core's own rules before the password is asked.
+const PLACEHOLDER_SIGNATURE = `${"A".repeat(87)}=`;
+
+/**
+ * Reads the record and the public part of the identity and refuses, with nothing signed, when the record
+ * is not mainnet (unless allowed), when its issuer ID is not the identity's, or when a Box could not be a
+ * certificate. Also refuses an output path that exists, so the password is never asked for a run that
+ * cannot succeed.
+ */
+export function prepareSigning(recordPath: string, identityPath: string, outPath: string, allowNonMainnet = false): Prepared {
+  let record: MintRecord;
+  try {
+    record = loadMintRecord(recordPath);
+  } catch (error) {
+    if (error instanceof RecordError) throw new Refusal(error.message);
+    throw error;
+  }
+  let identity: ReturnType<typeof loadIdentity>;
+  try {
+    identity = loadIdentity(identityPath);
+  } catch {
+    throw new Refusal("Refused: the identity file cannot be read as a boxsv-issuer-identity/v1 file. Nothing was signed.");
+  }
+  if (record.collection.network !== MAINNET && !allowNonMainnet) {
+    throw new Refusal(`Refused: the record is for network ${record.collection.network}, not mainnet (${MAINNET}). --allow-non-mainnet is for a disposable test run only. Nothing was signed.`);
+  }
+  if (record.collection.issuerId !== identity.issuerId) throw new Refusal("Refused: the record's issuer ID is not this identity's. Nothing was signed.");
+  const documents = certificateDocuments(record);
+  for (const document of documents) {
+    try {
+      validateCoa({ ...document, issuer: { alg: COA_ALG, pubkey: identity.pubkey, sig: PLACEHOLDER_SIGNATURE } });
+    } catch (error) {
+      throw new Refusal(`Refused: Box #${document.number} cannot be a certificate: ${error instanceof CoaError ? error.message : "it does not validate"}. Nothing was signed.`);
+    }
+  }
+  const target = resolve(outPath);
+  if (existsSync(target)) throw new Refusal(`Refused: ${target} already exists. Nothing was signed, nothing was overwritten.`);
+  return { record, identityPath, pubkey: identity.pubkey, issuerId: identity.issuerId, documents, outPath: target };
+}
+
+/**
+ * Signs one certificate per Box inside withIdentity, verifies every one against the same identity data,
+ * and only then creates the bundle exclusively. Any failure leaves no file behind.
+ */
+export function signAndWrite(prepared: Prepared, password: Buffer, options: SignOptions = {}): Signed {
+  const { record, documents, outPath } = prepared;
+  const pin: CoaIdentity = { issuerId: prepared.issuerId, collectionId: record.collection.collectionId };
+  const issue = options.issue ?? issueCoa;
+  const certificates: CertificateOfAuthenticity[] = [];
+  let opened = false;
+  let current = 0;
+  try {
+    withIdentity(prepared.identityPath, password, key => {
+      opened = true;
+      for (const document of documents) {
+        current = document.number;
+        certificates.push(issue(document, key, pin));
+      }
+    });
+  } catch (error) {
+    if (!opened) throw new Refusal("Authentication failed: wrong password or damaged identity file. Nothing was signed, nothing was written.");
+    throw new Refusal(`Refused: Box #${current} could not be signed${error instanceof CoaError ? `: ${error.message}` : ""}. Nothing was written.`);
+  }
+  if (certificates.length !== documents.length) throw new Refusal("Refused: not every Box produced a certificate. Nothing was written.");
+  for (const [index, certificate] of certificates.entries()) {
+    const document = documents[index]!;
+    // One clear sentence per cause; each check is inside the try so a malformed certificate cannot escape as another error.
+    try {
+      const { issuer, ...signed } = certificate;
+      // the signed document is exactly the one the record describes, byte for byte (canonical JSON)
+      if (canonicalJson(signed) !== canonicalJson(document)) throw new Refusal(`Refused: the certificate of Box #${document.number} is not the one the record describes. Nothing was written.`);
+      if (issuer.alg !== COA_ALG || issuer.pubkey !== prepared.pubkey) throw new Refusal(`Refused: the certificate of Box #${document.number} is not signed by this identity. Nothing was written.`);
+    } catch (error) {
+      if (error instanceof Refusal) throw error;
+      throw new Refusal(`Refused: the certificate of Box #${document.number} is not the one the record describes. Nothing was written.`);
+    }
+    try {
+      verifyCoa(certificate, { ...pin, boxId: document.box.id });
+    } catch {
+      throw new Refusal(`Refused: the certificate of Box #${document.number} did not verify after signing. Nothing was written.`);
+    }
+  }
+  const bundle: CertificateBundle = {
+    format: BUNDLE_FORMAT,
+    issuerPubkey: prepared.pubkey,
+    issuerId: prepared.issuerId,
+    collectionId: pin.collectionId,
+    createdAt: (options.now ?? (() => new Date()))().toISOString(),
+    certificates,
+  };
+  const bytes = Buffer.from(JSON.stringify(bundle, null, 2) + "\n", "utf8");
+  writeExclusive(outPath, bytes, options.write);
+  return { count: certificates.length, issuerId: prepared.issuerId, collectionId: pin.collectionId, path: outPath, sha256: createHash("sha256").update(bytes).digest("hex") };
+}
+
+/** Exclusive creation (never overwrites); a failure after the file exists removes only the file this run created. */
+function writeExclusive(path: string, bytes: Buffer, write: SignOptions["write"]): void {
+  let fd: number | undefined;
+  let created: { dev: bigint; ino: bigint } | undefined;
+  try {
+    try {
+      fd = openSync(path, "wx");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Refusal(`Refused: ${path} appeared meanwhile. Nothing was written, nothing was overwritten.`);
+      throw new Refusal(`Failed: ${path} could not be created. Nothing was written.`);
+    }
+    try {
+      created = fstatSync(fd, { bigint: true });
+      (write ?? writeFileSync)(fd, bytes);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch (error) {
+    // Never remove a replacement at the path: same device and inode only, as createIdentity does.
+    const now = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    if (created && now && created.dev === now.dev && created.ino === now.ino) unlinkSync(path);
+    if (error instanceof Refusal) throw error;
+    throw new Refusal(`Failed: ${path} could not be written completely; the partial file was removed. Nothing usable was written. Run again.`);
+  }
+}
