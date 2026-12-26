@@ -14,6 +14,7 @@ import { moveSums, planHashOf, type MintPlan, type PlanMove } from "../src/planf
 import { loadDescriptorFile } from "../src/descriptor";
 import { openWallet } from "../src/wallet";
 import { FIXTURE_DESCRIPTOR, G3_DESCRIPTOR, TEST_PASSWORD, buildArgs, filesUnder, fixtureContentRef, planArgs, planHashAgain, readPlan, runCli, workdir } from "./support/harness";
+import { MOVE_UNLOCK_LAYOUT, locateChecks, publicElement, signatureElement } from "./support/checks";
 
 const HEX64 = /^[0-9a-f]{64}$/;
 /** The template pinned to the rehearsal collection (network 01): what its Boxes are checked against. */
@@ -216,27 +217,48 @@ describe("plan quotes what build then measures", () => {
   });
 });
 
-describe("a tampered transaction is rejected", () => {
-  test("the pinned contract rejects a seal whose unlock was changed by one bit, and verify refuses the plan", async () => {
+describe("tampered transactions are rejected, each at its named check", () => {
+  const EVIDENCE = "testdata/boxsv/qps2-evidence.json";
+  interface Rule { success: boolean; error: string; pc: number; opcode: string }
+  const negatives = new Map<string, { rule: Rule; check: string }>(
+    (JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "..", EVIDENCE), "utf8")) as { negatives: { id: string; rule: Rule; check: string }[] }).negatives.map((n) => [n.id, { rule: n.rule, check: n.check }]),
+  );
+
+  /** The seal of Box 1 of a fresh one-Box build, with its parents, its spent lock script and the check locator of that script. */
+  async function builtSeal() {
     const { dir, cleanup } = await workdir();
+    const built = await runCli(buildArgs(dir, [], "1"));
+    expect(built.exit, built.text).toBe(0);
+    const plan = readPlan(join(dir, "build.json"));
+    const seal = plan.boxes[0]!.seal;
+    const depositHex = plan.boxes[0]!.deposit.txHex!;
+    const splitHex = plan.splits[0]!.txHex!;
+    const spent = Transaction.fromHex(depositHex).outputs[0]!.lockingScript!.toHex();
+    return { dir, cleanup, plan, seal, parents: [depositHex, splitHex], locator: locateChecks(spent) };
+  }
+
+  /** The seal transaction with one bit of its Box-input unlock flipped, as the Script VM judges it. */
+  function flipped(seal: PlanMove, parents: string[], offset: number, bit: number) {
+    const tx = Transaction.fromHex(seal.txHex!);
+    const unlock = Uint8Array.from(tx.inputs[0]!.unlockingScript!.toBinary());
+    const at = offset < 0 ? unlock.length + offset : offset;
+    unlock[at] = (unlock[at] ?? 0) ^ (1 << bit);
+    tx.inputs[0]!.unlockingScript = UnlockingScript.fromHex(toHex(unlock));
+    return { tampered: tx.toHex(), result: verifyInVm(tx.toHex(), parents) };
+  }
+
+  test("a malformed unlock is rejected by the Script VM (the ABI selector byte changed), and verify refuses the plan", async () => {
+    const { dir, cleanup, seal, parents } = await builtSeal();
     try {
-      const built = await runCli(buildArgs(dir, [], "1"));
-      expect(built.exit).toBe(0);
-      const plan = readPlan(join(dir, "build.json"));
-      const seal = plan.boxes[0]!.seal;
-      const tx = Transaction.fromHex(seal.txHex!);
-      const unlock = Uint8Array.from(tx.inputs[0]!.unlockingScript!.toBinary());
-      const last = unlock.length - 1;
-      unlock.set([(unlock[last] ?? 0) ^ 0x01], last);
-      tx.inputs[0]!.unlockingScript = UnlockingScript.fromHex(toHex(unlock));
-      const tampered = tx.toHex();
-      const parents = [plan.boxes[0]!.deposit.txHex!, plan.splits[0]!.txHex!];
-      const untampered = verifyInVm(seal.txHex!, parents);
-      const rejected = verifyInVm(tampered, parents);
-      expect(untampered.success).toBe(true);
-      expect(rejected.success).toBe(false);
-      expect(rejected.error).not.toBeNull();
+      const { tampered, result } = flipped(seal, parents, -1, 0);
+      expect(verifyInVm(seal.txHex!, parents).success).toBe(true);
+      expect(result.success).toBe(false);
+      // OP_1 is the claim selector: the claim path reads a push the unlock does not have, so the script
+      // fails to parse. Determined by running the VM on 2026-12-25; there is no named check for it.
+      expect(result.pc).toBeNull();
+      expect(result.error).toContain("Length of push value");
       // a plan file edited by one byte fails the hash check
+      const plan = readPlan(join(dir, "build.json"));
       plan.boxes[0]!.seal.txHex = tampered;
       writeFileSync(join(dir, "tampered.json"), `${JSON.stringify(plan, null, 2)}\n`);
       const first = await runCli(["verify", "--plan", join(dir, "tampered.json")]);
@@ -249,6 +271,87 @@ describe("a tampered transaction is rejected", () => {
       const second = await runCli(["verify", "--plan", join(dir, "rehashed.json")]);
       expect(second.exit).toBe(1);
       expect(second.text).toContain("REJECTED by the pinned contract");
+    } finally {
+      cleanup();
+    }
+  }, 300_000);
+
+  test("(a) one flipped bit in a signature push: Lamport bit <element>, the core's own vector N26", async () => {
+    const { cleanup, seal, parents, locator } = await builtSeal();
+    try {
+      expect(locator.loop).toHaveLength(256);
+      expect(locator.keyId).toBe(13302);
+      expect(locator.loop[0]).toBe(13391);
+      expect(locator.loop[7]).toBe(13622);
+      const cases: [element: number, bit: number][] = [[7, 7], [0, 0], [200, 3]];
+      for (const [element, bit] of cases) {
+        const { result } = flipped(seal, parents, signatureElement(element), bit);
+        expect(result.success, `signature element ${element}`).toBe(false);
+        expect(result.error).toBe("SCRIPT_ERR_EQUALVERIFY");
+        expect(result.opcode).toBe("OP_EQUALVERIFY");
+        expect(result.pc).toBe(locator.loop[element]);
+        expect(locator.label(result.pc, result.error)).toBe(`Lamport bit ${element}`);
+      }
+      // the same check the pinned evidence records for one corrupted signature element (bit 7)
+      const n26 = negatives.get("N26")!;
+      const { result } = flipped(seal, parents, signatureElement(7), 7);
+      expect({ error: result.error, opcode: result.opcode }).toEqual({ error: n26.rule.error, opcode: n26.rule.opcode });
+      expect(locator.label(result.pc, result.error)).toBe(n26.check);
+    } finally {
+      cleanup();
+    }
+  }, 300_000);
+
+  test("(b) one flipped bit in a public-key element: the Lamport key id check, the core's vectors N06/N07/N27", async () => {
+    const { cleanup, seal, parents, locator } = await builtSeal();
+    try {
+      for (const element of [0, 300, 511]) {
+        const { result } = flipped(seal, parents, publicElement(element), element % 8);
+        expect(result.success, `public element ${element}`).toBe(false);
+        expect(result.error).toBe("SCRIPT_ERR_EQUALVERIFY");
+        expect(result.opcode).toBe("OP_EQUALVERIFY");
+        expect(result.pc).toBe(locator.keyId);
+        expect(locator.label(result.pc, result.error)).toBe("Lamport key id");
+        for (const id of ["N06", "N07", "N27"]) {
+          const vector = negatives.get(id)!;
+          expect({ error: result.error, opcode: result.opcode, pc: result.pc }).toEqual({ error: vector.rule.error, opcode: vector.rule.opcode, pc: vector.rule.pc });
+          expect(locator.label(result.pc, result.error)).toBe(vector.check);
+        }
+      }
+    } finally {
+      cleanup();
+    }
+  }, 300_000);
+
+  test("(c) one flipped bit in the target witness: a Lamport bit (the digest changed), the core's vector N22", async () => {
+    const { cleanup, seal, parents, locator } = await builtSeal();
+    try {
+      const n22 = negatives.get("N22")!;
+      expect(locator.label(n22.rule.pc, n22.rule.error)).toBe(n22.check);
+      for (const byte of [0, 12, 31]) {
+        const { result } = flipped(seal, parents, MOVE_UNLOCK_LAYOUT.target + 1 + byte, byte % 8);
+        expect(result.success, `target byte ${byte}`).toBe(false);
+        expect(result.error).toBe(n22.rule.error);
+        expect(result.opcode).toBe(n22.rule.opcode);
+        // which bit fails depends on the digest (the key is fresh every run); it is one of the 256 assertions
+        expect(result.pc).not.toBeNull();
+        expect(locator.loop).toContain(result.pc!);
+        expect(locator.label(result.pc!, result.error)).toMatch(/^Lamport bit \d{1,3}$/);
+      }
+    } finally {
+      cleanup();
+    }
+  }, 300_000);
+
+  test("(d) one flipped bit in the manifest witness: the outputs rebuild, the core's vector N24", async () => {
+    const { cleanup, seal, parents, locator } = await builtSeal();
+    try {
+      const n24 = negatives.get("N24")!;
+      const { result } = flipped(seal, parents, MOVE_UNLOCK_LAYOUT.manifest + 1, 0);
+      expect(result.success).toBe(false);
+      expect(result.pc).toBe(n24.rule.pc);
+      expect({ error: result.error, opcode: result.opcode }).toEqual({ error: n24.rule.error, opcode: n24.rule.opcode });
+      expect(locator.label(result.pc!, result.error)).toBe(n24.check);
     } finally {
       cleanup();
     }

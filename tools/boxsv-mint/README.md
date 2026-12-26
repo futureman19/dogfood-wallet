@@ -140,10 +140,15 @@ bun test tools/boxsv-mint
 ```
 
 42 tests: three Boxes built with every move accepted by the pinned contract; the Box states as the
-mint sequence says; totals equal to the per-move sums; the plan hash; a tampered seal rejected by the
-contract and a tampered plan refused by `verify`; a sale offer; plan versus build; the fixture
-collection; the descriptor, content, Box-number and argument refusals; the one-time-key rule; no
-network import; no secret in any output; the launch collection's missing descriptor named.
+mint sequence says; totals equal to the per-move sums; the plan hash; tampered seals rejected by the
+contract **at the named check** — one flipped bit in a signature push dies at *Lamport bit <element>*,
+in a public-key element at the *Lamport key id* check, in the `target` witness at *a Lamport bit*, in
+the `manifest` witness at the *outputs rebuild*, each the same check the core's own evidence vectors
+(N26, N06/N07/N27, N22, N24) record; a changed ABI selector byte is a parse error; a tampered plan
+refused by `verify`; a sale offer; plan versus build; the fixture collection; the descriptor, content,
+Box-number and argument refusals; the one-time-key rule; no network import; no secret in any output;
+the launch collection's missing descriptor named. This proves the pinned contract refuses a changed
+seal; it proves nothing about a node's policy.
 
 Typecheck: `bunx tsc -p tools/boxsv-mint/tsconfig.json` (also part of `bun run typecheck`).
 

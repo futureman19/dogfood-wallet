@@ -388,9 +388,26 @@ Commands (from the repository root, `--descriptor tools/boxsv-mint/test/fixtures
 | `build --boxes 1-201` | 402 moves built and **ACCEPTED** by the pinned contract in the Script VM; deposits 37,294–37,296 B; seals 100,054–100,055 B; split 13,861 B; signed total 27,607,356 B; per Box exactly 137,357 sats of fees; 46 s |
 | `verify --plan build.json` | 403 transactions re-checked and accepted; totals are the sums; 14.5 s |
 
-Tests: `bun test tools/boxsv-mint` — 42 pass, 0 fail (3 Boxes built with every move accepted; a tampered
-seal rejected by the contract; a tampered plan refused by `verify`; totals equal the per-move sums; the
+Tests: `bun test tools/boxsv-mint` — 42 pass, 0 fail (3 Boxes built with every move accepted; a tampered seal
+rejected by the contract; a tampered plan refused by `verify`; totals equal to the per-move sums; the
 refusals; no network import in any runtime file, directly or through the core modules it uses).
+
+What the negative Script-VM tests prove, exactly (`mint.test.ts` "tampered transactions are rejected, each
+at its named check"; the spent lock script's checks are located by shape as the research harness does in
+`vault/qps2/lib.js makeLocator`, and each result is compared with the core's own vectors in
+`testdata/boxsv/qps2-evidence.json`):
+
+| tamper of a seal's Box-input unlock (selector kept) | rejected at | the core's vector |
+|---|---|---|
+| one bit in signature element 7 (also elements 0 and 200) | **Lamport bit 7**: `SCRIPT_ERR_EQUALVERIFY`, `OP_EQUALVERIFY`, pc = the 7th loop assertion (13622) | N26 |
+| one bit in a public-key element (0, 300, 511) | **Lamport key id**: `SCRIPT_ERR_EQUALVERIFY`, `OP_EQUALVERIFY`, pc 13302 | N06, N07, N27 |
+| one bit in the `target` witness | **Lamport bit k** for some k in 0..255 (the digest changed; which bit depends on the fresh key) | N22 |
+| one bit in the `manifest` witness | **outputs rebuild (hashOutputs)**: `SCRIPT_ERR_EVAL_FALSE_IN_STACK`, `OP_RETURN`, pc 30846 | N24 |
+| the ABI selector byte (OP_0 → OP_1) | a parse error of the claim path ("Length of push value…"), no named check | — (determined by running) |
+
+They prove that the pinned contract refuses a seal whose signature, key, target or manifest was changed by
+one bit, at the check the evidence names for that defect. They do not prove anything about a node's
+policy (§5.3), and the signature case is one bit per element at three positions, not every bit.
 
 ## Appendix B — sources
 
