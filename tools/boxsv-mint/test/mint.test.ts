@@ -180,7 +180,8 @@ describe("plan quotes what build then measures", () => {
     const quoted = await runCli(planArgs(dir));
     if (quoted.exit !== 0) throw new Error(quoted.text);
     planAloneHadNoLedger = filesUnder(join(dir, "keys")).length === 0;
-    filesAfterPlan = filesUnder(dir);
+    // Sorted: readdir order differs by OS (Linux lists password.txt before issuer.disposable).
+    filesAfterPlan = filesUnder(dir).sort();
     const built = await runCli(buildArgs(dir));
     if (built.exit !== 0) throw new Error(built.text);
   }, 300_000);
