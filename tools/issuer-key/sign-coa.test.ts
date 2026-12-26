@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PrivateKey, Utils } from "@bsv/sdk";
@@ -401,6 +401,53 @@ describe("sign-coa: every refusal comes before the password, or leaves nothing b
     expectFolder();
     // the password never appears in a refusal, even when the failure is someone else's
     expect(String((() => { try { attempt(); } catch (error) { return error; } })())).not.toContain(password);
+  }, 20000);
+
+  test("a file that replaces the output path after creation is left untouched", () => {
+    const replacing = (fd: number, bytes: Buffer) => {
+      writeFileSync(fd, bytes.subarray(0, 64));
+      // our partial file goes and a different file takes its place before the write fails
+      unlinkSync(never());
+      writeFileSync(never(), "a replacement that arrived during the write");
+      throw new Error("replaced during the write");
+    };
+    expect(() => signAndWrite(prepareSigning(recordPath, identityPath, never()), Buffer.from(password), { write: replacing })).toThrow(
+      `Failed: ${resolve(never())} could not be written completely; a replacement at the path was left untouched. Nothing usable was written. Run again.`,
+    );
+    expect(readFileSync(never(), "utf8")).toBe("a replacement that arrived during the write");
+    expectFolder("never.json");
+  }, 20000);
+
+  test("a partial file a scanner holds is removed after a few tries; one that still cannot be removed is named", () => {
+    const failing = (fd: number, bytes: Buffer) => {
+      writeFileSync(fd, bytes.subarray(0, 64));
+      throw new Error("forced write failure");
+    };
+    const prepared = () => prepareSigning(recordPath, identityPath, never());
+    // held twice (EPERM, then EBUSY), free on the third try: removed, and the ordinary sentence is printed
+    let tries = 0;
+    const heldTwice = (path: string) => {
+      if (++tries <= 2) throw Object.assign(new Error("scanner holds the file"), { code: tries === 1 ? "EPERM" : "EBUSY" });
+      unlinkSync(path);
+    };
+    expect(() => signAndWrite(prepared(), Buffer.from(password), { write: failing, unlink: heldTwice })).toThrow(
+      `Failed: ${resolve(never())} could not be written completely; the partial file was removed. Nothing usable was written. Run again.`,
+    );
+    expect(tries).toBe(3);
+    expect(existsSync(never())).toBe(false);
+    // held for good: the sentence says the partial file is still there and names it
+    tries = 0;
+    const heldForGood = () => {
+      tries++;
+      throw Object.assign(new Error("scanner holds the file"), { code: "EPERM" });
+    };
+    expect(() => signAndWrite(prepared(), Buffer.from(password), { write: failing, unlink: heldForGood })).toThrow(
+      `Failed: ${resolve(never())} could not be written completely and the partial file could not be removed. Delete ${resolve(never())} yourself before running again.`,
+    );
+    expect(tries).toBe(4);
+    expect(readFileSync(never()).length).toBe(64);
+    rmSync(never());
+    expectFolder();
   }, 20000);
 
   test("usage errors name the usage and ask for nothing", async () => {
