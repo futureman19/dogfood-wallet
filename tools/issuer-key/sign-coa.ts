@@ -68,6 +68,8 @@ export interface SignOptions {
   now?: () => Date;
   /** Writes the bundle into the freshly created file; a test may fail it on purpose. */
   write?: (fd: number, bytes: Buffer) => void;
+  /** Removes the file this run created after a failed write; a test may make it fail on purpose. */
+  unlink?: (path: string) => void;
 }
 
 // Passes the core's signature SHAPE check only (validateCoa with a real signature would verify nothing
@@ -163,12 +165,37 @@ export function signAndWrite(prepared: Prepared, password: Buffer, options: Sign
     certificates,
   };
   const bytes = Buffer.from(JSON.stringify(bundle, null, 2) + "\n", "utf8");
-  writeExclusive(outPath, bytes, options.write);
+  writeExclusive(outPath, bytes, options);
   return { count: certificates.length, issuerId: prepared.issuerId, collectionId: pin.collectionId, path: outPath, sha256: createHash("sha256").update(bytes).digest("hex") };
 }
 
+/** A synchronous pause between two attempts (Atomics.wait on the main thread is allowed in Bun and node). */
+function pause(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Removes the file this run created. A scanner or indexer may hold a fresh file for a moment on Windows
+ * (EPERM or EBUSY), so it tries a few times with short pauses. True when the path is gone.
+ */
+function removeCreated(path: string, unlink: SignOptions["unlink"]): boolean {
+  const attempt = unlink ?? unlinkSync;
+  for (let tries = 0; tries < 4; tries++) {
+    try {
+      attempt(path);
+      return true;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT") return true;
+      if (tries === 3) return false;
+      pause(50);
+    }
+  }
+  return false;
+}
+
 /** Exclusive creation (never overwrites); a failure after the file exists removes only the file this run created. */
-function writeExclusive(path: string, bytes: Buffer, write: SignOptions["write"]): void {
+function writeExclusive(path: string, bytes: Buffer, options: SignOptions): void {
   let fd: number | undefined;
   let created: { dev: bigint; ino: bigint } | undefined;
   try {
@@ -180,7 +207,7 @@ function writeExclusive(path: string, bytes: Buffer, write: SignOptions["write"]
     }
     try {
       created = fstatSync(fd, { bigint: true });
-      (write ?? writeFileSync)(fd, bytes);
+      (options.write ?? writeFileSync)(fd, bytes);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
@@ -188,8 +215,11 @@ function writeExclusive(path: string, bytes: Buffer, write: SignOptions["write"]
   } catch (error) {
     // Never remove a replacement at the path: same device and inode only, as createIdentity does.
     const now = lstatSync(path, { bigint: true, throwIfNoEntry: false });
-    if (created && now && created.dev === now.dev && created.ino === now.ino) unlinkSync(path);
+    const own = created !== undefined && now !== undefined && created.dev === now.dev && created.ino === now.ino;
+    if (own && !removeCreated(path, options.unlink)) {
+      throw new Refusal(`Failed: ${path} could not be written completely and the partial file could not be removed. Delete ${path} yourself before running again.`);
+    }
     if (error instanceof Refusal) throw error;
-    throw new Refusal(`Failed: ${path} could not be written completely; the partial file was removed. Nothing usable was written. Run again.`);
+    throw new Refusal(`Failed: ${path} could not be written completely; ${own ? "the partial file was removed" : "a replacement at the path was left untouched"}. Nothing usable was written. Run again.`);
   }
 }
