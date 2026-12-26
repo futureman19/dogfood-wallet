@@ -60,10 +60,16 @@ function object(value: unknown, what: string): Record<string, unknown> {
 function exactKeys(value: Record<string, unknown>, required: string[], optional: string[], what: string): void {
   const keys = Object.keys(value);
   const unknown = keys.find(key => !required.includes(key) && !optional.includes(key));
-  if (unknown) fail(`${what} has an unknown field ${unknown}`);
+  // A key comes from a public file and must never reach the terminal raw (an escape sequence could hide in
+  // it): a plain ASCII identifier is named, anything else only by its length.
+  if (unknown) fail(`${what} has an unknown field ${/^[A-Za-z0-9_]{1,40}$/.test(unknown) ? unknown : `(${unknown.length} characters)`}`);
+  // A missing key is one of the tool's own names, never text from the file.
   const missing = required.find(key => !keys.includes(key));
   if (missing) fail(`${what} is missing ${missing}`);
 }
+
+/** The text rule of collection.js (collection identity §2), plus: no bidirectional override, so a name reads the same way everywhere. */
+const INVISIBLE = /[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/;
 
 function hex32(value: unknown, what: string): string {
   if (!isHex32(value)) fail(`${what} must be 32 bytes of lowercase hex`);
@@ -75,12 +81,12 @@ function integer(value: unknown, what: string, min: number, max: number): number
   return value as number;
 }
 
-/** The text rule of collection.js (collection identity §2): NFC, no control characters, no edge whitespace, 1..256 UTF-8 bytes. */
+/** The text rule of collection.js (collection identity §2): NFC, no control characters, no edge whitespace, 1..256 UTF-8 bytes; no bidirectional override either. */
 function name(value: unknown, what: string): string {
   if (typeof value !== "string") fail(`${what} must be text`);
   const bytes = Buffer.byteLength(value, "utf8");
-  if (bytes < 1 || bytes > 256 || value.normalize("NFC") !== value || value.trim() !== value || /[\u0000-\u001f\u007f]/.test(value)) {
-    fail(`${what} must be 1..256 bytes of NFC text without control characters or edge whitespace`);
+  if (bytes < 1 || bytes > 256 || value.normalize("NFC") !== value || value.trim() !== value || INVISIBLE.test(value)) {
+    fail(`${what} must be 1..256 bytes of NFC text without control characters, bidirectional overrides or edge whitespace`);
   }
   return value;
 }

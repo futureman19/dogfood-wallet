@@ -61,7 +61,7 @@ The exact file is compact UTF-8 JSON in this order, followed by one LF (no BOM).
 
 `sign-coa RECORD --identity FILE --out FILE [--allow-non-mainnet]`. Source-only, offline, outside the published package, like the rest of the tool. Order of events:
 
-1. The mint record is read and checked (`boxsv-mint-record/v1`, below). Refused: a field that is unknown or missing, a `collectionId` that does not recompute from `issuerId`, `name` and `size`, a `network` other than `02` unless `--allow-non-mainnet` is given, `size` and the number of entries that disagree, a Box number listed twice or missing, a `boxId` that is not `boxId(n)`, and a `genesis`, `seal` or `manifest` that is not 32 bytes of lowercase hex.
+1. The mint record is read and checked (`boxsv-mint-record/v1`, below). Refused: a field that is unknown or missing, a `collectionId` that does not recompute from `issuerId`, `name` and `size`, a `network` other than `02` unless `--allow-non-mainnet` is given, `size` and the number of entries that disagree, a Box number listed twice or missing, a `boxId` that is not `boxId(n)`, and a `genesis`, `seal` or `manifest` that is not 32 bytes of lowercase hex. No text from the record reaches a refusal sentence: an unknown field is named only when it is a plain ASCII identifier, otherwise by its length, and the name refuses control and bidirectional-override characters, so the summary line reads the same way everywhere.
 2. The identity file is read through `loadIdentity` (public data only, read-only) and the record's `issuerId` must equal the identity's.
 3. Every certificate document is validated by the core's `validateCoa`, with a placeholder signature that passes the shape check only, so a `page` or name the certificate cannot carry is refused before the password is asked.
 4. An existing `--out` is refused before the password. At write time the file is created with `wx`, so a file that arrives meanwhile is refused as well and never overwritten.
@@ -98,7 +98,7 @@ No format for a per-Box mint record existed in dogfood-wallet or bsv-vault-box, 
 }
 ```
 
-- `collectionId` must equal SHA-256(`BoxSV/collection/v1` ‖ issuerId ‖ utf8(name) ‖ u32le(size)); every `boxId` must equal SHA-256(`BoxSV/box/v1` ‖ collectionId ‖ u32le(n)). `name` follows the collection tool's text rule (NFC, no edge whitespace or control characters, 1–256 bytes).
+- `collectionId` must equal SHA-256(`BoxSV/collection/v1` ‖ issuerId ‖ utf8(name) ‖ u32le(size)); every `boxId` must equal SHA-256(`BoxSV/box/v1` ‖ collectionId ‖ u32le(n)). `name` follows the collection tool's text rule (NFC, no edge whitespace or control characters, 1–256 bytes) and additionally refuses bidirectional-override characters, because the name is shown on the terminal before the owner types his password.
 - `genesis` is the deposit (or import) transaction id: the certificate's `box.genesis`. `manifest` is SHA-256 of the canonical content manifest: the certificate's `box.check`. `page` is where the certificate page lives: the certificate's `box.page` (1–256 characters, composed form). `upgradedFrom` is the Classic transaction an imported Box was upgraded from, and is omitted otherwise.
 - `seal` is the seal transaction id, or `null` when the Box is not sealed yet. It is kept for the record only: the certificate format has no field for it.
 - `maskedTemplateHash` is the descriptor's value; this tool checks its shape only.

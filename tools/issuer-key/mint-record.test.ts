@@ -76,7 +76,10 @@ describe("the public mint record (boxsv-mint-record/v1)", () => {
       ["not JSON", () => parseMintRecord("{"), /is not valid: it is not JSON/],
       ["not an object", () => parseMintRecord("[]"), /the record must be an object/],
       ["another format", () => parseMintRecord(fixtureJson({ ...good, format: "boxsv-mint-record/v2" })), /format must be boxsv-mint-record\/v1/],
-      ["an unknown field", () => parseMintRecord(fixtureJson({ ...good, note: "x" })), /the record has an unknown field note/],
+      ["an unknown field", () => parseMintRecord(fixtureJson({ ...good, note: "x" })), /the record has an unknown field note\.$/],
+      ["an unknown field carrying an escape sequence", () => parseMintRecord(fixtureJson({ ...good, "\u001b[31mred": "x" })), /the record has an unknown field \(\d+ characters\)\.$/],
+      ["an unknown field that is not an identifier", () => parseMintRecord(fixtureJson({ ...good, "a note!": "x" })), /the record has an unknown field \(7 characters\)\.$/],
+      ["a name with a bidirectional override", () => parseMintRecord(fixtureJson({ ...good, collection: { ...good.collection, name: "BoxSV\u202ECountry" } })), /collection\.name must be/],
       ["a missing field", () => { const { boxes: _drop, ...rest } = good; return parseMintRecord(fixtureJson(rest)); }, /the record is missing boxes/],
       ["an unknown network", () => parseMintRecord(fixtureJson({ ...good, collection: { ...good.collection, network: "03" } })), /collection.network must be 00, 01 or 02/],
       ["a short issuer ID", () => parseMintRecord(fixtureJson({ ...good, collection: { ...good.collection, issuerId: "00" } })), /collection.issuerId must be 32 bytes/],
@@ -103,6 +106,8 @@ describe("the public mint record (boxsv-mint-record/v1)", () => {
       const actual = sentence(action);
       expect(actual).toMatch(expected);
       expect(actual.startsWith("Refused: ")).toBe(true);
+      // a sentence carries public data from the file only as numbers or the tool's own words: nothing that acts on a terminal
+      expect(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e]/.test(actual)).toBe(false);
       void label;
     }
   });

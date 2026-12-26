@@ -292,6 +292,14 @@ describe("sign-coa: every refusal comes before the password, or leaves nothing b
     await expectRefused(sign(never(), other()), /^Refused: the mint record is not valid: Box #1: page must be 1\.\.256 characters\.$/, never(), "other.json");
   }, 20000);
 
+  test("a field name with an escape sequence never reaches the terminal", async () => {
+    const forged = "\u001b[2J\u001b[31m forged";
+    writeFileSync(other(), fixtureJson({ ...fixtureRecord(issuerId, { size: 3 }), [forged]: "x" }));
+    const line = await expectRefused(sign(never(), other()), /^Refused: the mint record is not valid: the record has an unknown field \(\d+ characters\)\.$/, never(), "other.json");
+    expect(line).toBe(`Refused: the mint record is not valid: the record has an unknown field (${forged.length} characters).`);
+    expect(/[\u0000-\u001f\u007f-\u009f]/.test(line)).toBe(false);
+  }, 20000);
+
   test("a missing record or an unreadable identity file is refused before the password", async () => {
     await expectRefused(sign(never(), scratch("missing-record.json")), /^Refused: the mint record file cannot be read\.$/, never());
     await expectRefused(["sign-coa", recordPath, "--identity", scratch("missing-identity.json"), "--out", never()], /^Refused: the identity file cannot be read as a boxsv-issuer-identity\/v1 file\. Nothing was signed\.$/, never());
