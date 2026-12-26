@@ -217,7 +217,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
           ) : null}
 
           {ownerMove && <p className="muted small">{KEY_SENTENCE}</p>}
-          <p className="muted small">In this wallet the network fee is paid from the wallet’s own BSV, never from the Box. The quote is on the review; nothing is signed above the wallet's fee cap.</p>
+          <p className="muted small">In this wallet the network fee is paid from the wallet’s own BSV, never from the Box. The quote is on the review; nothing is signed above the wallet’s fee cap.</p>
           {refusal ? <ErrorBox error={refusal} /> : null}
           <div className="actions">
             <button className="primary" disabled={busy || !canPlan} onClick={doPlan}>
