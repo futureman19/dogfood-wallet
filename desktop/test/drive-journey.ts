@@ -300,7 +300,7 @@ function boxWalkSteps(): DriveStep[] {
     {click:'Find by chain ID'},{fill:['Name on this device','Field Notes']},{fill:['0000…','{{chainId}}']},{click:'Look up this Box'},{text:'Add Field Notes?'},{text:'This does not give you its key.'},{text:'Official fixture collection · Packed · '},paperType,{shot:'found'},...narrowShot('found'),
     {click:'Add to my collection'},{text:'Imported · ownership not verified'},{click:'View certificate'},{text:'No certificate was supplied for this Box.'},paperType,{shot:'certificate'},...narrowShot('certificate'),{click:'Return to collection'},{text:'Your BoxSV collection'},
     {text:'Needs attention · 1'},{click:'Inspect locked Box'},{text:'One Box is waiting'},{text:'The key of this Box is not in this wallet. It belongs to another wallet, or to no wallet yet.'},{notext:'Your BoxSV collection'},{shot:'attention'},{click:'Show the collection'},{text:'Your BoxSV collection'},
-    {click:'Inspect Field Notes'},{notext:'Actions'},{text:'The key of this Box is not in this wallet.'},{shot:'03-box-detail-foreign'},{click:'← Back'},{text:'Your BoxSV collection'},
+    {click:'Inspect locked Box'},{text:'One Box is waiting'},{click:'Inspect Field Notes'},{notext:'Actions'},{text:'The key of this Box is not in this wallet.'},{shot:'03-box-detail-foreign'},{click:'← Back'},{text:'Your BoxSV collection'},
     { click: "Import a Box" },
     { text: 'Box output number' }, { shot: "02b-import" },
     {fill:['02000000','{{feeHex}}']},{click:'Check and import'},{text:'No Box was added.'},{shot:'foreign'},
@@ -484,9 +484,9 @@ export async function assertDriveJourney(result: { code: number; checks: Record<
   expect(ledgerFiles.filter((name) => name.endsWith(".json"))).toHaveLength(1);
   expect(ledgerFiles.length).toBe(2);
   // the wallet and the device agree: the wallet's own copy holds every Box record and ledger record the device does
-  const registry = JSON.parse(readFileSync(join(dataDir, "registry.json"), "utf8")) as { boxes: { label: string; pending: unknown }[]; keys: { label: string; origin?: string; backup: unknown }[] };
+  const registry = JSON.parse(readFileSync(join(dataDir, "registry.json"), "utf8")) as { boxes: { label: string; pending: unknown }[]; keys: { label: string; origin?: string; backup: unknown; line?: number }[] };
   expect(registry.boxes.map((box) => box.label)).toEqual(["Field Notes", "fixture 1", "sealed fixture", "opened fixture", "Marsh Edition"]);
-  expect(registry.keys.map((key) => [key.label, key.origin, key.backup])).toEqual([["rotation 1", "derived", null], ["rotation 2", "derived", null]]);
+  expect(registry.keys.map((key) => [key.label, key.origin, key.backup, key.line])).toEqual([["rotation 1", "derived", null, 0], ["rotation 2", "derived", null, 1]]);
   const store = WalletStore.open({ dataDir });
   try {
     await store.unlock(WALLET_FIXTURE);
@@ -515,9 +515,10 @@ export async function assertCreateWalletJourney(result: { code: number; checks: 
   const outputs = readdirSync(files).map(fwd);
   expect(outputs.filter((name) => /^dogfood-wallet-backup-\d{8}\.boxw$/.test(name))).toHaveLength(1);
   expect(readdirSync(second).map(fwd).sort()).toEqual(["copy.boxw", "direct.boxw"]);
-  const registry = JSON.parse(readFileSync(join(dataDir, "registry.json"), "utf8")) as { keys: { label: string; origin?: string; backup: unknown; backupVerified: boolean }[]; boxes: unknown[] };
+  const registry = JSON.parse(readFileSync(join(dataDir, "registry.json"), "utf8")) as { keys: { label: string; origin?: string; backup: unknown; line?: number; keyIndex?: number }[]; boxes: unknown[] };
   expect(registry.boxes).toEqual([]);
-  expect(registry.keys.map((key) => [key.label, key.origin, key.backup, key.backupVerified])).toEqual([["rotation 1", "derived", null, true]]);
+  // the receive ID is the wallet's own key line 0, its receive key, covered by the wallet backup (no key backup of its own)
+  expect(registry.keys.map((key) => [key.label, key.origin, key.backup, key.line, key.keyIndex])).toEqual([["rotation 1", "derived", null, 0, 0]]);
   const events = readFileSync(join(dataDir, "events.jsonl"), "utf8");
   expect(events).toContain('"event":"wallet.setup"');
   expect(events).toContain('"event":"wallet.unlocked"');
