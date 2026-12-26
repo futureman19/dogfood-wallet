@@ -2,7 +2,7 @@
 // tool cannot send: its runtime files import no network module, directly or through the wallet core
 // modules they use.
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { PrivateKey } from "@bsv/sdk";
@@ -14,7 +14,6 @@ import { intentHashOf, planHashOf, type MintPlan } from "../src/planfile";
 import { CONTENT, G3_DESCRIPTOR, buildArgs, filesUnder, planArgs, readPlan, runCli, workdir } from "./support/harness";
 
 const SRC = join(import.meta.dir, "..", "src");
-const RUNTIME_FILES = ["cli.ts", "coins.ts", "content.ts", "descriptor.ts", "mint.ts", "planfile.ts", "verify.ts", "wallet.ts"];
 
 function descriptorWith(change: (d: Record<string, unknown>) => void, base = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "g3-testnet.json"), "utf8")) as Record<string, unknown>): string {
   const copy = JSON.parse(JSON.stringify(base)) as Record<string, unknown>;
@@ -294,34 +293,62 @@ describe("there is no way to send", () => {
   });
 
   test("no runtime file imports a network module, directly or through the core modules it uses", () => {
+    // every .ts under the tool's src, found by walking the directory (no hand-kept list), then the modules they import
+    const toolSrc = join(SRC);
+    const runtimeFiles: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (entry.isFile() && entry.name.endsWith(".ts")) runtimeFiles.push(path);
+      }
+    };
+    walk(toolSrc);
+    expect(runtimeFiles.length).toBeGreaterThanOrEqual(8);
+    // the only specifiers the runtime may name: the allowlist, and relative imports inside this tool and the wallet core
+    const ALLOWED = new Set(["node:crypto", "node:fs", "node:path", "@bsv/sdk", "scryptlib"]);
+    const NETWORK_IDENTIFIERS = [/\bBroadcast\b/, /\bARC\b/, /\bHttpClient\b/, /\bfetch\b/, /\bWebSocket\b/, /\bXMLHttpRequest\b/];
     const seen = new Set<string>();
     const offences: string[] = [];
     const visit = (path: string): void => {
       if (seen.has(path)) return;
       seen.add(path);
       const text = readFileSync(path, "utf8");
-      if (/\bfetch\s*\(/.test(text) || /\.broadcast\s*\(/.test(text) || /\bWebSocket\b/.test(text)) offences.push(`${path}: a call to a network primitive`);
-      const specifiers = [...text.matchAll(/\bfrom\s+["']([^"']+)["']/g), ...text.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g)].map((match) => match[1]!);
+      for (const pattern of NETWORK_IDENTIFIERS) {
+        if (pattern.test(text)) offences.push(`${path}: names ${pattern.source}`);
+      }
+      const specifiers = [
+        ...[...text.matchAll(/\bfrom\s+["']([^"']+)["']/g)],
+        ...[...text.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g)],
+        ...[...text.matchAll(/\brequire\s*\(\s*["']([^"']+)["']\s*\)/g)],
+        ...[...text.matchAll(/^\s*import\s+["']([^"']+)["']/gm)],
+      ].map((match) => match[1]!);
       for (const specifier of specifiers) {
-        if (/^(node:)?(http|https|net|tls|dns|dgram)(\/|$)/.test(specifier) || /^(undici|node-fetch|axios|ws|isomorphic-fetch|cross-fetch|electron)(\/|$)/.test(specifier) || /boxsv\/(woc|chain)/.test(specifier) || /test-support/.test(specifier)) {
-          offences.push(`${path} imports ${specifier}`);
-          continue;
-        }
         if (specifier.startsWith(".")) {
           const target = resolve(dirname(path), specifier).replace(/\\/g, "/");
-          if (target.includes("/src/boxsv/core/") || target.includes("/tools/boxsv-mint/src/")) {
-            const file = [target, `${target}.ts`].find((candidate) => existsSync(candidate));
-            if (file) visit(file);
-            else offences.push(`${path}: ${specifier} resolves to nothing`);
-          } else {
-            offences.push(`${path} imports ${specifier}: outside the wallet core and this tool`);
-          }
+          const file = [target, `${target}.ts`, `${target}/index.ts`].find((candidate) => existsSync(candidate));
+          if (!file) { offences.push(`${path}: ${specifier} resolves to nothing`); continue; }
+          if (!file.includes("/src/boxsv/core/") && !file.includes("/tools/boxsv-mint/src/")) { offences.push(`${path} imports ${specifier}: outside the wallet core and this tool`); continue; }
+          if (/test-support/.test(file)) { offences.push(`${path} imports ${specifier}: test support in a runtime file`); continue; }
+          visit(file);
+          continue;
         }
+        if (!ALLOWED.has(specifier)) offences.push(`${path} imports ${specifier}: not in the allowlist (${[...ALLOWED].sort().join(", ")})`);
       }
     };
-    for (const file of RUNTIME_FILES) visit(join(SRC, file));
-    expect(seen.size).toBeGreaterThan(RUNTIME_FILES.length);
+    for (const file of runtimeFiles) visit(file);
+    // the closure reaches into the wallet core (the VM, the builders, the ledger): more files than the tool has
+    expect(seen.size).toBeGreaterThan(runtimeFiles.length);
+    expect([...seen].some((file) => file.includes("/src/boxsv/core/vm"))).toBe(true);
     expect(offences).toEqual([]);
+    // the test itself can see the words it forbids, so prove the scan would catch them
+    const forbidden = ["import { Broadcast } from '@bsv/sdk'", "const c = new ARC()", "new HttpClient()", "await fetch(url)", "require('node:http')", "from '../../desktop/src/main/service'"];
+    const wouldOffend = (line: string): boolean => {
+      const specifiers = [...line.matchAll(/\bfrom\s+["']([^"']+)["']/g), ...line.matchAll(/\brequire\s*\(\s*["']([^"']+)["']\s*\)/g)].map((match) => match[1]!);
+      return NETWORK_IDENTIFIERS.some((pattern) => pattern.test(line)) || specifiers.some((specifier) => !specifier.startsWith(".") && !ALLOWED.has(specifier)) || specifiers.some((specifier) => specifier.includes("desktop"));
+    };
+    for (const line of forbidden) expect(wouldOffend(line)).toBe(true);
+    expect(wouldOffend("import { sha256 } from '../../../src/boxsv/core/bytes'")).toBe(false);
   });
 
   test("the wallet and the plan say, in their own words, that nothing is sent", async () => {
