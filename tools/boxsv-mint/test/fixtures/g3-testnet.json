@@ -1,0 +1,35 @@
+{
+ "format": "boxsv-qps2-collection",
+ "version": 1,
+ "label": "g3-testnet",
+ "network": "01",
+ "issuer": {
+  "kind": "test",
+  "label": "g3-test"
+ },
+ "issuerId": "c588e9c3efbea7445e8a72908670506aeb7d3c4f35a409ce9396f17e1c93980a",
+ "collectionId": "47981964fd629511d9bec0b66dcaf6b80ae57119455e75526e778c8007c0f64b",
+ "name": "Genesis (testnet rehearsal)",
+ "size": 201,
+ "maskedTemplateHash": "b744a1e9af3c288d535e1d99f43267f74620fbe15c2c87bbed4462dc144567fd",
+ "classicPin": "b744a1e9af3c288d535e1d99f43267f74620fbe15c2c87bbed4462dc144567fd",
+ "artifactMd5": "db24a72ba5f80c5209fef6f5fddbb1bd",
+ "offsets": {
+  "network": 117,
+  "issuerId": 119,
+  "collectionId": 152,
+  "boxId": 185,
+  "genesisState": 217,
+  "codeRegionBytes": 36992
+ },
+ "sampleBoxIds": [
+  {
+   "n": 1,
+   "boxId": "a569bb06ccfad7c08d34ff84edc690ba187524c41226ad491d037fe179315550"
+  },
+  {
+   "n": 201,
+   "boxId": "f22de376d9e3902405c390ef25a5b46083de3c9c25e88ae6494f591cce3727b2"
+  }
+ ]
+}
