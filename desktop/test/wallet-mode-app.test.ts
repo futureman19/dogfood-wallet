@@ -11,7 +11,7 @@ import { ScriptedReader, UNSPENT, inBlock } from "../../src/boxsv/core/test-supp
 import { openWalletContainer, type WalletPayload } from "../../src/boxsv/core/wallet-container";
 import { BoxsvRefused, BoxsvService } from "../src/main/service";
 import { workerThreadsFreshContext, type FreshContext } from "../src/main/fresh-context";
-import { openWalletLifecycle } from "../src/main/wallet-lifecycle";
+import { openWalletLifecycle, type WalletServiceHooks } from "../src/main/wallet-lifecycle";
 
 // The APP PATH of wallet mode (dogfood-wallet#4, RULING 25, and this slice): the store that
 // wallet-lifecycle.ts opens is the BoxSV service's store, wired exactly as main/index.ts wires it,
@@ -27,7 +27,10 @@ import { openWalletLifecycle } from "../src/main/wallet-lifecycle";
 //     that line was never issued;
 //   - the app's restore (the lifecycle's) writes the wallet's records into the data directory too,
 //     so the Box list is the wallet's from the first screen and the first mirror after it can never
-//     write an empty device over the wallet.
+//     write an empty device over the wallet;
+//   - a hook that fails leaves no half state behind: a restore whose service part failed has the
+//     wallet file removed again, the app knows of no wallet, the owner's backup is untouched and the
+//     audit trail names it; an unlock whose service part failed leaves the wallet locked.
 //
 // Offline: a scripted reader, temporary directories, the PRODUCTION scrypt cost (the app's own path
 // opens the production store). No test prints a seed, a private key or a password.
@@ -74,8 +77,8 @@ interface App {
 }
 const apps: App[] = [];
 
-/** The app's wiring (main/index.ts): the lifecycle's store first, then the service in wallet mode on it, with the hooks. */
-function app(dataDir: string, reader: ScriptedReader): App {
+/** The app's wiring (main/index.ts): the lifecycle's store first, then the service in wallet mode on it, with the hooks. `instead` replaces hooks, for a hook that fails. */
+function app(dataDir: string, reader: ScriptedReader, instead: Partial<WalletServiceHooks> = {}): App {
   let service: BoxsvService | null = null;
   const boxService = (): BoxsvService => {
     if (!service) throw new Error("the service is not open");
@@ -85,6 +88,7 @@ function app(dataDir: string, reader: ScriptedReader): App {
     unlocked: () => boxService().walletUnlocked(),
     restored: () => boxService().walletRestored(),
     lock: (cause) => boxService().lockWallet(cause),
+    ...instead,
   });
   service = BoxsvService.open({ dataDir, artifactText: ARTIFACT, freshContext, chainReader: reader, wallet: { openStore: () => lifecycle.wallet } });
   const made_: App = { lifecycle, service };
@@ -341,6 +345,79 @@ describe("the app path of wallet mode: the lifecycle's store is the BoxSV servic
     expect(events(target).filter((entry) => entry.event === "wallet.restored")).toHaveLength(2);
     quit(b);
   }, 240_000);
+});
+
+describe("the app path of wallet mode: a hook that fails", () => {
+  /** A wallet the owner already has, with its backup file: the first app on another data directory. */
+  async function ownedBackup(): Promise<string> {
+    const dir = temp("boxsv-app-path-hook-source-");
+    const files = temp("boxsv-app-path-hook-files-");
+    const a = app(dir, new WalletSendReader());
+    await a.lifecycle.setup(PASSWORD, files);
+    const backup = a.lifecycle.status().backup?.path;
+    if (!backup) throw new Error("the setup made no backup file");
+    quit(a);
+    return backup;
+  }
+
+  test("a restore hook that fails: the wallet file is removed again, the app knows of no wallet, the backup is untouched, and the audit trail names it", async () => {
+    const backup = await ownedBackup();
+    const before = readFileSync(backup);
+    const target = temp("boxsv-app-path-hook-restore-");
+    // the service's part of the restore fails before it wrote anything (here: a hook that throws)
+    const a = app(target, new WalletSendReader(), { restored: async () => { throw new Error("scripted"); } });
+    const result = await a.lifecycle.restore(backup, PASSWORD, { boxes: 0, records: 0 });
+    expect(result).toEqual({ refusal: "scripted Close and reopen the app before trying again." });
+    // GUARD wallet-lifecycle.ts, restore, the catch of the restored hook: the device copy the store just made is erased
+    expect(existsSync(join(target, "wallet.boxw"))).toBe(false);
+    expect(existsSync(join(target, "wallet-store.json"))).toBe(false);
+    expect(readdirSync(target).sort()).toEqual(["events.jsonl", "keys"]);
+    // and the app's state does not say a wallet exists
+    expect(a.lifecycle.status()).toMatchObject({ exists: false, unlocked: false });
+    expect(a.service.walletStatus()).toMatchObject({ exists: false, unlocked: false });
+    // the owner's backup file is what it was, byte for byte
+    expect(readFileSync(backup).equals(before)).toBe(true);
+    // the audit trail says the restore failed, and that the wallet is locked; it does not say a wallet was restored
+    expect(events(target).map((entry) => entry.event)).toEqual(["wallet.restore-failed", "wallet.locked"]);
+    quit(a);
+  }, 120_000);
+
+  test("the service's own write of a restored wallet's records failing: what was written goes, the wallet file is removed again, the service closes itself, and the owner is told to reopen the app", async () => {
+    const backup = await ownedBackup();
+    const before = readFileSync(backup);
+    const target = temp("boxsv-app-path-hook-write-");
+    const a = app(target, new WalletSendReader());
+    // the data directory's keys directory cannot be written to: a file sits where the directory must be
+    rmSync(join(target, "keys"), { recursive: true, force: true });
+    writeFileSync(join(target, "keys"), "not a directory");
+    const result = await a.lifecycle.restore(backup, PASSWORD, { boxes: 0, records: 0 });
+    expect(result.refusal).toContain("a ledger record could not be written to this device");
+    expect(result.refusal).toContain("Nothing of it was kept. The wallet file was removed again: no wallet is on this computer. Close and reopen the app before trying again.");
+    // GUARD service.ts, writeRestoredWallet, its catch: what it wrote is unlinked and the wallet file the store made is erased
+    expect(readdirSync(target).sort()).toEqual(["events.jsonl", "keys"]);
+    expect(existsSync(join(target, "wallet.boxw"))).toBe(false);
+    expect(existsSync(join(target, "wallet-store.json"))).toBe(false);
+    expect(a.lifecycle.status()).toMatchObject({ exists: false, unlocked: false });
+    expect(readFileSync(backup).equals(before)).toBe(true);
+    // GUARD service.ts, writeRestoredWallet, its catch: the service closes itself, so nothing more happens in this process
+    expect(() => a.service.listBoxes()).toThrow("the service is closed");
+    expect(events(target).map((entry) => entry.event)).toEqual(["wallet.restore-failed", "wallet.locked"]);
+    quit(a);
+  }, 120_000);
+
+  test("an unlock hook that fails leaves the wallet locked, and the audit trail names the lock", async () => {
+    const dir = temp("boxsv-app-path-hook-unlock-");
+    const a = app(dir, new WalletSendReader(), { unlocked: async () => { throw new Error("scripted"); } });
+    await a.lifecycle.setup(PASSWORD, temp("boxsv-app-path-hook-unlock-files-"));
+    await expect(a.lifecycle.unlock(PASSWORD)).rejects.toThrow("scripted");
+    // GUARD wallet-lifecycle.ts, unlock, the catch of the unlocked hook: the store is locked again
+    expect(a.lifecycle.status()).toMatchObject({ exists: true, unlocked: false });
+    expect(a.service.walletStatus().unlocked).toBe(false);
+    expect(() => a.lifecycle.requireWalletAccess("listBoxes")).toThrow(BoxsvRefused);
+    expect(locks(dir).map((entry) => entry.cause)).toEqual(["setup", "owner"]);
+    expect(events(dir).filter((entry) => entry.event === "wallet.unlocked")).toHaveLength(0);
+    quit(a);
+  }, 120_000);
 });
 
 function deviceRegistry(dir: string): unknown[] {

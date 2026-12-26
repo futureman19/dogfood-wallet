@@ -45,6 +45,8 @@ test("the renderer has no field, button or sentence of the per-key path: no past
     "2-of-3", "plain shares", "sealed shares", "password-sealed", "Manage backups", "Verify current key backup",
     "Prepare to receive", "Inspect backup warning", "Backup needed", "Key held on this device", "backup warning",
     "Box keys are not in it yet", "This device has no verified backup", 'name: "backup"', "variant", "sharePaths", "fundingTxHex", "wif",
+    // the outcome of a transfer to the owner's own receive ID said the receive key had a backup of its own
+    "unused local receiving key with a verified backup",
   ];
   const offenders: string[] = [];
   for (const file of renderer) {

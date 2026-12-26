@@ -90,15 +90,19 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         expect(code).toBe(0);
         expect(details.checks.drive).toBe("ok");
         const counts = JSON.parse(readFileSync(join(ownerDir, "smoke-send-counts.json"), "utf8"));
-        // one read before the one handoff (the delist); every move asked the chain for the fee coin's standing (plan and sign: fourteen asks expected, seven is the least that proves it)
-        expect(counts.reads).toBe(1);
-        expect(counts.sends).toBe(1);
-        expect(counts.feeReads).toBeGreaterThanOrEqual(7);
+        // Every read of the chain this launch makes, by the step that makes it. The smoke reader (main/index.ts) counts a
+        // read of any outpoint that is not a Box's current one as a fee read; each one here is the wallet's fee coin,
+        // read by walletCoin (service.ts) when a plan is made and again when the move is signed:
+        //   Archive 1, transfer: the screen plans twice (to the owner's own receive ID, then to an external key after
+        //     "Edit plan") and signs once: 3; open, reseal, withdraw, add sats, list: a plan and a signature each: 10;
+        //   Archive 7, delist: a plan and a signature: 2; Send now: the fee coin's standing once more: 1. That is 16.
+        //   The one read is the Box's standing before the one handoff (the delist), the one send.
+        expect(counts).toEqual({ reads: 1, sends: 1, feeReads: 16 });
         // seven records: the listed Box the wallet restored, and the six imported through the screen
         const ownerRegistry = JSON.parse(readFileSync(join(ownerDir, "registry.json"), "utf8")) as { boxes: { label: string; pending: { action: string } | null }[] };
         expect(ownerRegistry.boxes.map((box) => box.label)).toEqual(["Archive 7", "Archive 1", "Archive 2", "Archive 3", "Archive 4", "Archive 5", "Archive 6"]);
         for (const box of ownerRegistry.boxes) expect(box.pending).toMatchObject(box.pending?.action === "delist" ? { action: "delist", exportedTo: null, watch: { status: "pending" }, handoffOutcome: "accepted" } : { watch: null, broadcastAt: null });
-        console.log(`Before export: reads=${counts.reads}, sends=${counts.sends}`);
+        console.log(`Owner launch: ${JSON.stringify(counts)}`);
         // 4. Restart behind the unlock screen with the persisted watches and the quarantine record. No network or broadcast operation.
         //    (the owner wallet is ahead of its backup after seven moves, so the unlock journey's last wait, "BACKUP IS UP TO DATE", is not part of this launch)
         const registryPath = join(ownerDir, "registry.json");

@@ -532,9 +532,16 @@ export async function assertDriveJourney(result: { code: number; checks: Record<
   });
   // two moves planned and signed (the seal, the purchase), each asking the chain for the fee coin's standing; the two reads before the two Send now presses
   await check("what the smoke run asked of its chain and its sender", () => {
+    // Every read of the chain this launch makes, by the step that makes it. The smoke reader (main/index.ts) counts a
+    // read of any outpoint that is not a Box's current one as a fee read; each one here is the wallet's fee coin, read
+    // by walletCoin (service.ts) when a plan is made and again when the move is signed: the seal's plan and signature,
+    // the purchase's plan and signature, and the fee coin's standing once more before the handoff. That is 5.
+    // The two reads of a Box's standing are the two presses of Send now on the sealed Box: the first is scripted as
+    // unreadable ("Nothing was sent. This wallet could not read the chain, so it did not send.") and reads nothing
+    // more; the second is the handoff. The press with the switch off reads nothing (the switch comes first).
     const counts = JSON.parse(readFileSync(join(dataDir, "smoke-send-counts.json"), "utf8")) as { reads: number; sends: number; feeReads: number };
-    expect(counts).toMatchObject({ reads: 2, sends: 1 });
-    expect(counts.feeReads).toBeGreaterThanOrEqual(2);
+    expect(counts).toEqual({ reads: 2, sends: 1, feeReads: 5 });
+    console.log(`Box walk: ${JSON.stringify(counts)}`);
   });
   await check("the sent move stays watched", () => {
     const fixture = registry.boxes.find((box) => box.label === "fixture 1");
