@@ -186,24 +186,32 @@ function pause(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/** What the path held when the removal stopped. */
+type Removal = "removed" | "gone" | "held" | "replaced";
+
 /**
  * Removes the file this run created. A scanner or indexer may hold a fresh file for a moment on Windows
- * (EPERM or EBUSY), so it tries a few times with short pauses. True when the path is gone.
+ * (EPERM or EBUSY), so it tries a few times with short pauses. Before EVERY attempt the path is checked
+ * to be that file (same device and inode): a file that vanished meanwhile is "gone"; a file that took the
+ * path during a pause is a "replaced" one and is never touched. The check and the unlink are two calls,
+ * so a swap in the instant between them is outside what a path-based API can prevent.
  */
-function removeCreated(path: string, unlink: SignOptions["unlink"]): boolean {
+function removeCreated(path: string, created: { dev: bigint; ino: bigint }, unlink: SignOptions["unlink"]): Removal {
   const attempt = unlink ?? unlinkSync;
   for (let tries = 0; tries < 4; tries++) {
+    const now = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    if (now === undefined) return "gone";
+    if (now.dev !== created.dev || now.ino !== created.ino) return "replaced";
     try {
       attempt(path);
-      return true;
+      return "removed";
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === "ENOENT") return true;
-      if (tries === 3) return false;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return "gone";
+      if (tries === 3) return "held";
       pause(50);
     }
   }
-  return false;
+  return "held";
 }
 
 /** Exclusive creation (never overwrites); a failure after the file exists removes only the file this run created. */
@@ -225,13 +233,12 @@ function writeExclusive(path: string, bytes: Buffer, options: SignOptions): void
       closeSync(fd);
     }
   } catch (error) {
-    // Never remove a replacement at the path: same device and inode only, as createIdentity does.
-    const now = lstatSync(path, { bigint: true, throwIfNoEntry: false });
-    const own = created !== undefined && now !== undefined && created.dev === now.dev && created.ino === now.ino;
-    if (own && !removeCreated(path, options.unlink)) {
+    // Only a file this run created is removed, and only while it is still that file (removeCreated checks).
+    const removal: Removal = created === undefined ? "gone" : removeCreated(path, created, options.unlink);
+    if (removal === "held") {
       throw new Refusal(`Failed: ${path} could not be written completely and the partial file could not be removed. Delete ${path} yourself before running again.`);
     }
     if (error instanceof Refusal) throw error;
-    throw new Refusal(`Failed: ${path} could not be written completely; ${own ? "the partial file was removed" : "a replacement at the path was left untouched"}. Nothing usable was written. Run again.`);
+    throw new Refusal(`Failed: ${path} could not be written completely; ${removal === "replaced" ? "a replacement at the path was left untouched" : "the partial file was removed"}. Nothing usable was written. Run again.`);
   }
 }

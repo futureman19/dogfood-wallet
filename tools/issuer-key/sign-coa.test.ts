@@ -503,6 +503,31 @@ describe("sign-coa: every refusal comes before the password, or leaves nothing b
     expectFolder();
   }, 20000);
 
+  test("a replacement that takes the path during a retry pause is never removed", () => {
+    const failing = (fd: number, bytes: Buffer) => {
+      writeFileSync(fd, bytes.subarray(0, 64));
+      throw new Error("forced write failure");
+    };
+    let attempts = 0;
+    const swappedDuringPause = (path: string) => {
+      attempts++;
+      if (attempts === 1) {
+        // this attempt fails, and while it "waited" the partial file vanished and another file took its place
+        unlinkSync(path);
+        writeFileSync(path, "a replacement that took the path during the pause");
+        throw Object.assign(new Error("EPERM: operation not permitted, unlink"), { code: "EPERM" });
+      }
+      // a second attempt would delete whatever is at the path: the identity check before it must stop that
+      unlinkSync(path);
+    };
+    expect(() => signAndWrite(prepareSigning(recordPath, identityPath, never()), Buffer.from(password), { write: failing, unlink: swappedDuringPause })).toThrow(
+      `Failed: ${resolve(never())} could not be written completely; a replacement at the path was left untouched. Nothing usable was written. Run again.`,
+    );
+    expect(attempts).toBe(1);
+    expect(readFileSync(never(), "utf8")).toBe("a replacement that took the path during the pause");
+    expectFolder("never.json");
+  }, 20000);
+
   test("usage errors name the usage and ask for nothing", async () => {
     const cases = [
       ["sign-coa"],
