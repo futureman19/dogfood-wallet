@@ -1,0 +1,18 @@
+{
+  "format": "boxsv-mint-content",
+  "version": 1,
+  "collection": {
+    "collectionId": "48485dcd7da84c86faed6e28b99e2aa25a98e9d6311e2d413f07d8e5a5970be5",
+    "label": "fixture"
+  },
+  "boxes": [
+    {
+      "n": 1,
+      "label": "Fixture Box 1",
+      "files": [
+        { "path": "fixture/box-1.txt", "sha256": "53b7f48ba23cbee339ec430e4efa0fdbe44f500ad953af14acaab6169ccc73dd", "bytes": 25 }
+      ]
+    }
+  ],
+  "note": "Test content of tools/boxsv-mint for the lib.js fixture collection (network 00, one Box)."
+}

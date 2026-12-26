@@ -1,0 +1,32 @@
+{
+ "format": "boxsv-qps2-collection",
+ "version": 1,
+ "label": "fixture",
+ "network": "00",
+ "issuer": {
+  "kind": "fixture",
+  "issuerId": "1dd13ceebebb0dbcf150f6734dd1a8bed5a215fd4479b058cbac26f4a68d7570",
+  "collectionId": "48485dcd7da84c86faed6e28b99e2aa25a98e9d6311e2d413f07d8e5a5970be5"
+ },
+ "issuerId": "1dd13ceebebb0dbcf150f6734dd1a8bed5a215fd4479b058cbac26f4a68d7570",
+ "collectionId": "48485dcd7da84c86faed6e28b99e2aa25a98e9d6311e2d413f07d8e5a5970be5",
+ "name": "fixture",
+ "size": 1,
+ "maskedTemplateHash": "217be4836f5d40fc21d5771c13cfaacf0aefbe019dd3f1d02352713a3a31e831",
+ "classicPin": "217be4836f5d40fc21d5771c13cfaacf0aefbe019dd3f1d02352713a3a31e831",
+ "artifactMd5": "db24a72ba5f80c5209fef6f5fddbb1bd",
+ "offsets": {
+  "network": 117,
+  "issuerId": 119,
+  "collectionId": 152,
+  "boxId": 185,
+  "genesisState": 217,
+  "codeRegionBytes": 36992
+ },
+ "sampleBoxIds": [
+  {
+   "n": 1,
+   "boxId": "ab44aef9778e395f43aa3fdb98e546a1cbdb10eea1de6f8c061380d0c61e928e"
+  }
+ ]
+}

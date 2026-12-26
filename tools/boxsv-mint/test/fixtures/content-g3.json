@@ -1,0 +1,33 @@
+{
+  "format": "boxsv-mint-content",
+  "version": 1,
+  "collection": {
+    "collectionId": "47981964fd629511d9bec0b66dcaf6b80ae57119455e75526e778c8007c0f64b",
+    "label": "g3-testnet"
+  },
+  "boxes": [
+    {
+      "n": 1,
+      "label": "Rehearsal Box 1",
+      "files": [
+        { "path": "rehearsal/box-1.txt", "sha256": "53b7f48ba23cbee339ec430e4efa0fdbe44f500ad953af14acaab6169ccc73dd", "bytes": 25 }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "Rehearsal Box 2",
+      "files": [
+        { "path": "rehearsal/box-2.txt", "sha256": "7d6b4d5f795a4b81eaa21c3a0807b5bf081750d18728d89c716842ebbf17c40d", "bytes": 25 },
+        { "path": "rehearsal/box-2b.txt", "sha256": "2e08009f5fd64d9229544e6dd94926224d70b644c68de5d058e95762d583ec06", "bytes": 25 }
+      ]
+    },
+    {
+      "n": 3,
+      "label": "Rehearsal Box 3",
+      "files": [
+        { "path": "rehearsal/box-3.txt", "sha256": "2e08009f5fd64d9229544e6dd94926224d70b644c68de5d058e95762d583ec06", "bytes": 25 }
+      ]
+    }
+  ],
+  "note": "Test content of tools/boxsv-mint: sha256 values of fixed strings, not art."
+}
