@@ -33,8 +33,10 @@ about mainnet**: miner policy for ~100 KB transactions, the fee rate that clears
 unverified until the canary Box (launch gate G5).
 
 **A mainnet descriptor for `BoxSV Country` does not exist yet**, because its issuer id derives from the
-owner's BoxSV issuer identity key, which has not been created (`tools/issuer-key`). This tool does not
-guess one: run it without `--descriptor` and it says so.
+owner's BoxSV issuer identity key, which has not been created (`tools/issuer-key`). This tool does not guess one: run it without
+`--descriptor` and it says so.
+
+Nothing is sent.
 
 The design, with every number's source and the open product questions, is in `DESIGN.md`.
 
