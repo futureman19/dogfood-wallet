@@ -1,0 +1,365 @@
+// The refusals: every way the dry run must stop before it builds anything, and the proof that the
+// tool cannot send: its runtime files import no network module, directly or through the wallet core
+// modules they use.
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { PrivateKey } from "@bsv/sdk";
+import { fromHex, sha256, toHex, utf8 } from "../../../src/boxsv/core/bytes";
+import { maskedTemplateHashOf } from "../../../src/boxsv/core/state";
+import { parseContent } from "../src/content";
+import { RELEASE_OFFSETS, boxIdOf, collectionIdOf, issuerIdOfKey, loadDescriptorFile } from "../src/descriptor";
+import { buildArgs, filesUnder, planArgs, readPlan, runCli, workdir } from "./support/harness";
+
+const SRC = join(import.meta.dir, "..", "src");
+const RUNTIME_FILES = ["cli.ts", "coins.ts", "content.ts", "descriptor.ts", "mint.ts", "planfile.ts", "verify.ts", "wallet.ts"];
+
+function descriptorWith(change: (d: Record<string, unknown>) => void, base = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "g3-testnet.json"), "utf8")) as Record<string, unknown>): string {
+  const copy = JSON.parse(JSON.stringify(base)) as Record<string, unknown>;
+  change(copy);
+  return JSON.stringify(copy, null, 1);
+}
+
+const SHA = "53b7f48ba23cbee339ec430e4efa0fdbe44f500ad953af14acaab6169ccc73dd";
+
+/** The masked template hash of a collection (state.ts: "one value per collection (network, issuerId, collectionId)"): the testnet descriptor's code region with those three slots rewritten. */
+function maskedHashOf(network: number, issuerId: string, collectionId: string): string {
+  const testnet = loadDescriptorFile(join(import.meta.dir, "fixtures", "g3-testnet.json")).template;
+  const code = Uint8Array.from(testnet.codeRegion);
+  code[testnet.offsets.network] = 0x50 + network;
+  code.set(fromHex(issuerId), testnet.offsets.issuerId);
+  code.set(fromHex(collectionId), testnet.offsets.collectionId);
+  return toHex(maskedTemplateHashOf(code, testnet.offsets));
+}
+
+/** A mainnet-shaped (network 02) descriptor built around a DISPOSABLE test key: not the launch collection. */
+function mainnetShape(): { descriptor: string; content: string } {
+  const publicKey = new PrivateKey(Array.from(sha256(utf8("boxsv-mint shape test, never fund"))), 10, "be", "error").toPublicKey().toString();
+  const issuerId = issuerIdOfKey(publicKey);
+  const collectionId = collectionIdOf(issuerId, "Mint shape test", 2);
+  const masked = maskedHashOf(2, issuerId, collectionId);
+  const descriptor = JSON.stringify({
+    format: "boxsv-qps2-collection", version: 1, label: "mint-shape-test", network: "02",
+    issuer: { kind: "key", publicKey }, issuerId, collectionId, name: "Mint shape test", size: 2,
+    maskedTemplateHash: masked, classicPin: masked,
+    artifactMd5: "db24a72ba5f80c5209fef6f5fddbb1bd", offsets: RELEASE_OFFSETS,
+    sampleBoxIds: [{ n: 1, boxId: boxIdOf(collectionId, 1) }, { n: 2, boxId: boxIdOf(collectionId, 2) }],
+  });
+  const content = JSON.stringify({
+    format: "boxsv-mint-content", version: 1, collection: { collectionId },
+    boxes: [1, 2].map((n) => ({ n, label: `Shape ${n}`, files: [{ path: `shape/${n}.txt`, sha256: SHA, bytes: 25 }] })),
+  });
+  return { descriptor, content };
+}
+
+/** Writes a scratch file into a temporary folder and returns its path. */
+function scratch(name: string, text: string): { path: string; cleanup: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), "boxsv-mint-refusal-"));
+  const path = join(dir, name);
+  writeFileSync(path, text);
+  return { path, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+describe("a bad descriptor is refused, by field", () => {
+  const cases: [string, string, RegExp][] = [
+    ["a collectionId that does not derive from (issuerId, name, size)", descriptorWith((d) => { d.collectionId = "11".repeat(32); }), /DESCRIPTOR_IDENTITY/],
+    ["an issuerId that is not the test label's hash", descriptorWith((d) => { d.issuerId = "22".repeat(32); }), /DESCRIPTOR_IDENTITY/],
+    ["not JSON at all", "{ this is not json", /DESCRIPTOR_FORMAT/],
+    ["an unknown field", descriptorWith((d) => { d.extra = 1; }), /DESCRIPTOR_FORMAT/],
+    ["a TEST issuer identity on network 02 (mainnet)", descriptorWith((d) => { d.network = "02"; }), /DESCRIPTOR_NETWORK/],
+    ["an artifact md5 that is not the compiled contract this repository carries", descriptorWith((d) => { d.artifactMd5 = "00".repeat(16); }), /DESCRIPTOR_TEMPLATE/],
+    ["a masked template hash that is not the compiled contract's", descriptorWith((d) => { d.maskedTemplateHash = "33".repeat(32); d.classicPin = "33".repeat(32); }), /DESCRIPTOR_TEMPLATE/],
+    ["a public key that is not a point of the curve", descriptorWith((d) => { d.issuer = { kind: "key", publicKey: `02${"00".repeat(32)}` }; }), /DESCRIPTOR_FIELD/],
+    ["an uncompressed public key", descriptorWith((d) => { d.issuer = { kind: "key", publicKey: `04${"11".repeat(64)}` }; }), /DESCRIPTOR_FIELD/],
+    ["a label with a capital letter", descriptorWith((d) => { d.label = "G3"; }), /DESCRIPTOR_FIELD/],
+    ["a name with a trailing space", descriptorWith((d) => { d.name = "Genesis (testnet rehearsal) "; }), /DESCRIPTOR_FIELD/],
+    ["a size of 0", descriptorWith((d) => { d.size = 0; }), /DESCRIPTOR_FIELD/],
+    ["sample Box IDs that are not the collection's", descriptorWith((d) => { d.sampleBoxIds = [{ n: 1, boxId: "44".repeat(32) }]; }), /DESCRIPTOR_IDENTITY/],
+    ["offsets that are not the release layout", descriptorWith((d) => { d.offsets = { ...(d.offsets as object), boxId: 186 }; }), /DESCRIPTOR_TEMPLATE/],
+  ];
+  for (const [what, text, code] of cases) {
+    test(what, async () => {
+      const file = scratch("bad.json", text);
+      const { dir, cleanup } = await workdir();
+      try {
+        const run = await runCli(["plan", "--workdir", dir, "--descriptor", file.path, "--content", join(import.meta.dir, "fixtures", "content-g3.json"), "--boxes", "1", "--box-value", "1000", "--fee-rate", "1"]);
+        expect(run.exit).toBe(1);
+        expect(run.text).toMatch(code);
+        expect(run.text).toContain("Nothing was sent");
+        expect(existsSync(join(dir, "plan.json"))).toBe(false);
+      } finally {
+        file.cleanup();
+        cleanup();
+      }
+    });
+  }
+});
+
+describe("the refusals of the Boxes and their content", () => {
+  test("a Box without a manifest entry stops before anything is built", async () => {
+    const { dir, cleanup } = await workdir();
+    try {
+      const run = await runCli(buildArgs(dir, [], "1-4"));
+      expect(run.exit).toBe(1);
+      expect(run.text).toMatch(/CONTENT_BOX/);
+      expect(run.text).toContain("Box #4");
+      expect(existsSync(join(dir, "build.json"))).toBe(false);
+      expect(filesUnder(join(dir, "keys"))).toEqual([]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("a duplicate Box number is refused: in the command line and in the content file", async () => {
+    const { dir, cleanup } = await workdir();
+    const content = scratch("dup.json", JSON.stringify({ format: "boxsv-mint-content", version: 1, collection: { collectionId: "47981964fd629511d9bec0b66dcaf6b80ae57119455e75526e778c8007c0f64b" }, boxes: [{ n: 1, label: "a", files: [{ path: "a", sha256: SHA, bytes: 25 }] }, { n: 1, label: "b", files: [{ path: "b", sha256: SHA, bytes: 25 }] }] }));
+    try {
+      const twice = await runCli(buildArgs(dir, [], "1,2,2"));
+      expect(twice.exit).toBe(1);
+      expect(twice.text).toMatch(/MINT_BOXES/);
+      expect(twice.text).toContain("minted once");
+      const inContent = await runCli(["build", "--workdir", dir, "--descriptor", join(import.meta.dir, "fixtures", "g3-testnet.json"), "--content", content.path, "--boxes", "1", "--box-value", "1000", "--fee-rate", "1"]);
+      expect(inContent.exit).toBe(1);
+      expect(inContent.text).toMatch(/CONTENT_BOX/);
+      expect(inContent.text).toContain("listed twice");
+      expect(existsSync(join(dir, "build.json"))).toBe(false);
+      expect(filesUnder(join(dir, "keys"))).toEqual([]);
+    } finally {
+      content.cleanup();
+      cleanup();
+    }
+  });
+
+  test("a Box number outside the collection, and a zero, are refused", async () => {
+    const { dir, cleanup } = await workdir();
+    try {
+      const outside = await runCli(planArgs(dir, [], "202"));
+      expect(outside.exit).toBe(1);
+      expect(outside.text).toMatch(/DESCRIPTOR_BOX/);
+      expect(outside.text).toContain("201");
+      const zero = await runCli(planArgs(dir, [], "0"));
+      expect(zero.exit).toBe(2);
+      expect(zero.text).toMatch(/Box numbers and ranges/);
+      const fixture = await runCli(["plan", "--workdir", dir, "--descriptor", join(import.meta.dir, "fixtures", "fixture.json"), "--content", join(import.meta.dir, "fixtures", "content-fixture.json"), "--boxes", "2", "--box-value", "1000", "--fee-rate", "1"]);
+      expect(fixture.exit).toBe(1);
+      expect(fixture.text).toMatch(/DESCRIPTOR_BOX/);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("a content file made for another collection is refused", async () => {
+    const { dir, cleanup } = await workdir();
+    const file = scratch("other.json", JSON.stringify({ format: "boxsv-mint-content", version: 1, collection: { collectionId: "55".repeat(32) }, boxes: [{ n: 1, label: "a", files: [{ path: "a", sha256: "53b7f48ba23cbee339ec430e4efa0fdbe44f500ad953af14acaab6169ccc73dd", bytes: 25 }] }] }));
+    try {
+      const other = await runCli(["build", "--workdir", dir, "--descriptor", join(import.meta.dir, "fixtures", "g3-testnet.json"), "--content", file.path, "--boxes", "1", "--box-value", "1000", "--fee-rate", "1"]);
+      expect(other.exit).toBe(1);
+      expect(other.text).toMatch(/MINT_CONTENT/);
+    } finally {
+      file.cleanup();
+      cleanup();
+    }
+  });
+
+  test("a manifest with no file, a bad sha256, a path with '..', a duplicate path and a wrong format are refused", () => {
+    const base = { format: "boxsv-mint-content", version: 1, collection: { collectionId: "47981964fd629511d9bec0b66dcaf6b80ae57119455e75526e778c8007c0f64b" } };
+    const good = { path: "a/b.txt", sha256: "53b7f48ba23cbee339ec430e4efa0fdbe44f500ad953af14acaab6169ccc73dd", bytes: 25 };
+    const cases: [string, string, RegExp][] = [
+      ["no file", JSON.stringify({ ...base, boxes: [{ n: 1, label: "a", files: [] }] }), /at least one file/],
+      ["a bad sha256", JSON.stringify({ ...base, boxes: [{ n: 1, label: "a", files: [{ ...good, sha256: "zz" }] }] }), /sha256 must be/],
+      ["a path with '..'", JSON.stringify({ ...base, boxes: [{ n: 1, label: "a", files: [{ ...good, path: "../x" }] }] }), /clean POSIX relative path/],
+      ["a backslash path", JSON.stringify({ ...base, boxes: [{ n: 1, label: "a", files: [{ ...good, path: "a\\b" }] }] }), /clean POSIX relative path/],
+      ["a duplicate path", JSON.stringify({ ...base, boxes: [{ n: 1, label: "a", files: [good, { ...good }] }] }), /listed twice/],
+      ["a wrong format", JSON.stringify({ ...base, format: "something-else", boxes: [{ n: 1, label: "a", files: [good] }] }), /not a boxsv-mint-content/],
+      ["no collection", JSON.stringify({ ...base, collection: undefined, boxes: [{ n: 1, label: "a", files: [good] }] }), /collection/],
+      ["an unknown field", JSON.stringify({ ...base, extra: 1, boxes: [{ n: 1, label: "a", files: [good] }] }), /unknown field/],
+    ];
+    for (const [what, text, code] of cases) {
+      expect(() => parseContent(text), what).toThrow(code);
+    }
+  });
+});
+
+describe("the launch collection has no descriptor, and the tool says so", () => {
+  test("plan without --descriptor names what is missing: the owner's issuer identity key", async () => {
+    const { dir, cleanup } = await workdir();
+    try {
+      const run = await runCli(["plan", "--workdir", dir, "--content", join(import.meta.dir, "fixtures", "content-g3.json"), "--boxes", "1", "--box-value", "1000", "--fee-rate", "1"]);
+      expect(run.exit).toBe(2);
+      expect(run.text).toContain("BoxSV Country");
+      expect(run.text).toContain("issuer identity key");
+      expect(run.text).toContain("does not guess");
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("a mainnet (network 02) descriptor dry-runs with disposable keys and says it is a dry run on mainnet", async () => {
+    const { dir, cleanup } = await workdir();
+    const { descriptor, content } = mainnetShape();
+    const d = scratch("mainnet-shape.json", descriptor);
+    const c = scratch("mainnet-shape-content.json", content);
+    try {
+      const run = await runCli(["plan", "--workdir", dir, "--descriptor", d.path, "--content", c.path, "--boxes", "1-2", "--box-value", "1000", "--fee-rate", "1"]);
+      expect(run.exit, run.text).toBe(0);
+      expect(run.text).toContain("network 02 is MAINNET");
+      expect(run.text).toContain("DRY RUN");
+      const plan = readPlan(join(dir, "plan.json"));
+      expect(plan.collection.network).toBe("02");
+      expect(plan.collection.networkName).toBe("mainnet");
+      expect(plan.issuerWallet.address.startsWith("1")).toBe(true);
+      expect(plan.boxes).toHaveLength(2);
+      expect(plan.boxes[0]!.boxId).toBe(boxIdOf(plan.collection.collectionId, 1));
+    } finally {
+      d.cleanup();
+      c.cleanup();
+      cleanup();
+    }
+  });
+});
+
+describe("a one-time key never signs twice", () => {
+  test("a second build in the same workdir is refused, after the first succeeded", async () => {
+    const { dir, cleanup } = await workdir();
+    try {
+      const first = await runCli(buildArgs(dir, [], "1"));
+      expect(first.exit).toBe(0);
+      // the plan file is never overwritten: refused before any key is touched
+      const second = await runCli(buildArgs(dir, [], "1"));
+      expect(second.exit).toBe(1);
+      expect(second.text).toMatch(/never overwritten/);
+      // and with the file gone, the ledger still holds the keys: a one-time key never signs twice
+      rmSync(join(dir, "build.json"));
+      rmSync(join(dir, "build.md"));
+      const third = await runCli(buildArgs(dir, [], "1"));
+      expect(third.exit).toBe(1);
+      expect(third.text).toMatch(/MINT_LEDGER/);
+      expect(third.text).toContain("never signed with twice");
+      expect(existsSync(join(dir, "build.json"))).toBe(false);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe("there is no way to send", () => {
+  test("--broadcast, --send, --fund and the commands send and broadcast are not understood", async () => {
+    const { dir, cleanup } = await workdir();
+    try {
+      for (const args of [["build", "--workdir", dir, "--broadcast"], ["send"], ["broadcast"], ["fund"], ["plan", "--workdir", dir, "--send"], ["build", "--workdir", dir, "--mint"]]) {
+        const run = await runCli(args);
+        expect(run.exit, args.join(" ")).toBe(2);
+        expect(run.text, args.join(" ")).toContain("Nothing is sent");
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("no runtime file imports a network module, directly or through the core modules it uses", () => {
+    const seen = new Set<string>();
+    const offences: string[] = [];
+    const visit = (path: string): void => {
+      if (seen.has(path)) return;
+      seen.add(path);
+      const text = readFileSync(path, "utf8");
+      if (/\bfetch\s*\(/.test(text) || /\.broadcast\s*\(/.test(text) || /\bWebSocket\b/.test(text)) offences.push(`${path}: a call to a network primitive`);
+      const specifiers = [...text.matchAll(/\bfrom\s+["']([^"']+)["']/g), ...text.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g)].map((match) => match[1]!);
+      for (const specifier of specifiers) {
+        if (/^(node:)?(http|https|net|tls|dns|dgram)(\/|$)/.test(specifier) || /^(undici|node-fetch|axios|ws|isomorphic-fetch|cross-fetch|electron)(\/|$)/.test(specifier) || /boxsv\/(woc|chain)/.test(specifier) || /test-support/.test(specifier)) {
+          offences.push(`${path} imports ${specifier}`);
+          continue;
+        }
+        if (specifier.startsWith(".")) {
+          const target = resolve(dirname(path), specifier).replace(/\\/g, "/");
+          if (target.includes("/src/boxsv/core/") || target.includes("/tools/boxsv-mint/src/")) {
+            const file = [target, `${target}.ts`].find((candidate) => existsSync(candidate));
+            if (file) visit(file);
+            else offences.push(`${path}: ${specifier} resolves to nothing`);
+          } else {
+            offences.push(`${path} imports ${specifier}: outside the wallet core and this tool`);
+          }
+        }
+      }
+    };
+    for (const file of RUNTIME_FILES) visit(join(SRC, file));
+    expect(seen.size).toBeGreaterThan(RUNTIME_FILES.length);
+    expect(offences).toEqual([]);
+  });
+
+  test("the wallet and the plan say, in their own words, that nothing is sent", async () => {
+    const { dir, cleanup } = await workdir();
+    try {
+      const run = await runCli(planArgs(dir, [], "1"));
+      expect(run.exit).toBe(0);
+      const plan = readPlan(join(dir, "plan.json"));
+      expect(plan.dryRun.nothingSent).toBe(true);
+      expect(plan.dryRun.note).toContain("Nothing is sent");
+      expect(readFileSync(join(dir, "plan.md"), "utf8")).toContain("**Nothing is sent.**");
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe("the wallet refuses what it must", () => {
+  test("a second wallet create, a wrong password and a file that is not a disposable wallet", async () => {
+    const { dir, cleanup } = await workdir();
+    try {
+      const twice = await runCli(["wallet", "create", "--workdir", dir]);
+      expect(twice.exit).toBe(1);
+      expect(twice.text).toMatch(/WALLET_EXISTS/);
+      const wrong = scratch("wrong-password.txt", "not the password\n");
+      const opened = await runCli(["plan", "--workdir", dir, "--password-file", wrong.path, "--descriptor", join(import.meta.dir, "fixtures", "g3-testnet.json"), "--content", join(import.meta.dir, "fixtures", "content-g3.json"), "--boxes", "1", "--box-value", "1000", "--fee-rate", "1"]);
+      expect(opened.exit).toBe(1);
+      expect(opened.text).toMatch(/WALLET_PASSWORD/);
+      wrong.cleanup();
+      const other = mkdtempSync(join(tmpdir(), "boxsv-mint-notawallet-"));
+      writeFileSync(join(other, "issuer.disposable"), Buffer.alloc(200, 7));
+      const notWallet = await runCli(["plan", "--workdir", other, "--descriptor", join(import.meta.dir, "fixtures", "g3-testnet.json"), "--content", join(import.meta.dir, "fixtures", "content-g3.json"), "--boxes", "1", "--box-value", "1000", "--fee-rate", "1"]);
+      expect(notWallet.exit).toBe(1);
+      expect(notWallet.text).toMatch(/WALLET_FORMAT|WALLET_ARGUMENT/);
+      rmSync(other, { recursive: true, force: true });
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("arguments that make no sense are not understood (exit 2)", async () => {
+    const { dir, cleanup } = await workdir();
+    const base = ["plan", "--workdir", dir, "--descriptor", join(import.meta.dir, "fixtures", "g3-testnet.json"), "--content", join(import.meta.dir, "fixtures", "content-g3.json"), "--box-value", "1000", "--fee-rate", "1"];
+    try {
+      for (const extra of [["--boxes", "1", "--seller-hash160", "00".repeat(20)], ["--boxes", "1", "--list-price", "5", "--seller-hash160", "00".repeat(20)], ["--boxes", "1", "--list-price", "5", "--seller-hash160", "zz"], ["--boxes", "1", "--list-price", "0"], ["--boxes", "1", "--fee-rate", "0/0"], ["--boxes", "1", "--fee-rate", "fast"], ["--boxes", "1", "--box-value", "-5"], ["--boxes", "1", "--first-line", "-1"], ["--boxes", "1", "--split-outputs", "0"], ["--boxes", "3-1"], ["--boxes", "1", "--from", "1", "--to", "2"], ["--from", "1"], ["--boxes", "x"], []]) {
+        const run = await runCli([...base, ...extra]);
+        expect(run.exit, extra.join(" ") || "(no boxes)").toBe(2);
+      }
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe("verify refuses", () => {
+  test("a plan-mode file (nothing built), a file that is not a plan, and a plan of another collection", async () => {
+    const { dir, cleanup } = await workdir();
+    try {
+      const plan = await runCli(planArgs(dir, [], "1"));
+      expect(plan.exit).toBe(0);
+      const notBuilt = await runCli(["verify", "--plan", join(dir, "plan.json")]);
+      expect(notBuilt.exit).toBe(1);
+      expect(notBuilt.text).toContain("nothing to verify");
+      const notAPlan = scratch("not-a-plan.json", "{\"hello\": 1}");
+      const no = await runCli(["verify", "--plan", notAPlan.path]);
+      expect(no.exit).toBe(1);
+      notAPlan.cleanup();
+      const built = await runCli(buildArgs(dir, [], "1"));
+      expect(built.exit).toBe(0);
+      const other = await runCli(["verify", "--plan", join(dir, "build.json"), "--descriptor", join(import.meta.dir, "fixtures", "fixture.json")]);
+      expect(other.exit).toBe(1);
+      expect(other.text).toContain("the plan was built for");
+    } finally {
+      cleanup();
+    }
+  });
+});

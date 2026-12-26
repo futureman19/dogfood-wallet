@@ -1,0 +1,205 @@
+// `verify`: an independent re-check of a built plan file, with NO key, NO wallet and NO network.
+// It reads the plan's own bytes, checks the plan hash, rebuilds the never-funded root from the public
+// facts in the file, and runs EVERY transaction (splits, deposits, seals, lists) through the Script VM
+// against the pinned compiled contract. Then it parses every Box output and checks that the state says
+// what the plan claims (owner key ID, phase, seal number, contentRef, price, seller), that each move
+// spends the previous one, and that the totals are the sums of the moves.
+//
+// In the funded run this is the second pair of eyes before anything is sent: the plan hash the owner
+// confirms is the hash this command recomputes, and a plan file edited by one byte fails here.
+import { Transaction } from "@bsv/sdk";
+import { sha256, isHex20, isHex32, toHex, utf8 } from "../../../src/boxsv/core/bytes";
+import { loadTemplate, parseBoxScript, recogniseBox, type BoxState, type BoxTemplate } from "../../../src/boxsv/core/state";
+import { verifyInVm } from "../../../src/boxsv/core/vm";
+import { syntheticRoot } from "./coins";
+import { manifestJson } from "./content";
+import { ARTIFACT_FILE, artifactText, boxIdOf, type LoadedCollection } from "./descriptor";
+import { PLAN_FORMAT, PLAN_VERSION, planHashOf, short, totalsOf, type MintPlan, type PlanBox, type PlanCoin, type PlanMove } from "./planfile";
+
+export class VerifyRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "VerifyRefused";
+  }
+}
+
+function refuse(message: string): never {
+  throw new VerifyRefused(message);
+}
+
+export interface VerifyResult {
+  moves: number;
+  splits: number;
+  boxes: number;
+  planHash: string;
+  lines: string[];
+}
+
+const NETWORK_NUMBER: Record<string, number> = { "00": 0, "01": 1, "02": 2 };
+
+function templateOf(plan: MintPlan, descriptor: LoadedCollection | null): BoxTemplate {
+  if (descriptor) {
+    if (descriptor.collectionId !== plan.collection.collectionId || descriptor.issuerId !== plan.collection.issuerId) {
+      refuse(`the descriptor names collection ${descriptor.collectionId}, the plan was built for ${plan.collection.collectionId}`);
+    }
+    return descriptor.template;
+  }
+  const c = plan.collection;
+  if (c.issuerKind === "fixture") refuse("a plan of the fixture collection needs --descriptor: the fixture's Box IDs are literals, not derived");
+  try {
+    return loadTemplate(artifactText(), { artifactMd5: c.artifactMd5, network: NETWORK_NUMBER[c.network]!, issuerId: c.issuerId, collectionId: c.collectionId, maskedTemplateHash: c.maskedTemplateHash });
+  } catch (error) {
+    return refuse(`the compiled contract this repository carries does not match the plan's collection: ${(error as Error).message} (${ARTIFACT_FILE})`);
+  }
+}
+
+function checkState(box: PlanBox, move: PlanMove, state: BoxState): void {
+  const expect = (name: string, got: unknown, want: unknown): void => {
+    if (got !== want) refuse(`Box #${box.n} ${move.action}: the output's ${name} is ${String(got)}, the plan says ${String(want)}`);
+  };
+  if (move.action === "deposit") {
+    expect("owner", state.owner, box.keyIds[0]); expect("phase", state.phase, 0n); expect("sealNo", state.sealNo, 0n); expect("gen", state.gen, 0n);
+    expect("contentRef", state.contentRef, "00".repeat(32)); expect("price", state.price, 0n);
+  } else if (move.action === "seal") {
+    expect("owner", state.owner, box.keyIds[1]); expect("phase", state.phase, 1n); expect("sealNo", state.sealNo, 1n); expect("gen", state.gen, 1n);
+    expect("contentRef", state.contentRef, box.contentRef); expect("price", state.price, 0n);
+  } else {
+    expect("owner", state.owner, box.keyIds[2]); expect("phase", state.phase, 1n); expect("sealNo", state.sealNo, 1n); expect("gen", state.gen, 2n);
+    expect("contentRef", state.contentRef, box.contentRef); expect("price", state.price, BigInt(move.price ?? "-1"));
+    expect("sellerHash", state.sellerHash, move.sellerHash);
+  }
+  if (state.owner !== move.targetKeyId) refuse(`Box #${box.n} ${move.action}: the output's owner is not the key ID the move claims to install`);
+  if (move.contentRef !== null && move.contentRef !== box.contentRef) refuse(`Box #${box.n}: the move's contentRef is not the Box's contentRef`);
+}
+
+function coinOf(tx: Transaction, vout: number): PlanCoin {
+  return { txid: tx.id("hex"), vout, satoshis: satsOf(tx.outputs[vout]).toString() };
+}
+
+/** The value of an output as a bigint; refuses an output without a value. */
+function satsOf(output: { satoshis?: number } | undefined): bigint {
+  if (!output || output.satoshis === undefined) refuse("the transaction has an output without a value");
+  return BigInt(output.satoshis);
+}
+
+/** Verifies a built plan. `descriptor`, when given, must be the collection the plan was built for. */
+export function verifyPlan(planText: string, descriptor: LoadedCollection | null): VerifyResult {
+  let value: unknown;
+  try { value = JSON.parse(planText); } catch { refuse("the plan file is not JSON"); }
+  const plan = value as MintPlan;
+  if (!plan || typeof plan !== "object" || Array.isArray(plan)) refuse("the plan file is not a plan");
+  if (plan.format !== PLAN_FORMAT || plan.version !== PLAN_VERSION) refuse(`not a ${PLAN_FORMAT} v${PLAN_VERSION} file`);
+  if (plan.dryRun?.nothingSent !== true) refuse("the plan does not say that nothing was sent");
+  if (plan.mode !== "build") refuse(`this is a ${String(plan.mode)} file: no transaction was built, there is nothing to verify. Run \`build\` first`);
+  const { planHash: stored, ...rest } = plan;
+  const body = rest as Omit<MintPlan, "planHash">;
+  const recomputed = planHashOf(body);
+  if (stored !== recomputed) refuse(`the plan hash is ${String(stored)}, but the file's bytes hash to ${recomputed}: the file was changed after it was built, or was not written by this tool`);
+  const template = templateOf(plan, descriptor);
+  const lines: string[] = [];
+  const payHash160 = plan.issuerWallet?.payHash160;
+  if (!isHex20(payHash160)) refuse("the plan's issuer wallet has no pay key hash160");
+  if (!isHex32(plan.content?.sha256)) refuse("the plan names no content file hash");
+  if (!plan.parameters || !Array.isArray(plan.boxes) || !Array.isArray(plan.splits) || !plan.root) refuse("the plan lacks its parameters, Boxes, splits or root");
+  if (!Array.isArray(plan.parameters.boxes) || plan.parameters.boxes.length !== plan.boxes.length) refuse("the plan's Box list and its Box records disagree");
+  const boxValue = BigInt(plan.parameters.boxValue);
+
+  // the never-funded root, rebuilt from the file's public facts
+  const root = syntheticRoot(payHash160, BigInt(plan.root.satoshis), plan.root.label);
+  if (root.txid !== plan.root.txid) refuse(`the root coin would be ${root.txid}, the plan names ${plan.root.txid}`);
+  const parents = new Map<string, string>([[root.txid, root.hex]]);
+  let vmChecks = 0;
+  const run = (what: string, txHex: string, parentHex: string[]): { id: string; tx: Transaction } => {
+    if (typeof txHex !== "string" || txHex.length === 0 || txHex.length % 2 !== 0) refuse(`${what}: the plan carries no transaction bytes`);
+    const tx = Transaction.fromHex(txHex);
+    const id = tx.id("hex");
+    const result = verifyInVm(txHex, parentHex);
+    if (!result.success) refuse(`${what} ${id} is REJECTED by the pinned contract in the Script VM: ${result.error}${result.input === null ? "" : ` (input ${result.input})`}`);
+    vmChecks++;
+    return { id, tx };
+  };
+
+  // the splits, in order: the first spends the root, each next the previous split's change
+  let previousSplit: string | null = null;
+  const coins = new Map<string, PlanCoin>();
+  for (const [index, split] of plan.splits.entries()) {
+    const what = `split ${index + 1}`;
+    const expectedInput = index === 0 ? root.txid : previousSplit;
+    if (split.input.txid !== expectedInput) refuse(`${what} spends ${split.input.txid}, not ${index === 0 ? "the root" : `the previous split's change ${previousSplit}`}`);
+    const { id, tx } = run(what, split.txHex!, [parents.get(split.input.txid)!]);
+    if (id !== split.txid) refuse(`${what}: its bytes hash to ${id}, the plan names ${split.txid}`);
+    if (split.txHex!.length / 2 !== split.bytes) refuse(`${what}: the plan says ${split.bytes} bytes, the transaction is ${split.txHex!.length / 2}`);
+    const incoming = index === 0 ? root.satoshis : BigInt(plan.splits[index - 1]!.changeSats);
+    const outgoing = tx.outputs.reduce((sum, output) => sum + satsOf(output), 0n);
+    if (incoming - outgoing !== BigInt(split.feeSats)) refuse(`${what}: the transaction pays ${incoming - outgoing} sats of fee, the plan says ${split.feeSats}`);
+    if (outgoing - BigInt(split.changeSats) !== coinsOf(tx)) refuse(`${what}: the outputs other than the change do not sum to the coins the plan lists`);
+    if (satsOf(tx.outputs[0]) !== BigInt(split.changeSats)) refuse(`${what}: output 0 is not the change the plan names`);
+    previousSplit = id;
+    parents.set(id, split.txHex!);
+    for (let vout = 1; vout <= split.coins; vout++) coins.set(`${id}:${vout}`, coinOf(tx, vout));
+    lines.push(`${what} ${id}: ${split.bytes} bytes, ${split.coins} coins, fee ${split.feeSats} sats - ACCEPTED`);
+  }
+  lines.push(`root ${root.txid} (${plan.root.satoshis} sats, never funded) rebuilt from the plan's public facts`);
+
+  // the moves, Box by Box
+  let moves = 0;
+  const listedCoins: string[] = [];
+  for (const box of plan.boxes) {
+    if (box.boxId !== (descriptor ? descriptor.boxId(box.n) : boxIdOf(plan.collection.collectionId, box.n))) refuse(`Box #${box.n}: boxId ${box.boxId} is not what the collection derives`);
+    if (!Array.isArray(box.keyIds) || box.keyIds.length !== 3 || box.keyIds.some((key) => !isHex32(key))) refuse(`Box #${box.n}: the plan's key IDs are not three 32-byte values`);
+    if (new Set(box.keyIds).size !== 3) refuse(`Box #${box.n}: the three key IDs are not distinct`);
+    if (box.line !== plan.parameters.firstLine + box.n - 1) refuse(`Box #${box.n}: the line index is not firstLine + (n - 1)`);
+    if (!Array.isArray(box.files) || box.files.length === 0) refuse(`Box #${box.n}: the plan lists no files`);
+    const contentRef = toHex(sha256(utf8(manifestJson(plan.collection.collectionId, { n: box.n, label: box.label, files: box.files }))));
+    if (contentRef !== box.contentRef) refuse(`Box #${box.n}: the files listed do not hash to the contentRef the seal carries`);
+    let spent: PlanMove | null = null;
+    for (const move of [box.deposit, box.seal, box.list]) {
+      if (!move) continue;
+      moves++;
+      const what = `Box #${box.n} ${move.action}`;
+      const coin = coins.get(`${move.coin.txid}:${move.coin.vout}`);
+      if (!coin) refuse(`${what}: the fee coin ${move.coin.txid}:${move.coin.vout} is not an output of the plan's splits`);
+      if (coin.satoshis !== move.coin.satoshis) refuse(`${what}: the coin holds ${coin.satoshis} sats, the plan says ${move.coin.satoshis}`);
+      const { id, tx } = run(what, move.txHex!, [parents.get(move.coin.txid)!, ...(spent ? [parents.get(spent.txid!)!] : [])]);
+      if (id !== move.txid) refuse(`${what}: its bytes hash to ${id}, the plan names ${move.txid}`);
+      if (move.txHex!.length / 2 !== move.bytes) refuse(`${what}: the plan says ${move.bytes} bytes, the transaction is ${move.txHex!.length / 2}`);
+      const inputIds = tx.inputs.map((input) => (input.sourceTransaction ? input.sourceTransaction.id("hex") : String(input.sourceTXID)));
+      // input 0 is the coin for a deposit; for an owner move input 0 is the Box and input 1 the coin
+      const expected = spent ? [spent.txid, move.coin.txid] : [move.coin.txid];
+      if (inputIds.join(",") !== expected.join(",")) refuse(`${what}: the transaction spends ${inputIds.join(", ")}, the plan says ${expected.join(", ")}`);
+      const outgoing = tx.outputs.reduce((sum, output) => sum + satsOf(output), 0n);
+      const incoming = BigInt(coin.satoshis) + (spent ? boxValue : 0n);
+      if (incoming - outgoing !== BigInt(move.feeSats)) refuse(`${what}: the transaction pays ${incoming - outgoing} sats of fee, the plan says ${move.feeSats}`);
+      if (move.changeSats !== "1000") refuse(`${what}: the change is not 1,000 sats`);
+      const boxOutput = tx.outputs[0]!;
+      if (satsOf(boxOutput) !== boxValue) refuse(`${what}: the Box output holds ${boxOutput.satoshis} sats, the plan says ${plan.parameters.boxValue}`);
+      let parsed: ReturnType<typeof parseBoxScript>;
+      try { parsed = parseBoxScript(Uint8Array.from(boxOutput.lockingScript.toBinary()), template); } catch (error) { return refuse(`${what}: the output is not a Box script (${(error as Error).message})`); }
+      const recognition = recogniseBox(parsed, template);
+      if (!recognition.official) refuse(`${what}: the Box output is not an official Box: ${recognition.reasons.join("; ")}`);
+      if (parsed.identity.boxId !== box.boxId) refuse(`${what}: the output's boxId is ${parsed.identity.boxId}, the plan says ${box.boxId}`);
+      if (parsed.identity.collectionId !== plan.collection.collectionId) refuse(`${what}: the output's collectionId is not the plan's`);
+      checkState(box, move, parsed.state);
+      if (move.action === "deposit" ? move.signingKeyId !== null : move.signingKeyId === null) refuse(`${what}: the signing key is recorded wrongly`);
+      if (listedCoins.includes(`${move.coin.txid}:${move.coin.vout}`)) refuse(`${what}: the coin ${move.coin.txid}:${move.coin.vout} is spent by two moves`);
+      listedCoins.push(`${move.coin.txid}:${move.coin.vout}`);
+      lines.push(`${what} ${id}: ${move.bytes} bytes, fee ${move.feeSats} sats, owner ${short(move.targetKeyId)} - ACCEPTED`);
+      spent = move;
+      parents.set(id, move.txHex!);
+    }
+    if (spent === null) refuse(`Box #${box.n}: the plan has no deposit`);
+  }
+  if (listedCoins.length !== coins.size) refuse(`the splits made ${coins.size} coins and the moves spent ${listedCoins.length}`);
+  const totals = totalsOf(body);
+  for (const key of Object.keys(totals) as (keyof typeof totals)[]) {
+    if (totals[key] !== plan.totals[key]) refuse(`totals.${key}: the moves sum to ${String(totals[key])}, the plan says ${String(plan.totals[key])}`);
+  }
+  if (plan.totals.moves !== moves) refuse(`the plan says ${String(plan.totals.moves)} moves, there are ${moves}`);
+  lines.push(`${vmChecks} transactions accepted by the pinned contract in the Script VM (artifact md5 ${template.artifactMd5}); the totals are the sums of the moves; plan hash ${stored}`);
+  return { moves, splits: plan.splits.length, boxes: plan.boxes.length, planHash: stored, lines };
+}
+
+/** The sats of every output but the first (the change is output 0). */
+function coinsOf(tx: Transaction): bigint {
+  return tx.outputs.slice(1).reduce((sum, output) => sum + satsOf(output), 0n);
+}
