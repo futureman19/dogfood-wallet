@@ -10,9 +10,8 @@ import { LedgerCrash } from "../../src/boxsv/core/ledger";
 import type { WalletPolicy } from "../../src/boxsv/core/plan";
 import { feeUtxo, verifyInVm } from "../../src/boxsv/core/test-support/chain";
 import { FIXTURE_BOX_ID, artifactText, fixtureHash, loadPinnedTemplate, testKey } from "../../src/boxsv/core/test-support/fixtures";
-import { BoxsvRefused, BoxsvService, type ServiceOptions } from "../src/main/service";
+import { BoxsvRefused, BoxsvService, type FeeInputRequest, type PlanRequest, type ServiceOptions } from "../src/main/service";
 import { workerThreadsFreshContext, type FreshContext } from "../src/main/fresh-context";
-import type { FeeInputRequest, PlanRequest } from "../src/shared/types";
 
 // G2 slice 4: the desktop service under plain Bun (no electron import anywhere in the tested code).
 //
@@ -506,7 +505,8 @@ describe("settings and info", () => {
     const after = service.acknowledgeFirstRun();
     expect(after.firstRunAcknowledgedAt).toMatch(/^\d{4}-/);
     expect(service.settings().firstRunAcknowledgedAt).toBe(after.firstRunAcknowledgedAt);
-    expect(after.backupsCreated).toBe(service.listKeys().filter((k) => k.backup).length);
+    // the settings carry no counter of per-key backups any more: the app runs in wallet mode, where a key has no backup of its own
+    expect(Object.keys(after).sort()).toEqual(["allowBroadcast", "allowBroadcastAt", "broadcastNetwork", "firstRunAcknowledgedAt"]);
     const info = service.info();
     expect(info.broadcast).toBe("never");
     expect(info.collection.kind).toBe("fixture");

@@ -16,10 +16,74 @@ import { ChainError, checkWatchState, isWatchTerminal, startWatch, watchSpend, t
 import { deriveBoxKey, deriveKeyId, type BoxLineMatch, type BoxOwnerOutput } from "../../../src/boxsv/core/derive";
 import type { ArchiveEntry, LineRecord, WalletBoxRecord, WalletPayload } from "../../../src/boxsv/core/wallet-container";
 import type {
-  BackupBoxRequest, BackupDto, BackupVariantName, BoxAction, BoxDto, BoxStateDto, BroadcastDto, ExportedDto, FeeInputRequest, FeeQuoteDto, HistoryEntry,
-  ImportBoxFromChainRequest, ImportBoxRequest, KeyDto, LedgerEntryDto, LedgerStatusDto, PendingMoveDto, PhaseName, PlanDto, PlanRequest, ReceiveRequest, SettingsDto, SignRequest,
+  BackupDto, BackupVariantName, BoxAction, BoxDto, BoxStateDto, BroadcastDto, ExportedDto, FeeQuoteDto, HistoryEntry,
+  ImportBoxFromChainRequest, ImportBoxRequest, KeyDto, LedgerEntryDto, LedgerStatusDto, LineBindingDto, PendingMoveDto, PhaseName, PlanDto, PlanRequest as BridgePlanRequest, SettingsDto, SignRequest as BridgeSignRequest,
   SignedDto, AppInfoDto, WatchDto,
 } from "../shared/types";
+
+export type { LineBindingDto };
+
+// ---- the no-wallet mode's request shapes ------------------------------------------------------------------
+//
+// The service's no-wallet mode (every Box key a key of its own, with a backup of its own and a fee
+// input the caller pastes) is kept for the tests and the tools that open the service without the
+// wallet option. The app never runs it: its bridge (shared/api.ts) carries none of these shapes, and
+// test/per-key-path.test.ts fails if any production file outside this one names them.
+
+/** No-wallet mode: the fee input the caller pastes for one move. In wallet mode a request that brings one is refused. */
+export interface FeeInputRequest {
+  /** The transaction holding the P2PKH output that pays the miner fee, as hex. */
+  fundingTxHex: string;
+  outputIndex: number;
+  /** The WIF private key of that P2PKH output. Used for this call only; never stored. */
+  wif: string;
+  /** The miner-fee quote the owner approved: `rateSats` per `rateBytes` transaction bytes. */
+  rateSats: string;
+  rateBytes: string;
+  /** The highest fee this move may pay. */
+  maxFeeSats: string;
+}
+
+/** No-wallet mode: where the key's backup files are written. */
+export interface BackupTargets {
+  backupPath: string;
+  /** Exactly three paths for the share variants: one file per custodian. */
+  sharePaths?: string[];
+}
+
+/** No-wallet mode: a receive key made here, with the backup the caller names. */
+export interface ReceiveRequest extends BackupTargets {
+  label?: string;
+  variant: BackupVariantName;
+  password?: string;
+}
+
+export interface BackupSource {
+  backupPath: string;
+  password?: string;
+  sharePaths?: string[];
+}
+
+/** No-wallet mode: a new backup of a Box's current key, made from the backup that already restores it. */
+export interface BackupBoxRequest extends BackupTargets {
+  boxId: string;
+  /** Where the current key is recovered from: the backup that already restores it. */
+  source: BackupSource;
+  variant: BackupVariantName;
+  password?: string;
+}
+
+/** The service's plan request: the bridge's, and the pasted fee of the no-wallet mode. */
+export interface PlanRequest extends BridgePlanRequest {
+  fee?: FeeInputRequest;
+}
+
+/** The service's sign request: the bridge's, and the pasted fee and the key-backup password of the no-wallet mode. */
+export interface SignRequest extends BridgeSignRequest {
+  fee?: FeeInputRequest;
+  /** The password of the current key's backup, when that backup is password-sealed. */
+  password?: string;
+}
 import { COLLECTION, loadCollectionTemplate } from "./collection";
 import { checkBeforeSign,feeRefusal } from "./chain-gate";
 import { walkBoxHistory, type ChainWalk } from "./chain-walk";
@@ -155,7 +219,7 @@ export interface WalletReceiveRequest {
 
 /**
  * Wallet mode: every Box the service returns carries, besides BoxDto, where it sits on this wallet's
- * key lines. (desktop/src/shared is not this piece's to change, so the field is declared here.)
+ * key lines (BoxDto.line, declared in shared/types.ts; required here, where wallet mode always sets it).
  */
 export interface WalletBoxDto extends BoxDto {
   line: LineBindingDto | null;
@@ -177,20 +241,6 @@ export interface ServiceWalletStatus extends WalletStatus {
  * Wallet mode: where a Box sits on this wallet's key lines. A Box is `held` only while its current
  * key is K(line, keyIndex) of a line it arrived on; everything else is locked here.
  */
-export interface LineBindingDto {
-  kind: "held" | "left" | "none" | "conflict";
-  /** The key line the Box is on, was on, or whose receive key occurs twice in its history; null for `none`. */
-  line: number | null;
-  /** The on-chain generation at which the Box arrived on that line, as decimal digits; null for `none`. */
-  startGen: string | null;
-  /** held only: on-chain generation − start generation, the key index of the Box's current key. */
-  keyIndex: number | null;
-  /** `locked — this wallet cannot sign for it` while the Box is not held; null while it is. */
-  reason: string | null;
-  /** What the bind found, in one sentence. */
-  detail: string;
-}
-
 /** What wallet mode says of a Box that was not located on this device (no `line`): it cannot be moved until it is imported again at its outpoint. */
 export const BOX_NOT_LOCATED = "it was not located on one of this wallet's key lines on this device: import the Box at its outpoint first";
 
@@ -641,7 +691,6 @@ export class BoxsvService {
   settings(): SettingsDto {
     return {
       firstRunAcknowledgedAt: this.settingsFile.firstRunAcknowledgedAt,
-      backupsCreated: this.registry.keys.filter((k) => k.backup).length,
       allowBroadcast: this.settingsFile.allowBroadcast === true,
       allowBroadcastAt: this.settingsFile.allowBroadcastAt,
       broadcastNetwork: this.chainNetwork,
@@ -1653,26 +1702,37 @@ export class BoxsvService {
    */
   async unlockWallet(password: string): Promise<ServiceWalletStatus> {
     this.live();
-    const wallet = this.needWalletMode();
     await this.fromWallet((store) => store.unlock(password));
+    await this.walletUnlocked();
+    this.event("wallet.unlocked", {});
+    return this.walletStatus();
+  }
+
+  /**
+   * Wallet mode, after the store is unlocked by the app's own wallet step (wallet-lifecycle.ts opens
+   * the same store): the unlock reconcile of unlockWallet (specification 7.2 step 3), with its
+   * refusal. The device's records and the wallet's are brought to agree before anything else; where
+   * they cannot be, the wallet is locked again and the refusal says why.
+   */
+  async walletUnlocked(): Promise<void> {
+    this.live();
+    const wallet = this.needWalletMode();
     try {
       await this.reconcileWithWallet();
     } catch (error) {
       this.lockFor("unlock-refused", wallet);
       throw error;
     }
-    this.event("wallet.unlocked", {});
-    return this.walletStatus();
   }
 
-  /** Wallet mode: locks now (the store zeroes the seed, the key and the data key). The store's idle lock needs no call here: every call that needs the seed is refused while the wallet is locked. */
-  lockWallet(): void {
+  /** Wallet mode: locks now (the store zeroes the seed, the key and the data key). The store's idle lock needs no call here: every call that needs the seed is refused while the wallet is locked. `cause` is what the audit trail says: the owner's lock, or the lock at the end of a setup. */
+  lockWallet(cause: "owner" | "setup" = "owner"): void {
     this.live();
     const wallet = this.needWalletMode();
     // the store tells the listener once when the wallet was open; a wallet that is locked already is only logged here
     const wasOpen = this.withWallet((store) => store.status()).unlocked;
-    this.lockFor("owner", wallet);
-    if (!wasOpen) this.event("wallet.locked", { cause: "owner" });
+    this.lockFor(cause, wallet);
+    if (!wasOpen) this.event("wallet.locked", { cause });
   }
 
   /** Wallet mode: a lock the service asks for, told apart from the store's idle lock in the audit trail. */
@@ -1710,6 +1770,29 @@ export class BoxsvService {
       refuse("STATE", `a backup is restored onto an empty data directory, and this one already holds ${boxes} Box record(s) and ${records} ledger record(s). Nothing was changed: restore into a new data directory.`);
     }
     const payload = await this.fromWallet((store) => store.restoreFrom(backupPath, password));
+    this.writeRestoredWallet(wallet, payload);
+    await this.settleRestoredWallet(payload);
+    return this.walletStatus();
+  }
+
+  /**
+   * Wallet mode, after the app's own restore (wallet-lifecycle.ts opened the same store from the
+   * owner's backup): what restoreWallet does after the store's restore, on what the store holds now.
+   * The wallet's Box records, ledger records and archived bytes are materialised into the data
+   * directory's files, the ledger is opened with its existing crash reconcile, and a record that
+   * reconcile changed is mirrored. Without this the device would hold no copy of the wallet's records,
+   * and its first mirror would write that emptiness into the wallet.
+   */
+  async walletRestored(): Promise<void> {
+    this.live();
+    const wallet = this.needWalletMode();
+    const payload = this.withWallet((store) => store.records());
+    this.writeRestoredWallet(wallet, payload);
+    await this.settleRestoredWallet(payload);
+  }
+
+  /** Wallet mode, at restore: the wallet's records into this data directory, then the ledger opened with its crash reconcile. Never a half-restored wallet: on a failure what was written goes, and so does the device copy the store just made. */
+  private writeRestoredWallet(wallet: WalletStore, payload: Pick<WalletPayload, "registry" | "lines" | "ledger" | "archive">): void {
     const written: string[] = [];
     try {
       this.materialiseWallet(payload, written);
@@ -1728,6 +1811,10 @@ export class BoxsvService {
       const reason = error instanceof BoxsvRefused ? error.message : `the wallet's files could not be written (${(error as Error).message})`;
       refuse(error instanceof BoxsvRefused ? error.code : "IO", `${reason} The wallet file was ${left.length === 0 ? "removed again: no wallet is on this computer" : `NOT removed (${left.join(" ")}): ask for help before restoring again`}.`);
     }
+  }
+
+  /** Wallet mode, at restore: the audit line, and a record the ledger's crash reconcile changed is mirrored into the wallet. */
+  private async settleRestoredWallet(payload: Pick<WalletPayload, "ledger" | "archive">): Promise<void> {
     this.plans.clear();
     this.event("wallet.restored", { boxes: this.registry.boxes.length, ledger: payload.ledger.length, archive: payload.archive.length });
     // the crash reconcile may have changed a record: then the wallet takes what the device holds now
@@ -1736,7 +1823,6 @@ export class BoxsvService {
       this.startMirror();
       await this.mirrorSettled();
     }
-    return this.walletStatus();
   }
 
   /** Wallet mode: where a Box sits on this wallet's key lines; null where it was not located on this device. */
@@ -1993,7 +2079,7 @@ export class BoxsvService {
   }
 
   /** Wallet mode, at restore: writes what the wallet holds into the data directory's files: registry.json with the Box records and the wallet's keys, then the ledger with its archived bytes. */
-  private materialiseWallet(payload: WalletPayload, written: string[]): void {
+  private materialiseWallet(payload: Pick<WalletPayload, "registry" | "lines" | "ledger" | "archive">, written: string[]): void {
     // the wallet's key list is rebuilt from its line map (lineKeysOf): a line record carries no time, so a restored key's createdAt is the time of the restore
     const registry: RegistryFile = { version: 1, boxes: payload.registry.map(storedBoxFromRecord), keys: lineKeysOf(payload.lines, this.now().toISOString()) };
     const registryPath = this.registryPath();
