@@ -92,9 +92,10 @@ funded slice must perform all of them; the rehearsal harness already implements 
   (`MIN_CHANGE_SATS`).
 - Output 0: the Box — `genesisScript(template, boxId, depositState(K(N,0)))`, value `V` (§2.4).
 - Output 1 (if any): P2PKH change to the issuer (`changeHash160`, default the fee input's own address).
-- Size: 37,294–37,296 bytes depending on the change amount's push width (measured by tools/boxsv-mint over
-  201 Boxes, Appendix A; the rehearsal's single deposit was 37,296 bytes,
-  `tools/g3-rehearsal/evidence/2026-12-10-run-1/README.md`).
+- Size: 37,294–37,296 bytes (measured by tools/boxsv-mint over 201 Boxes, Appendix A). The variance is
+  the ECDSA DER length of the P2PKH fee input's unlock (`P2PKH_UNLOCK_BYTES` 107 at its widest; a DER
+  signature is 71 or 72 bytes), the only signed part; the rehearsal's single deposit was 37,296 bytes
+  (`tools/g3-rehearsal/evidence/2026-12-10-run-1/README.md`).
 
 ### 2.2 Seal (the owner signs; `contentRef` goes in)
 
@@ -122,7 +123,8 @@ table), so a list is only worth its fee when the sale is meant.
 
 ### 2.4 Value `V` inside the Box at deposit
 
-The launch contract caps `V` at 2^31−1 sats and requires `V ≥ 1` (G2.md §5; `plan.ts` `MAX_BOX_VALUE`).
+The wallet policy caps `V` at 2^31−1 sats (`plan.ts` `MAX_BOX_VALUE`, a policy the caller may lower;
+the Script's int arithmetic is what bounds any value, G2.md §5) and the Script requires `V ≥ 1` (G2.md §5).
 Fees are never deducted from `V` (ibid.). The rehearsal deposited **1,000 sats** per Box (evidence README
 step 1: output 1,000 sats). The launch value is an **open product question** (§10): the Box's value is
 what a buyer receives inside the Box and what a `withdraw` can later take out; 1.5 BSV is the sale
@@ -204,8 +206,12 @@ The move-fee total without a list equals the estimate of dogfood-wallet issue #4
 (27,608,757 sats = 201 × (37,296 + 100,061)) exactly: the estimate used the rehearsal's steps 1–2 and
 this tool's quotes reproduce them byte for byte. Every Box cost exactly 137,357 sats (deposit + seal) in
 the 201-Box build. The list adds 20,113,668 sats ≈ **0.201 BSV** for 201 Boxes, inside the brief's
-"roughly 0.20 to 0.24 BSV". The 201 signed transactions total 27,607,356 bytes — 1,401 bytes under the
-quoted budgets, which the miner receives.
+"roughly 0.20 to 0.24 BSV". The 402 signed transactions total 27,607,356 bytes — 1,401 bytes under the
+quoted budgets (2 to 7 bytes per move), which the miner receives. Why each seal is 6 to 7 bytes under its
+quote: the fee is quoted on a frame whose change-amount witness int is at its widest (9 bytes,
+`WIDEST_INT` in `build.ts`) and 1,000 sats encodes in 3 bytes, a difference of 6; plus the DER length of
+the P2PKH fee input's signature, 0 or 1 byte. A deposit has no witness int to quote wide: it is 0 to 2
+bytes under its quote, from the DER length alone.
 
 These are fees at the only rate ever measured, 1 sat/byte. The mainnet rate is unverified (§5.3); the
 owner's D12 rule says the checkout fee is dynamic (rate × measured size × moves covered, SKILL.md D12),
@@ -277,7 +283,8 @@ bsv-vault-box issue #42 defines G5 as the mainnet canary: "one box, trivial valu
    **intent hash** (wallet-independent, §7).
 3. **Canary**: a funded run of **Box #1 only**, with trivial value. The funded tool builds and signs
    once, archives the bytes and prints the hash of that file; the owner approves that exact hash
-   (§7). Wait for the deposit to confirm, then the seal; check inclusion, block times and fees
+   (§7). Wait for the deposit to confirm, then the seal (22 to 82 minutes per step on testnet, evidence
+   README; mainnet unmeasured); check inclusion, block times and fees
    actually paid. If the seal is not mined at 1 sat/byte within the owner's patience, stop: the fee
    rate is the knob, not the contract.
 4. **A small batch** (for example Boxes 2–21) with the measured rate, observed through one full
@@ -406,7 +413,8 @@ Nothing here is built; this is the list the funded slice must satisfy before its
    confirmation round. Without it, each Box is sold later by a separate list (same cost, paid when the
    sale is intended) or never.
 2. **Box value `V` at deposit.** The rehearsal used 1,000 sats (201,000 sats for all). The launch
-   contract allows 1 sat to 2^31−1 sats (G2.md §5). A larger `V` is locked inside the Boxes, not a
+   wallet policy caps `V` at 2^31−1 sats (`plan.ts` `MAX_BOX_VALUE`), the Script requires at least 1 sat
+   (G2.md §5). A larger `V` is locked inside the Boxes, not a
    fee; it changes the deposit coin sizes only.
 3. **Does one canary Box go first?** G5 says so (issue #42); this design assumes yes (§6). The cost is
    one more confirmation round (hours); the benefit is bounding every unknown in §5.3 to one Box.
