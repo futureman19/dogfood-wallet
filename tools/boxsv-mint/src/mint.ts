@@ -14,6 +14,8 @@
 //
 // NOTHING IS SENT. There is no broadcast code in this tool; the key that signed stays `signed` in the
 // ledger (never released: the bytes were handed to nobody).
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { LockingScript, Transaction, UnlockingScript } from "@bsv/sdk";
 import { executeGenesis, executeOwnerMove, quoteMove, MIN_CHANGE_SATS, type BoxReceipt, type Funding } from "../../../src/boxsv/core/build";
 import { isHex20, toHex } from "../../../src/boxsv/core/bytes";
@@ -117,6 +119,29 @@ function decided<T>(decision: { ok: true; plan: T } | { ok: false; code: string;
 
 function coinRecord(coin: Coin): PlanMove["coin"] {
   return { txid: coin.txid, vout: coin.vout, satoshis: coin.satoshis.toString() };
+}
+
+/** The marker under `keys/` that names the wallet the ledger was opened with. */
+export const LEDGER_WALLET_FILE = "wallet";
+
+/**
+ * Binds the one-time-key ledger to the wallet it is used with: the first build writes the wallet's
+ * fingerprint (SHA-256 of the wallet file's header: magic, version, salt, IV) under `keys/`; a later open
+ * with another wallet is refused. A one-time key is never signed with by two wallets.
+ */
+function bindLedgerToWallet(workdir: string, fingerprint: string | null): void {
+  if (fingerprint === null) refuse("MINT_WALLET", "the issuer wallet's fingerprint could not be read: the key ledger cannot be bound to it");
+  const file = join(workdir, "keys", LEDGER_WALLET_FILE);
+  if (existsSync(file)) {
+    let stored: unknown;
+    try { stored = JSON.parse(readFileSync(file, "utf8")); } catch { stored = null; }
+    const storedFingerprint = (stored as { fingerprint?: unknown } | null)?.fingerprint;
+    if (storedFingerprint !== fingerprint) {
+      refuse("MINT_LEDGER", `the key ledger in ${join(workdir, "keys")} was opened with another wallet (its marker names fingerprint ${String(storedFingerprint)}, this wallet's is ${fingerprint}): a one-time key is never signed with by two wallets. Use the wallet the ledger was opened with, or a new workdir with a new wallet. Nothing was built`);
+    }
+    return;
+  }
+  writeFileSync(file, `${JSON.stringify({ format: "boxsv-mint-ledger-wallet", version: 1, fingerprint }, null, 2)}\n`, { flag: "wx" });
 }
 
 /**
@@ -236,6 +261,7 @@ export async function runMint(collection: LoadedCollection, content: LoadedConte
 
   // ---- the moves -----------------------------------------------------------------------------------------------
   const ledger = params.mode === "build" ? KeyLedger.open(io.workdir) : null;
+  if (ledger) bindLedgerToWallet(io.workdir, walletFingerprint(io.workdir));
   let coinIndex = 0;
   const takeCoin = (): Coin => {
     const coin = coins[coinIndex++];

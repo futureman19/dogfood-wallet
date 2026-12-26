@@ -2,7 +2,7 @@
 // tool cannot send: its runtime files import no network module, directly or through the wallet core
 // modules they use.
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { PrivateKey } from "@bsv/sdk";
@@ -260,6 +260,11 @@ describe("a one-time key never signs twice", () => {
     try {
       const first = await runCli(buildArgs(dir, [], "1"));
       expect(first.exit).toBe(0);
+      // the ledger is bound to the wallet it was opened with: the marker under keys/ names this wallet's fingerprint
+      const marker = JSON.parse(readFileSync(join(dir, "keys", "wallet"), "utf8")) as { format: string; fingerprint: string };
+      expect(marker.format).toBe("boxsv-mint-ledger-wallet");
+      expect(marker.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+      expect(readPlan(join(dir, "build.json")).issuerWallet.fingerprint).toBe(marker.fingerprint);
       // the plan file is never overwritten: refused before any key is touched
       const second = await runCli(buildArgs(dir, [], "1"));
       expect(second.exit).toBe(1);
@@ -276,6 +281,32 @@ describe("a one-time key never signs twice", () => {
       cleanup();
     }
   });
+
+  test("the ledger refuses another wallet: a one-time key is never signed with by two wallets", async () => {
+    const { dir, cleanup } = await workdir();
+    const other = await workdir();
+    try {
+      const first = await runCli(buildArgs(dir, [], "1-2"));
+      expect(first.exit, first.text).toBe(0);
+      const markerBefore = readFileSync(join(dir, "keys", "wallet"), "utf8");
+      // another disposable wallet's file and password are put in the first workdir, and the plan files removed
+      rmSync(join(dir, "build.json"));
+      rmSync(join(dir, "build.md"));
+      copyFileSync(join(other.dir, "issuer.disposable"), join(dir, "issuer.disposable"));
+      copyFileSync(join(other.dir, "password.txt"), join(dir, "password.txt"));
+      const swapped = await runCli(buildArgs(dir, [], "1-2"));
+      expect(swapped.exit).toBe(1);
+      expect(swapped.text).toContain("MINT_LEDGER");
+      expect(swapped.text).toMatch(/the key ledger in .*keys was opened with another wallet \(its marker names fingerprint [0-9a-f]{64}, this wallet's is [0-9a-f]{64}\): a one-time key is never signed with by two wallets/);
+      expect(swapped.text).toContain("Nothing was built");
+      expect(existsSync(join(dir, "build.json"))).toBe(false);
+      // the marker was not touched: it still names the wallet the ledger was opened with
+      expect(readFileSync(join(dir, "keys", "wallet"), "utf8")).toBe(markerBefore);
+    } finally {
+      cleanup();
+      other.cleanup();
+    }
+  }, 300_000);
 });
 
 describe("there is no way to send", () => {

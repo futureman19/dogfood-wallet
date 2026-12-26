@@ -125,8 +125,10 @@ question** — this format is a proposal.
 - **Every built transaction is checked in the Script VM** against the pinned compiled contract
   (`src/boxsv/core/vm.ts`). A rejection stops the build; the key that signed stays archived, never signed
   again.
-- **A one-time key signs once.** `build` runs once per workdir; a second run is refused by the ledger.
-  Use a new workdir and a new disposable wallet to run again.
+- **A one-time key signs once, for one wallet.** `build` runs once per workdir; a second run is refused
+  by the ledger. The ledger is bound to the wallet it was opened with (a marker under `keys/` names
+  the wallet's fingerprint); another wallet in the same workdir is refused. Use a new workdir and a
+  new disposable wallet to run again.
 - **One coin per move.** Each transaction spends one P2PKH coin of exactly `fee + 1,000` sats (+ the Box
   value for a deposit), made by the split; the change comes back to the issuer.
 - **A plan is never overwritten.** `verify` recomputes the plan hash: one byte changed anywhere and
