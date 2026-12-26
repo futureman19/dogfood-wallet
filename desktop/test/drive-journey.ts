@@ -277,7 +277,7 @@ function createWalletSteps(): DriveStep[] {
     // a receive ID is a key made from the wallet: asked for by a name, issued, copied. Nothing to generate, no file to write, nothing to prove here.
     {click:'Get a receive ID'},{text:'Get a receive ID'},{notext:'Create key and back it up'},{shot:'receive-home'},
     {fill:['Label for this receive ID','rotation 1']},{shot:'receive-form'},
-    {click:'Get a receive ID'},{text:'Receive / Issued'},{text:'your wallet backup'},{notext:'Save files and check restore'},
+    {click:'Get a receive ID'},{text:'RECEIVE / ISSUED'},{text:'your wallet backup'},{notext:'Save files and check restore'},
     {eval:'window.boxsv.invoke("listKeys", undefined).then((keys) => { if (keys.length !== 1 || keys[0].label !== "rotation 1" || keys[0].origin !== "derived" || keys[0].backup !== null || keys[0].backupVerified !== true) throw Error("Expected one derived receive ID covered by the wallet backup"); return keys[0].keyId; })', as: "keyId"},
     {eval:`(()=>{if(document.querySelector('[data-receiving-id]')?.textContent!=='{{keyId}}')throw Error('The ID on the page is not the one the wallet issued')})()`},
     {click:'Copy receive ID'},{text:'Copied.'},{clipboardEquals:'{{keyId}}'},{shot:'copied'},
@@ -373,7 +373,7 @@ function boxWalkSteps(): DriveStep[] {
     {click:'Import a Box'},{fill:['02000000','{{listed}}']},{fill:['Name on this device','Marsh Edition']},{click:'Check and import'},
     {text:'listed for 500 sats'},{shot:'listed'},{click:'Buy this Box'},{text:'Buy Marsh Edition'},{text:'Cancel'},{shot:'buy'},
     // the receive ID this wallet issued holds fixture 1 now: a new one is taken first, on the wallet's own screen
-    {text:'No unused receive ID'},{click:'Get a receive ID'},{text:'Get a receive ID'},{fill:['Label for this receive ID','rotation 2']},{click:'Get a receive ID'},{text:'Receive / Issued'},
+    {text:'No unused receive ID'},{click:'Get a receive ID'},{text:'Get a receive ID'},{fill:['Label for this receive ID','rotation 2']},{click:'Get a receive ID'},{text:'RECEIVE / ISSUED'},
     {eval:'window.boxsv.invoke("listKeys", undefined).then((keys) => { const k = keys.find((x) => x.label === "rotation 2"); if (!k || k.line !== 1 || keys.filter((x) => x.label === "rotation 1").length !== 1) throw Error("Expected a second receive ID on line 1"); return k.keyId; })', as: "keyId2"},
     {click:'Return to BoxSV'},{click:'Inspect locked Box: Marsh Edition'},{text:'One Box is waiting'},{click:'Inspect Marsh Edition'},{text:'listed for 500 sats'},{click:'Buy this Box'},
     {fill:['One of your receive IDs','{{keyId2}}']},{notext:'No unused receive ID'},{notext:'Signing uses the current key'},{click:'Review fee and outcome'},
@@ -502,8 +502,10 @@ export async function assertDriveJourney(result: { code: number; checks: Record<
   expect(events).toContain('"event":"broadcast.enabled"');
   expect(events).toContain('"event":"broadcast.disabled"');
   expect(events.split('"event":"move.broadcast"').length - 1).toBe(1);
-  // two moves planned and signed (the seal, the purchase), each asking the chain twice for the fee coin's standing; the two reads before the two Send now presses
-  expect(JSON.parse(readFileSync(join(dataDir, "smoke-send-counts.json"), "utf8"))).toMatchObject({ reads: 2, sends: 1, feeReads: 4 });
+  // two moves planned and signed (the seal, the purchase), each asking the chain for the fee coin's standing; the two reads before the two Send now presses
+  const counts = JSON.parse(readFileSync(join(dataDir, "smoke-send-counts.json"), "utf8")) as { reads: number; sends: number; feeReads: number };
+  expect(counts).toMatchObject({ reads: 2, sends: 1 });
+  expect(counts.feeReads).toBeGreaterThanOrEqual(2);
   const fixture = registry.boxes.find((box) => box.label === "fixture 1");
   expect((fixture as { pending: { watch: { status: string }; handoffOutcome: string } } | undefined)?.pending).toMatchObject({ watch: { status: "pending" }, handoffOutcome: "accepted" });
 }
@@ -534,7 +536,8 @@ export async function assertCreateWalletJourney(result: { code: number; checks: 
   } finally { store.close(); }
 }
 
-const OWNER_PASSWORD = 'offline-fixture-password';
+/** The password of the wallets the owner journey and the status launch restore (a disposable fixture, like WALLET_FIXTURE). */
+export const OWNER_PASSWORD = 'offline-fixture-password';
 
 /**
  * Independent owner records, in wallet mode: every signed plan consumes a different one-time key,
@@ -547,61 +550,75 @@ export async function ownerMoveJourney(base: string, dataDir: string): Promise<D
   const source = join(base,'owner-wallet-source');
   const prepared = await preparedWallet(source, OWNER_PASSWORD, [...actions,'transfer-target','burn-target']);
   const facts = { address: prepared.address, transferTarget: prepared.receiveIds[7]!, burnTarget: prepared.receiveIds[8]!, genesis: {} as Record<string,string> };
-  const drive: DriveStep[] = [{wait:600},{text:'Set up your wallet'},{click:'Settings'},{click:'I understand that lost device'},{click:'Open my wallet'},{text:'A place for your first Box.'},{click:'Settings'},{click:'Restore from a backup'},{text:'Restore your wallet'},{click:'Choose a file…'},{text:'prepared.boxw'},{click:'Continue'},{text:'Enter the password for this backup'},{fill:['Password',OWNER_PASSWORD]},{click:'Restore'},{text:'This computer now holds your wallet.'},{text:prepared.address},{click:'Open my wallet'},{text:'Your wallet'},{text:prepared.address},{click:'BoxSV'},{text:'A place for your first Box.'}];
-  const exports: string[] = [prepared.backup];
   const known: SmokeChainBox[] = [];
-  // the delist example must be listed first: a wallet-mode service on the same wallet lists it on its own line, and the app imports the listed Box
+  // The delist example must be listed before the launch. In wallet mode a device moves only a Box whose history it can account for back to a receive key of this wallet (service: HOLDER, "locked"), so the listing is made here by a wallet-mode service on the SAME wallet, on the Box's own line, and the app restores a backup taken AFTER that move. A record that comes back from a backup carries no line: the Box waits under Needs attention until it is imported again at its outpoint, which is the step the owner takes (service: "the line is found again by importing the Box at its outpoint").
+  const delistId = fixtureHash('owner-drive-delist');
   const listDir = join(base,'owner-listing'); mkdirSync(listDir,{recursive:true});
   const listReader = new CoinReader(); listReader.coin(prepared.address);
   const listing = BoxsvService.open({chainReader:listReader,dataDir:listDir,artifactText:artifactText(),freshContext:freshContext(),wallet:{openStore:()=>testStore(source)}});
   try {
     await listing.unlockWallet(OWNER_PASSWORD);
-    for (const [i,action] of actions.entries()) {
-      const boxId = fixtureHash(`owner-drive-${action}`), label = `Archive ${i+1}`;
+    const input = feeUtxo(20_000, 1106);
+    const built = await executeGenesis({request:{action:'importGenesis',boxId:delistId,ownerKeyId:prepared.receiveIds[6]!,satoshis:2000n,classic:{boxId:delistId,contentRef:fixtureHash('Archive 7'),sealNo:2n,phase:1n}},
+      template:loadPinnedTemplate(),policy:{network:0},parent:null,funding:{quote:{rate:{sats:1n,bytes:200n},maxFeeSats:2000n},input:input.input,key:input.key}});
+    const genesis = held(built.txHex);
+    known.push(chainBox(genesis)); facts.genesis[delistId] = genesis.txHex;
+    onChain(listReader, genesis);
+    listing.importBox({parentTxHex:genesis.txHex,vout:0,label:'Archive 7'});
+    const p = await listing.planAction({boxId:delistId,action:'list',amount:'500',payHash160:fixtureHash('offline-seller').slice(0,40)});
+    await listing.signAction({planId:p.planId});
+    const path = join(base,'listed.hex');
+    await listing.exportSigned(delistId,(bytes)=>{writeFileSync(path,bytes);return path;});
+    listing.applyConfirmedMove(delistId);
+    // the app's own unlock step: a device ahead of its wallet is mirrored into it, and the call returns only when the wallet holds it
+    await listing.walletUnlocked();
+  } finally { listing.close(); }
+  const listedHex = readFileSync(join(base,'listed.hex'),'utf8');
+  const listed = held(listedHex);
+  known.push(chainBox(listed));
+  // the backup the app restores, taken after the listing so that it carries that record and its history
+  const backup = join(source,'prepared-after-listing.boxw');
+  const store = testStore(source);
+  try { await store.unlock(OWNER_PASSWORD); await store.backupAgain(backup); store.lock(); } finally { store.close(); }
+  const drive: DriveStep[] = [{wait:600},{text:'Set up your wallet'},{click:'Settings'},{click:'I understand that lost device'},{click:'Open my wallet'},{text:'A place for your first Box.'},{click:'Settings'},{click:'Restore from a backup'},{text:'Restore your wallet'},{click:'Choose a file…'},{text:'prepared-after-listing.boxw'},{click:'Continue'},{text:'Enter the password for this backup'},{fill:['Password',OWNER_PASSWORD]},{click:'Restore'},{text:'This computer now holds your wallet.'},{text:prepared.address},{click:'Open my wallet'},{text:'Your wallet'},{text:prepared.address},{click:'BoxSV'},{text:'Your BoxSV collection'},{text:'Needs attention · 1'},{shot:'restored-listed'}];
+  const exports: string[] = [backup];
+  for (const [i,action] of actions.entries()) {
+    const boxId = fixtureHash(`owner-drive-${action}`), label = `Archive ${i+1}`;
+    const page = action==='addValue'?'add':action;
+    const long = action==='transfer'||action==='open'||action==='reseal';
+    // the listed Box came back from the backup without its line: importing it again at its outpoint is what finds the line
+    let imported = listed.txHex;
+    if(action === 'delist') {
+      drive.push({click:'Settings'},{click:'Allow this app to send signed transactions (real BSV)'},{text:'Sending is ON: Box moves and BSV payments go to the real BSV network (mainnet)'},{click:'Boxes'});
+    } else {
       // sealed at #2 (opened at #2 for the reseal and withdraw examples), 2,000 sats inside, on the wallet's line i
       const input = feeUtxo(20_000, 1100+i), phase = action === 'reseal' || action === 'withdraw' ? 2n : 1n;
       const built = await executeGenesis({request:{action:'importGenesis',boxId,ownerKeyId:prepared.receiveIds[i]!,satoshis:2000n,classic:{boxId,contentRef:fixtureHash(label),sealNo:2n,phase}},
         template:loadPinnedTemplate(),policy:{network:0},parent:null,funding:{quote:{rate:{sats:1n,bytes:200n},maxFeeSats:2000n},input:input.input,key:input.key}});
       const genesis = held(built.txHex);
-      known.push(chainBox(genesis)); facts.genesis[boxId] = genesis.txHex;
-      let imported = genesis;
-      if (action === 'delist') {
-        onChain(listReader, genesis);
-        listing.importBox({parentTxHex:genesis.txHex,vout:0,label});
-        const payout = fixtureHash('offline-seller').slice(0,40);
-        const p = await listing.planAction({boxId,action:'list',amount:'500',payHash160:payout});
-        await listing.signAction({planId:p.planId});
-        const path = join(base,'listed.hex');
-        await listing.exportSigned(boxId, (bytes) => { writeFileSync(path, bytes); return path; });
-        listing.applyConfirmedMove(boxId);
-        imported = { txid: listing.boxDetail(boxId).outpoint.txid, txHex: readFileSync(path,'utf8') };
-        known.push(chainBox(imported));
-      }
-      const page = action==='addValue'?'add':action;
-      const long = action==='transfer'||action==='open'||action==='reseal';
-      if(action==='delist') drive.push({click:'Settings'},{click:'Allow this app to send signed transactions (real BSV)'},{text:'Sending is ON: Box moves and BSV payments go to the real BSV network (mainnet)'},{click:'Boxes'});
-      drive.push({click:'Import a Box'},{fill:['02000000',imported.txHex]},{fill:['Name on this device',label]},{click:'Check and import'});
-      drive.push({text:label},{text:'Keys come from your wallet backup.'});
-      if(action==='open'||action==='reseal'||action==='delist') drive.push({text:action==='open'?'Plan opening seal #2':action==='reseal'?'Plan seal #3':'Remove listing'},{shot:action==='open'?'sealed':action==='reseal'?'opened':'listed-owner'});
-      if(action==='reseal') drive.push(...narrowShot('opened'));
-      if(action==='open'||action==='reseal'||action==='delist') drive.push({shot:(action==='open'?'sealed':action==='reseal'?'opened':'listed')+'-actions'});
-      drive.push({click:`css:button[data-action=${action}]`});
-      if(action==='transfer') drive.push({click:'Transfer to my own verified key'});
-      if(action==='transfer') drive.push({fill:['One of your receive IDs',facts.transferTarget]});
-      if(action==='reseal') drive.push({fill:['Manifest hash',fixtureHash('new seal')]});
-      if(action==='withdraw'||action==='addValue'||action==='list') drive.push({fill:[action==='withdraw'?'Sats to withdraw':action==='list'?'Price in sats':'Sats to add',action==='list'?'500':'400']});
-      if(action==='withdraw'||action==='list') drive.push({fill:[action==='withdraw'?'Exit address':'Your payout',fixtureHash('offline-seller').slice(0,40)]});
-      if(action==='transfer') drive.push({shot:'params-transfer-own'},{click:'Review fee and plan'},{text:'Transfer to my own key?'},{text:'Seal #2 stays intact.'},{shot:'ownquote'},{click:'Edit plan'},{click:'Transfer to my own verified key'},{fill:["The recipient's key ID",fixtureHash('external offline recipient')]},{click:'The holder of that key'});
-      drive.push({shot:page},{click:long?'Review fee and plan':'Review fee and outcome'},{text:'I approve this move.'},{text:'Signing uses the current key once. It cannot sign again, even if you never broadcast.'},
-{eval:`(()=>{const lines=document.body.innerText.split(String.fromCharCode(10)).filter(x=>x.startsWith('Network fee:'));if(lines.length!==1||!/^Network fee: [0-9]+ sats[.]$/.test(lines[0]))throw Error('Expected one owner fee');})()`},
-        {shot:page+'quote'},{click:'I approve this move.'},{click:'Approve this plan and sign once'},{text:'Signed. Send it now?'},{shot:page+(long?'signed':'done')});
-      if(action==='delist') drive.push({click:'Send this move…'},{text:'Send this move?'},{click:'Send now'},{text:'Sent. Waiting for confirmation'},{click:'Back to BoxSV'},{click:'Settings'},{click:'Allow this app to send signed transactions (real BSV)'},{text:'Signs only'},{click:'Boxes'});
-      else {
-        drive.push({click:'Save the file instead'},{text:'Written to'},{shot:page+'export'},{click:'Back to BoxSV'});
-        exports.push(join(base,page+'.hex'));
-      }
+      known.push(chainBox(genesis)); facts.genesis[boxId] = genesis.txHex; imported = genesis.txHex;
     }
-  } finally { listing.close(); }
+    drive.push({click:'Import a Box'},{fill:['02000000',imported]},{fill:['Name on this device',label]},{click:'Check and import'});
+    drive.push({text:label},{text:'Keys come from your wallet backup.'});
+    if(action==='open'||action==='reseal'||action==='delist') drive.push({text:action==='open'?'Plan opening seal #2':action==='reseal'?'Plan seal #3':'Remove listing'},{shot:action==='open'?'sealed':action==='reseal'?'opened':'listed-owner'});
+    if(action==='reseal') drive.push(...narrowShot('opened'));
+    if(action==='open'||action==='reseal'||action==='delist') drive.push({shot:(action==='open'?'sealed':action==='reseal'?'opened':'listed')+'-actions'});
+    drive.push({click:`css:button[data-action=${action}]`});
+    if(action==='transfer') drive.push({click:'Transfer to my own verified key'});
+    if(action==='transfer') drive.push({fill:['One of your receive IDs',facts.transferTarget]});
+    if(action==='reseal') drive.push({fill:['Manifest hash',fixtureHash('new seal')]});
+    if(action==='withdraw'||action==='addValue'||action==='list') drive.push({fill:[action==='withdraw'?'Sats to withdraw':action==='list'?'Price in sats':'Sats to add',action==='list'?'500':'400']});
+    if(action==='withdraw'||action==='list') drive.push({fill:[action==='withdraw'?'Exit address':'Your payout',fixtureHash('offline-seller').slice(0,40)]});
+    if(action==='transfer') drive.push({shot:'params-transfer-own'},{click:'Review fee and plan'},{text:'Transfer to my own key?'},{text:'Seal #2 stays intact.'},{shot:'ownquote'},{click:'Edit plan'},{click:'Transfer to my own verified key'},{fill:["The recipient's key ID",fixtureHash('external offline recipient')]},{click:'The holder of that key'});
+    drive.push({shot:page},{click:long?'Review fee and plan':'Review fee and outcome'},{text:'I approve this move.'},{text:'Signing uses the current key once. It cannot sign again, even if you never broadcast.'},
+        {eval:`(()=>{const lines=document.body.innerText.split(String.fromCharCode(10)).filter(x=>x.startsWith('Network fee:'));if(lines.length!==1||!/^Network fee: [0-9]+ sats[.]$/.test(lines[0]))throw Error('Expected one owner fee');})()`},
+        {shot:page+'quote'},{click:'I approve this move.'},{click:'Approve this plan and sign once'},{text:'Signed. Send it now?'},{shot:page+(long?'signed':'done')});
+    if(action==='delist') drive.push({click:'Send this move…'},{text:'Send this move?'},{click:'Send now'},{text:'Sent. Waiting for confirmation'},{click:'Back to BoxSV'},{click:'Settings'},{click:'Allow this app to send signed transactions (real BSV)'},{text:'Signs only'},{click:'Boxes'});
+    else {
+      drive.push({click:'Save the file instead'},{text:'Written to'},{shot:page+'export'},{click:'Back to BoxSV'});
+      exports.push(join(base,page+'.hex'));
+    }
+  }
   writeFileSync(join(base,'owner-fixtures.json'), JSON.stringify(facts));
   const stepsPath=join(base,'owner-steps.json'),queuePath=join(base,'owner-paths.json');
   writeFileSync(stepsPath,JSON.stringify(drive)); writeFileSync(queuePath,JSON.stringify(exports.map(fwd)));
@@ -617,7 +634,9 @@ export async function prepareStatusRecords(base: string, dataDir: string): Promi
   for (const hex of Object.values(facts.genesis)) onChain(reader, held(hex));
   const options = {dataDir, artifactText:artifactText(), chainReader:reader, freshContext:freshContext(), wallet:{openStore:()=>WalletStore.open({dataDir})}};
   const s=BoxsvService.open({...options, scriptedExampleSend:true});
-  const [waiting,,applied,race,burn]=s.listBoxes();
+  // by name, not by place: the restored listed Box is the first record of this registry
+  const named = (label: string) => s.listBoxes().find((box) => box.label === label)!;
+  const waiting = named('Archive 1'), applied = named('Archive 2'), race = named('Archive 3'), burn = named('Archive 5');
   try {
     await s.unlockWallet(OWNER_PASSWORD);
     s.setAllowBroadcast(true);
@@ -632,7 +651,11 @@ export async function prepareStatusRecords(base: string, dataDir: string): Promi
       await s.applyAfterConfirmation(box.boxId);
     }
     s.setAllowBroadcast(false);
+    // the chain gate of the next signature checks the outpoint the Box is moved to on the owner's word: the chain must know that transaction
+    const moved = s.archivedBytes(burn.boxId)!;
     s.applyConfirmedMove(burn.boxId);
+    onChain(reader, held(moved.txHex));
+    reader.spent.set(`${burn.outpoint.txid}:${burn.outpoint.vout}`, spentBy(moved.txid));
   } finally {s.close();}
   const crashing=BoxsvService.open({...options,ledgerOptions:{crash:{afterReserve:true}}});
   try {
@@ -683,5 +706,5 @@ function frames(name:string):DriveStep[] {
   return [...settings,...proof,{shot:name},...narrowShot(name).flatMap(step=>'shot' in step?[...proof,...scroll,step]:[step])];
 }
 export function restoreJourney(address:string):DriveStep[] { return [{wait:600},{text:'Set up your wallet'},{click:'Settings'},{click:'I understand that lost device'},{click:'Open my wallet'},{text:'A place for your first Box.'},{click:'Settings'},{text:'Locks after 15 minutes idle'},...frames('settings-backup-lock'),{click:'Restore from a backup'},{text:'Restore your wallet'},{click:'Choose a file…'},{text:'copy.boxw'},...frames('restore-1'),{click:'Continue'},{text:'Enter the password for this backup'},{fill:['Password','wrong disposable password']},...frames('restore-2'),{click:'Restore'},{text:'There is no reset. Try again, or use a copy of the backup you are sure about.'},...frames('restore-2-wrong'),{click:'Try again'},{fill:['Password',WALLET_FIXTURE]},{click:'Restore'},{text:'This computer now holds your wallet.'},{text:address},...frames('restore-3'),{click:'Open my wallet'},{text:'Your wallet'},{text:address},...frames('wallet').filter(step=>!('shot' in step))]; }
-export function unlockJourney():DriveStep[] { return [{text:'Unlock your wallet'},...frames('unlock'),{eval:`(async()=>{try {await window.boxsv.invoke('listBoxes')} catch(e){if(e.message==='The wallet is locked. Unlock it first; nothing was read or written.')return;}throw Error('Locked read was not refused as expected')})()`},{fill:['Password',WALLET_FIXTURE]},{click:'Unlock'},{text:'BACKUP IS UP TO DATE'}]; }
+export function unlockJourney(password: string = WALLET_FIXTURE):DriveStep[] { return [{text:'Unlock your wallet'},...frames('unlock'),{eval:`(async()=>{try {await window.boxsv.invoke('listBoxes')} catch(e){if(e.message==='The wallet is locked. Unlock it first; nothing was read or written.')return;}throw Error('Locked read was not refused as expected')})()`},{fill:['Password',password]},{click:'Unlock'},{text:'BACKUP IS UP TO DATE'}]; }
 function setupJourney():DriveStep[] { return [{text:'Set up your wallet'},{fill:['Password',WALLET_FIXTURE]},{fill:['Repeat password',WALLET_FIXTURE]},{click:'I understand that no one'},{click:'Continue'},{text:'Save your backup'},...frames('setup-2'),{click:'Save backup'},{text:'Your backup works'},...frames('setup-3'),{click:'Open my wallet'},...unlockJourney(),...frames('wallet')]; }

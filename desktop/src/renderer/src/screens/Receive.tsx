@@ -34,7 +34,7 @@ function Issued({ issued }: { issued: KeyDto }) {
 }
 
 export function Receive() {
-  const { boxesTick, go } = useNav();
+  const { boxesTick, go, refreshBoxes } = useNav();
   const { value: keys } = useLoad(() => api.invoke("listKeys", undefined), [boxesTick]);
   const [label, setLabel] = useState("");
   const [issued, setIssued] = useState<KeyDto | null>(null);
@@ -46,6 +46,8 @@ export function Receive() {
     setError(null);
     try {
       setIssued(await api.invoke("prepareReceive", { label: label.trim() || undefined }));
+      // the list below shows the wallet's records: it must name the ID just issued, not "None yet."
+      refreshBoxes();
       setLabel("");
     } catch (e) {
       setError(e);
