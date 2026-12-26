@@ -359,6 +359,17 @@ Nothing here is built; this is the list the funded slice must satisfy before its
 - That the mint's issuer wallet is the product's `.boxw` container: the dry run uses a disposable
   tool-local wallet. The funded run needs the real issuer wallet with its line map and backups
   (derived-keys-spec.md §4), and a backup drill before the first signature.
+- That the issuer's wallet app can hold the Boxes this path mints. Confirmed by reading the app on
+  main (read-only): it binds a Box only over the owner sequence the **device recorded**
+  (`desktop/src/main/service.ts` `ownerSequenceOf`, used by `bindToLine`; `src/boxsv/core/derive.ts`
+  `matchBoxLine`). A Box imported with an empty history at generation 1 or later has no receive key
+  `K(N,0)` in its sequence, so the verdict is `none` and the Box is `holder: "external"` — locked,
+  "no receive key of this wallet is in the Box's history as this device knows it". The deposit and the
+  seal are made by the mint tool, not by the app, so the app records nothing: **the 201 sealed (and
+  listed) Boxes would show as locked in the issuer's wallet app.** Either the funded mint writes into
+  the issuer's real wallet container (its line map, ledger records for `K(N,0)` and `K(N,1)`, the Box
+  history), or the app implements the spec §3.6 locate-to-genesis walk before binding. Neither exists
+  (§7.11).
 - The Certificates of Authenticity: not built here (`sign-coa` is not built, SKILL.md). Each Box's CoA
   must name the `genesis` txid of its deposit and the boxId (G2.md §7), so CoAs come after the mint.
 - Ordinal sat-ordering behaviour for the Box output (G2.md §5).
@@ -370,7 +381,11 @@ Nothing here is built; this is the list the funded slice must satisfy before its
 - The `boxsv-mint-content/v1` manifest rule (§3): files sorted by path; `bytes`, `path`, `sha256` per file;
   `collectionId` and `number` inside the hash; `label` outside.
 - "At least one file per manifest" as a refusal.
-- Line binding `N = firstLine + (n − 1)`, default `firstLine = 0`, one line per Box in Box order.
+- Line binding `N = firstLine + (n − 1)`, default `firstLine = 0`, one line per Box in Box order,
+  every line inside the wallet app's search window `[walletNextLine, walletNextLine + 1,024)` beyond
+  the wallet's key counter (`--wallet-next-line`, default 0; `desktop/src/main/line-bind.ts`
+  `SEARCH_WINDOW`; spec §3.6). A line outside it is refused (`MINT_LINES`): the app would never find
+  the Box on import.
 - `sellerHash160` of a list defaults to the issuer's own pay-key hash160 (the rehearsal's rule: paid to
   the listing wallet's own address).
 - The seller/issuer payout address is the pay key's; a separate payout address is a flag.

@@ -137,6 +137,8 @@ export interface MintPlan {
     sellerHash160: string | null;
     feeRate: { sats: string; bytes: string };
     firstLine: number;
+    /** The issuer wallet's key counter the lines were checked against (not part of the intent). */
+    walletNextLine: number;
     splitOutputs: number;
     movesPerBox: number;
   };

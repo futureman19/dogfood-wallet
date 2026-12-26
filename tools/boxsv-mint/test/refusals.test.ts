@@ -149,6 +149,41 @@ describe("the refusals of the Boxes and their content", () => {
     }
   });
 
+  test("key lines outside the wallet app's 1,024-line search window are refused: the wallet would never find the Boxes", async () => {
+    const { dir, cleanup } = await workdir();
+    try {
+      // lines 2000 and up are beyond the window [0, 1024) of a wallet whose counter is 0
+      const far = await runCli(planArgs(dir, ["--first-line", "2000"], "1"));
+      expect(far.exit).toBe(1);
+      expect(far.text).toContain("MINT_LINES");
+      expect(far.text).toContain("search window [0, 1024)");
+      expect(far.text).toContain("Nothing was built");
+      // a first line below the wallet's counter is not a line this mint may issue
+      const below = await runCli(planArgs(dir, ["--first-line", "0", "--wallet-next-line", "5"], "1"));
+      expect(below.exit).toBe(1);
+      expect(below.text).toContain("MINT_LINES");
+      // the edge is exact: three Boxes on lines 1022..1024 cross it, 1021..1023 do not
+      const edge = await runCli(planArgs(dir, ["--first-line", "1022"], "1-3"));
+      expect(edge.exit).toBe(1);
+      expect(edge.text).toContain("key lines 1022 to 1024");
+      const inside = await runCli(planArgs(dir, ["--first-line", "1021"], "1-3"));
+      expect(inside.exit, inside.text).toBe(0);
+      expect(readPlan(join(dir, "plan.json")).boxes.map((box) => box.line)).toEqual([1021, 1022, 1023]);
+      expect(readPlan(join(dir, "plan.json")).parameters.walletNextLine).toBe(0);
+      // the real wallet's counter moves the window: lines 5000..5002 are fine for a wallet at 5000
+      const other = await workdir();
+      try {
+        const moved = await runCli(planArgs(other.dir, ["--first-line", "5000", "--wallet-next-line", "5000"], "1-3"));
+        expect(moved.exit, moved.text).toBe(0);
+        expect(readPlan(join(other.dir, "plan.json")).parameters.walletNextLine).toBe(5000);
+      } finally {
+        other.cleanup();
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
   test("a content file made for another collection is refused", async () => {
     const { dir, cleanup } = await workdir();
     const file = scratch("other.json", JSON.stringify({ format: "boxsv-mint-content", version: 1, collection: { collectionId: "55".repeat(32) }, boxes: [{ n: 1, label: "a", files: [{ path: "a", sha256: "53b7f48ba23cbee339ec430e4efa0fdbe44f500ad953af14acaab6169ccc73dd", bytes: 25 }] }] }));

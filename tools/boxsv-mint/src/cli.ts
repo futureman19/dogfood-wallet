@@ -50,7 +50,7 @@ Exit codes: 0 did what it says; 1 stopped, and said where and why; 2 the argumen
 
 class Usage extends Error {}
 
-const FLAGSWithValue = new Set(["--workdir", "--password-file", "--descriptor", "--content", "--boxes", "--from", "--to", "--box-value", "--fee-rate", "--list-price", "--seller-hash160", "--first-line", "--split-outputs", "--plan"]);
+const FLAGSWithValue = new Set(["--workdir", "--password-file", "--descriptor", "--content", "--boxes", "--from", "--to", "--box-value", "--fee-rate", "--list-price", "--seller-hash160", "--first-line", "--wallet-next-line", "--split-outputs", "--plan"]);
 
 interface Args {
   command: string;
@@ -142,7 +142,7 @@ async function run(args: Args, log: (line: string) => void): Promise<{ exit: num
     const workdir = resolve(need(args, "--workdir"));
     const passwordFile = resolve(args.flags.get("--password-file") ?? join(workdir, PASSWORD_FILE));
     const { descriptor, content } = descriptorAndContent(args);
-    const known = new Set(["--workdir", "--password-file", "--descriptor", "--content", "--boxes", "--from", "--to", "--box-value", "--fee-rate", "--list-price", "--seller-hash160", "--first-line", "--split-outputs"]);
+    const known = new Set(["--workdir", "--password-file", "--descriptor", "--content", "--boxes", "--from", "--to", "--box-value", "--fee-rate", "--list-price", "--seller-hash160", "--first-line", "--wallet-next-line", "--split-outputs"]);
     for (const flag of args.flags.keys()) if (!known.has(flag)) throw new Usage(`unknown flag ${flag}`);
     const boxesFlag = args.flags.get("--boxes");
     const from = args.flags.get("--from");
@@ -163,6 +163,9 @@ async function run(args: Args, log: (line: string) => void): Promise<{ exit: num
     const firstLineText = args.flags.get("--first-line");
     const firstLine = firstLineText === undefined ? 0 : Number(firstLineText);
     if (firstLineText !== undefined && !/^\d{1,10}$/.test(firstLineText)) throw new Usage("--first-line must be a whole number");
+    const nextLineText = args.flags.get("--wallet-next-line");
+    const walletNextLine = nextLineText === undefined ? 0 : Number(nextLineText);
+    if (nextLineText !== undefined && !/^\d{1,10}$/.test(nextLineText)) throw new Usage("--wallet-next-line must be a whole number (the issuer wallet's key counter)");
     const splitText = args.flags.get("--split-outputs");
     const splitOutputs = splitText === undefined ? 10_000 : Number(splitText);
     if (splitText !== undefined && !/^[1-9]\d{0,4}$/.test(splitText)) throw new Usage("--split-outputs must be 1..10,000");
@@ -181,7 +184,7 @@ async function run(args: Args, log: (line: string) => void): Promise<{ exit: num
         log(`network 02 is MAINNET. This is a DRY RUN with a disposable, never-funded wallet: nothing is funded, sent or minted, and this tool has no broadcast code.`);
       }
       const plan = await runMint(collection, loadedContent, wallet, {
-        mode: command, boxes, boxValue: wholeSats(args, "--box-value"), listPrice, sellerHash160, feeRate: feeRateOf(args), firstLine, splitOutputs,
+        mode: command, boxes, boxValue: wholeSats(args, "--box-value"), listPrice, sellerHash160, feeRate: feeRateOf(args), firstLine, walletNextLine, splitOutputs,
       }, {
         log, now: () => new Date(), vm: verifyInVm, workdir, descriptorFile: descriptor, descriptorSha256: toHex(sha256(utf8(readFileSync(descriptor, "utf8")))), contentFile: content,
       });

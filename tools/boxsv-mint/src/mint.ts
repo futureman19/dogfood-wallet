@@ -29,7 +29,14 @@ import { PLAN_FORMAT, PLAN_VERSION, intentHashOf, planHashOf, short, totalsOf, t
 import type { OpenedWallet } from "./wallet";
 import { walletFingerprint } from "./wallet";
 
-export type MintCode = "MINT_ARGUMENT" | "MINT_BOXES" | "MINT_CONTENT" | "MINT_POLICY" | "MINT_LEDGER" | "MINT_VM" | "MINT_QUOTE" | "MINT_WALLET";
+export type MintCode = "MINT_ARGUMENT" | "MINT_BOXES" | "MINT_CONTENT" | "MINT_POLICY" | "MINT_LEDGER" | "MINT_LINES" | "MINT_VM" | "MINT_QUOTE" | "MINT_WALLET";
+
+/**
+ * How many key lines beyond its counter the wallet app searches for a Box when it binds one
+ * (desktop/src/main/line-bind.ts SEARCH_WINDOW; derived-keys-spec.md section 3.6, open item Q17). A Box
+ * minted on a line outside the window is a Box the app will never find on import.
+ */
+export const SEARCH_WINDOW = 1_024;
 
 export class MintRefused extends Error {
   readonly code: MintCode;
@@ -56,6 +63,12 @@ export interface MintParameters {
   feeRate: FeeRate;
   /** The issuer wallet's line index of the first Box: Box n sits on line firstLine + (n - 1). */
   firstLine: number;
+  /**
+   * The issuer wallet's key counter (the first line it has not issued; default 0). Every line the mint
+   * uses must lie in [walletNextLine, walletNextLine + SEARCH_WINDOW): the window the wallet app searches
+   * beyond its counter when it binds a Box.
+   */
+  walletNextLine?: number;
   /** Coin outputs per split transaction. */
   splitOutputs: number;
 }
@@ -126,6 +139,13 @@ export async function runMint(collection: LoadedCollection, content: LoadedConte
   if (boxes.length === 0) refuse("MINT_BOXES", "no Box is named");
   for (let i = 1; i < boxes.length; i++) {
     if (boxes[i] === boxes[i - 1]) refuse("MINT_BOXES", `Box #${boxes[i]} is named twice: a Box is minted once. Nothing was built`);
+  }
+  // ---- the key lines: within the window the wallet app searches beyond the wallet's counter -----------------
+  const walletNextLine = params.walletNextLine ?? 0;
+  if (!Number.isInteger(walletNextLine) || walletNextLine < 0 || walletNextLine > 0x1_0000_0000) refuse("MINT_ARGUMENT", "--wallet-next-line must be the wallet's key counter: an integer from 0 to 2^32");
+  const lastLine = params.firstLine + boxes.length - 1;
+  if (params.firstLine < walletNextLine || lastLine >= walletNextLine + SEARCH_WINDOW) {
+    refuse("MINT_LINES", `the Boxes would sit on key lines ${params.firstLine} to ${lastLine}, outside the wallet app's search window [${walletNextLine}, ${walletNextLine + SEARCH_WINDOW}) beyond the wallet's key counter: on import the wallet would never find them. Use --first-line inside the window, or --wallet-next-line for the wallet's real key counter. Nothing was built`);
   }
   if (content.document.collection.collectionId !== collection.collectionId) {
     refuse("MINT_CONTENT", `the content file was made for collection ${content.document.collection.collectionId}, the descriptor names ${collection.collectionId} (${collection.name})`);
@@ -318,7 +338,7 @@ export async function runMint(collection: LoadedCollection, content: LoadedConte
     issuerWallet: { kind: "disposable-dry-run", payHash160: wallet.hash160, address: wallet.address, fingerprint: walletFingerprint(io.workdir) ?? "unknown" },
     parameters: {
       boxes, boxValue: params.boxValue.toString(), listPrice: params.listPrice === null ? null : params.listPrice.toString(), sellerHash160,
-      feeRate: { sats: params.feeRate.sats.toString(), bytes: params.feeRate.bytes.toString() }, firstLine: params.firstLine, splitOutputs: params.splitOutputs, movesPerBox,
+      feeRate: { sats: params.feeRate.sats.toString(), bytes: params.feeRate.bytes.toString() }, firstLine: params.firstLine, walletNextLine, splitOutputs: params.splitOutputs, movesPerBox,
     },
     root: { ...coinRecord(root), label: "root" },
     splits, boxes: planBoxes,

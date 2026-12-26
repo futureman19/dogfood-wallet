@@ -24,6 +24,7 @@ import { verifyInVm } from "../../../src/boxsv/core/vm";
 import { syntheticRoot } from "./coins";
 import { manifestJson } from "./content";
 import { ARTIFACT_FILE, artifactText, boxIdOf, type LoadedCollection } from "./descriptor";
+import { SEARCH_WINDOW } from "./mint";
 import { PLAN_FORMAT, PLAN_VERSION, intentHashOf, planHashOf, short, totalsOf, type MintPlan, type PlanBox, type PlanCoin, type PlanMove } from "./planfile";
 
 export class VerifyRefused extends Error {
@@ -163,6 +164,7 @@ export function verifyPlan(planText: string, descriptor: LoadedCollection | null
     if (!Array.isArray(box.keyIds) || box.keyIds.length !== 3 || box.keyIds.some((key) => !isHex32(key))) refuse(`Box #${box.n}: the plan's key IDs are not three 32-byte values`);
     if (new Set(box.keyIds).size !== 3) refuse(`Box #${box.n}: the three key IDs are not distinct`);
     if (box.line !== plan.parameters.firstLine + box.n - 1) refuse(`Box #${box.n}: the line index is not firstLine + (n - 1)`);
+    if (box.line < plan.parameters.walletNextLine || box.line >= plan.parameters.walletNextLine + SEARCH_WINDOW) refuse(`Box #${box.n}: key line ${box.line} is outside the wallet app's search window [${plan.parameters.walletNextLine}, ${plan.parameters.walletNextLine + SEARCH_WINDOW})`);
     if (!Array.isArray(box.files) || box.files.length === 0) refuse(`Box #${box.n}: the plan lists no files`);
     const contentRef = toHex(sha256(utf8(manifestJson(plan.collection.collectionId, { n: box.n, label: box.label, files: box.files }))));
     if (contentRef !== box.contentRef) refuse(`Box #${box.n}: the files listed do not hash to the contentRef the seal carries`);

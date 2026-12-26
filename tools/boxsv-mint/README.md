@@ -70,7 +70,8 @@ bun run tools/boxsv-mint/src/cli.ts verify --plan <dir>/build.json [--descriptor
 | `--fee-rate` | sats per byte, `1` or `sats/bytes`. Required: only 1 sat/byte was ever measured |
 | `--list-price` | when given, a list move per Box at this price in sats, paid to the issuer's own address |
 | `--seller-hash160` | another payout address for the list (default: the issuer wallet's) |
-| `--first-line` | the issuer wallet's key line of the first Box (default 0; Box n sits on line `firstLine + n − 1`) |
+| `--first-line` | the issuer wallet's key line of the first Box (default 0; Box n sits on line `firstLine + n − 1`). Every line must be inside the wallet app's search window `[--wallet-next-line, +1,024)`, or the mint is refused: the app would never find the Boxes |
+| `--wallet-next-line` | the issuer wallet's key counter, the first line it has not issued (default 0) |
 | `--split-outputs` | coin outputs per split transaction (default: all in one) |
 | `--password-file` | the wallet's password file (default `<workdir>/password.txt`) |
 
@@ -139,6 +140,12 @@ question** — this format is a proposal.
   file it wrote, and the owner approves that exact value; `build` prints both here to show the rule.
 - **Mainnet**: a network-02 descriptor is dry-run like any other, and the tool says it is a dry run on
   mainnet. It reads no real issuer key; the issuer identity key never enters this tool.
+- **Lines the wallet app can find.** The wallet app binds a Box by trying every key line it issued and
+  the 1,024 lines beyond its counter. The tool refuses a `--first-line` outside that window. Note the
+  larger gap: the app binds only over the owner sequence the *device* recorded, and this tool (not the
+  app) makes the deposit and the seal, so the Boxes this path mints would show as **locked** in the
+  issuer's wallet app until the funded mint writes into the real wallet container or the app walks the
+  chain to genesis (DESIGN.md §8, §7.11).
 
 ## Tests
 
@@ -164,4 +171,6 @@ Typecheck: `bunx tsc -p tools/boxsv-mint/tsconfig.json` (also part of `bun run t
 Dry run only. No mainnet descriptor exists. Miner policy, relay policy, fee rate and timing on mainnet
 are unverified. There is no funded path. The disposable wallet is not a backup format. Certificates of
 Authenticity are not built. The dry run performs none of the chain reads the protocol demands before a
-real signature; the funded slice must (DESIGN.md §7).
+real signature; the funded slice must (DESIGN.md §7). The issuer's wallet app would show the minted
+Boxes as locked until the funded mint writes into the real wallet container or the app walks the chain
+to genesis (DESIGN.md §8).
