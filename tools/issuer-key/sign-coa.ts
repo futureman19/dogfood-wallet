@@ -1,4 +1,5 @@
-import { accessSync, closeSync, constants, existsSync, fstatSync, fsyncSync, lstatSync, openSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import type { BigIntStats } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import type { PrivateKey } from "@bsv/sdk";
@@ -189,19 +190,51 @@ function pause(ms: number): void {
 /** What the path held when the removal stopped. */
 type Removal = "removed" | "gone" | "held" | "replaced";
 
+/** How the file this run wrote is recognised afterwards: the inode it got, its change and modification time in nanoseconds, and its size. */
+interface Identity {
+  dev: bigint;
+  ino: bigint;
+  ctimeNs: bigint;
+  mtimeNs: bigint;
+  size: bigint;
+}
+
+function identityOf(stat: BigIntStats): Identity {
+  return { dev: stat.dev, ino: stat.ino, ctimeNs: stat.ctimeNs, mtimeNs: stat.mtimeNs, size: stat.size };
+}
+
+function sameFile(stat: BigIntStats, id: Identity): boolean {
+  return stat.dev === id.dev && stat.ino === id.ino && stat.ctimeNs === id.ctimeNs && stat.mtimeNs === id.mtimeNs && stat.size === id.size;
+}
+
+/**
+ * Whether the file at the path holds the start of this run's bundle. Reading it may fail when a scanner
+ * holds it without sharing; then the metadata alone decides, so the answer is "yes".
+ */
+function prefixOfBundle(path: string, size: bigint, bytes: Buffer): boolean {
+  try {
+    return readFileSync(path).equals(bytes.subarray(0, Number(size)));
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Removes the file this run created. A scanner or indexer may hold a fresh file for a moment on Windows
- * (EPERM or EBUSY), so it tries a few times with short pauses. Before EVERY attempt the path is checked
- * to be that file (same device and inode): a file that vanished meanwhile is "gone"; a file that took the
- * path during a pause is a "replaced" one and is never touched. The check and the unlink are two calls,
- * so a swap in the instant between them is outside what a path-based API can prevent.
+ * (EPERM or EBUSY), so it tries a few times with short pauses. Before EVERY attempt the path must still
+ * hold that file. Device and inode alone do not say so: a replacement created right after the original
+ * vanished can take the freed inode back (inode reuse, common on Linux), so the change and modification
+ * times (nanoseconds) and the size are compared too, and the content when the file can be read, which
+ * must be the start of the bundle. Any difference is a "replaced" file, and it is never touched; a path
+ * that vanished is "gone". The check and the unlink are two calls, so a swap in the instant between them
+ * is outside what a path-based API can prevent.
  */
-function removeCreated(path: string, created: { dev: bigint; ino: bigint }, unlink: SignOptions["unlink"]): Removal {
+function removeCreated(path: string, id: Identity, bytes: Buffer, unlink: SignOptions["unlink"]): Removal {
   const attempt = unlink ?? unlinkSync;
   for (let tries = 0; tries < 4; tries++) {
     const now = lstatSync(path, { bigint: true, throwIfNoEntry: false });
     if (now === undefined) return "gone";
-    if (now.dev !== created.dev || now.ino !== created.ino) return "replaced";
+    if (!now.isFile() || !sameFile(now, id) || !prefixOfBundle(path, now.size, bytes)) return "replaced";
     try {
       attempt(path);
       return "removed";
@@ -212,6 +245,15 @@ function removeCreated(path: string, created: { dev: bigint; ino: bigint }, unli
     }
   }
   return "held";
+}
+
+/** After a failed write: what the path holds, and whether the file this run created could be removed. */
+function cleanup(path: string, created: { dev: bigint; ino: bigint }, bytes: Buffer, unlink: SignOptions["unlink"]): Removal {
+  const now = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  if (now === undefined) return "gone";
+  // A replacement may already sit there (swapped during the write), possibly on the reused inode: the content tells.
+  if (!now.isFile() || now.dev !== created.dev || now.ino !== created.ino || !prefixOfBundle(path, now.size, bytes)) return "replaced";
+  return removeCreated(path, identityOf(now), bytes, unlink);
 }
 
 /** Exclusive creation (never overwrites); a failure after the file exists removes only the file this run created. */
@@ -233,8 +275,8 @@ function writeExclusive(path: string, bytes: Buffer, options: SignOptions): void
       closeSync(fd);
     }
   } catch (error) {
-    // Only a file this run created is removed, and only while it is still that file (removeCreated checks).
-    const removal: Removal = created === undefined ? "gone" : removeCreated(path, created, options.unlink);
+    // Only the file this run created is removed, and only while the path still holds it (cleanup checks).
+    const removal = created === undefined ? "gone" : cleanup(path, created, bytes, options.unlink);
     if (removal === "held") {
       throw new Refusal(`Failed: ${path} could not be written completely and the partial file could not be removed. Delete ${path} yourself before running again.`);
     }
