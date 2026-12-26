@@ -1,6 +1,6 @@
-import { closeSync, existsSync, fstatSync, fsyncSync, lstatSync, openSync, unlinkSync, writeFileSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, fstatSync, fsyncSync, lstatSync, openSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import type { PrivateKey } from "@bsv/sdk";
 import { canonicalJson } from "../../src/boxsv/core/bytes";
 import { COA_ALG, CoaError, issueCoa, validateCoa, verifyCoa, type CertificateOfAuthenticity, type CoaDocument, type CoaIdentity } from "../../src/boxsv/core/coa";
@@ -80,8 +80,9 @@ const PLACEHOLDER_SIGNATURE = `${"A".repeat(87)}=`;
 /**
  * Reads the record and the public part of the identity and refuses, with nothing signed, when the record
  * is not mainnet (unless allowed), when its issuer ID is not the identity's, or when a Box could not be a
- * certificate. Also refuses an output path that exists, so the password is never asked for a run that
- * cannot succeed. `summary` is the one line to print before the password prompt.
+ * certificate. Also refuses an output path whose folder does not exist or is not writable, and one that
+ * exists already, so the password is never asked for a run that cannot succeed. `summary` is the one line
+ * to print before the password prompt.
  */
 export function prepareSigning(recordPath: string, identityPath: string, outPath: string, allowNonMainnet = false): Prepared {
   let record: MintRecord;
@@ -110,8 +111,19 @@ export function prepareSigning(recordPath: string, identityPath: string, outPath
     }
   }
   const target = resolve(outPath);
+  // The folder must exist and take a file, so the password is never asked for a run that cannot write.
+  if (!isUsableFolder(dirname(target))) throw new Refusal(`Refused: the folder of the output file does not exist or is not writable: ${dirname(target)}. Nothing was signed.`);
   if (existsSync(target)) throw new Refusal(`Refused: ${target} already exists. Nothing was signed, nothing was overwritten.`);
   return { record, identityPath, pubkey: identity.pubkey, issuerId: identity.issuerId, documents, outPath: target, summary: aboutToSign(record, documents.length, identity.issuerId, target) };
+}
+
+/** An existing folder the process may write to. */
+function isUsableFolder(path: string): boolean {
+  try {
+    return statSync(path).isDirectory() && (accessSync(path, constants.W_OK), true);
+  } catch {
+    return false;
+  }
 }
 
 /**

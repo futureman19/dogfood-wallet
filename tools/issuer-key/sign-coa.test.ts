@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, chmodSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PrivateKey, Utils } from "@bsv/sdk";
@@ -318,6 +318,31 @@ describe("sign-coa: every refusal comes before the password, or leaves nothing b
     const line = await expectRefused(sign(never(), other()), /^Refused: the mint record is not valid: the record has an unknown field \(\d+ characters\)\.$/, never(), "other.json");
     expect(line).toBe(`Refused: the mint record is not valid: the record has an unknown field (${forged.length} characters).`);
     expect(/[\u0000-\u001f\u007f-\u009f]/.test(line)).toBe(false);
+  }, 20000);
+
+  test("an output folder that does not exist, or cannot take a file, is refused before the password", async () => {
+    const sentence = (folder: string) => new RegExp(`^Refused: the folder of the output file does not exist or is not writable: ${folder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\. Nothing was signed\\.$`);
+    // no such folder
+    await expectRefused(["sign-coa", recordPath, "--identity", identityPath, "--out", join(dir, "no-such-folder", "certificates.json")], sentence(resolve(dir, "no-such-folder")), join(dir, "no-such-folder", "certificates.json"));
+    // the parent is a file, not a folder
+    await expectRefused(["sign-coa", recordPath, "--identity", identityPath, "--out", join(recordPath, "certificates.json")], sentence(recordPath), join(recordPath, "certificates.json"));
+    // a folder the process may not write to (where the platform honours the mode: not a Windows directory's read-only bit)
+    const locked = scratch("locked");
+    mkdirSync(locked);
+    chmodSync(locked, 0o500);
+    try {
+      let writable = true;
+      try { accessSync(locked, constants.W_OK); } catch { writable = false; }
+      const out = join(locked, "certificates.json");
+      if (writable) {
+        expect((await cli(["sign-coa", recordPath, "--identity", identityPath, "--out", out])).status).toBe(0);
+        expectFolder("locked");
+      } else {
+        await expectRefused(["sign-coa", recordPath, "--identity", identityPath, "--out", out], sentence(locked), out, "locked");
+      }
+    } finally {
+      chmodSync(locked, 0o700);
+    }
   }, 20000);
 
   test("a missing record or an unreadable identity file is refused before the password", async () => {
