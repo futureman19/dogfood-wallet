@@ -49,12 +49,22 @@ async function cli(args: string[], answer = password) {
   const { run } = await import("./issuer-key");
   const lines: string[] = [];
   const prompts: string[] = [];
+  // lines and prompts in the order they happened, so a test can prove what the owner saw before typing
+  const events: { kind: "line" | "prompt"; text: string }[] = [];
   const status = await run(args, async prompt => {
     prompts.push(prompt);
+    events.push({ kind: "prompt", text: prompt });
     return Buffer.from(answer);
-  }, line => lines.push(line));
-  return { status, lines, prompts };
+  }, line => {
+    lines.push(line);
+    events.push({ kind: "line", text: line });
+  });
+  return { status, lines, prompts, events };
 }
+
+/** The one line the owner reads before he types his password. */
+const summary = (out: string, count = 3, name = "BoxSV Country", network = "mainnet") =>
+  `About to sign ${count} certificate${count === 1 ? "" : "s"} for "${name}" (${network}, issuer ID ${issuerId.slice(0, 8)}...) into ${resolve(out)}`;
 
 /** A scratch path inside the temporary folder. */
 const scratch = (name: string) => join(dir, name);
@@ -87,11 +97,14 @@ describe("sign-coa: the round trip", () => {
     const result = await cli(sign(out()));
     const file = readFileSync(out());
     const digest = createHash("sha256").update(file).digest("hex");
-    expect(result).toEqual({
-      status: 0,
-      prompts: ["Password: "],
-      lines: [`Signed 3 certificates`, `Issuer ID: ${issuerId}`, `Collection ID: ${record.collection.collectionId}`, `Output: ${resolve(out())}`, `SHA-256: ${digest}`],
-    });
+    const printed = [`Signed 3 certificates`, `Issuer ID: ${issuerId}`, `Collection ID: ${record.collection.collectionId}`, `Output: ${resolve(out())}`, `SHA-256: ${digest}`];
+    expect(result).toEqual({ status: 0, prompts: ["Password: "], lines: [summary(out()), ...printed], events: expect.any(Array) });
+    // what the owner sees, in order: the summary line, then the password prompt, then the five result lines
+    expect(result.events).toEqual([
+      { kind: "line", text: summary(out()) },
+      { kind: "prompt", text: "Password: " },
+      ...printed.map((text): { kind: "line"; text: string } => ({ kind: "line", text })),
+    ]);
     expect(file.toString("utf8").endsWith("\n")).toBe(true);
     const bundle: CertificateBundle = JSON.parse(file.toString("utf8"));
     expect(Object.keys(bundle)).toEqual(["format", "issuerPubkey", "issuerId", "collectionId", "createdAt", "certificates"]);
@@ -123,6 +136,28 @@ describe("sign-coa: the round trip", () => {
     expectFolder("again.json", "certificates.json");
   }, 20000);
 
+  test("the summary line comes before the password prompt and is public data only", async () => {
+    const target = scratch("shown.json");
+    const result = await cli(sign(target));
+    expect(result.events.slice(0, 2)).toEqual([{ kind: "line", text: summary(target) }, { kind: "prompt", text: "Password: " }]);
+    // the name, the count, the network, a short issuer ID and the output path: nothing else
+    expect(result.lines[0]).toMatch(/^About to sign 3 certificates for "BoxSV Country" \(mainnet, issuer ID [0-9a-f]{8}\.\.\.\) into .*shown\.json$/);
+    expect(result.lines[0]).toContain(issuerId.slice(0, 8));
+    expect(result.lines[0]).not.toContain(issuerId.slice(8, 16));
+    expect(result.lines[0]).not.toContain(pubkey);
+    expect(result.lines[0]).not.toContain(password);
+    // a non-mainnet record names its network instead of mainnet
+    const testnet = scratch("testnet-record.json");
+    const other = fixtureRecord(issuerId, { size: 1, network: "01", name: "Genesis (testnet rehearsal)" });
+    writeFileSync(testnet, fixtureJson(other));
+    const allowed = await cli(sign(scratch("testnet-shown.json"), testnet, "--allow-non-mainnet"));
+    expect(allowed.lines[0]).toBe(summary(scratch("testnet-shown.json"), 1, "Genesis (testnet rehearsal)", "network 01"));
+    // a refusal never shows the summary: nothing is about to be signed
+    const refused = await cli(sign(target));
+    expect(refused.events.map(event => event.kind)).toEqual(["line"]);
+    expectFolder("shown.json", "testnet-record.json", "testnet-shown.json");
+  }, 20000);
+
   test("the identity file is byte-identical before and after sign-coa", async () => {
     const before = readFileSync(identityPath);
     const statBefore = statSync(identityPath, { bigint: true });
@@ -142,6 +177,8 @@ describe("sign-coa: the round trip", () => {
     const target = scratch("public.json");
     const result = await cli(sign(target));
     expect(result.status).toBe(0);
+    // the summary line is printed too, so it is searched as well
+    expect(result.lines[0]).toBe(summary(target));
     const file = readFileSync(target);
     const text = file.toString("utf8");
     const printed = result.lines.join("\n");
@@ -168,15 +205,15 @@ describe("sign-coa: the round trip", () => {
     expectFolder("public.json");
   }, 20000);
 
-  test("everything printed is public data: the count, the two IDs, the path and the SHA-256, nothing else", async () => {
+  test("everything printed is public data: the summary line, then the count, the two IDs, the path and the SHA-256, nothing else", async () => {
     const target = scratch("printed.json");
     const result = await cli(sign(target));
     expect(result.prompts).toEqual(["Password: "]);
-    expect(result.lines.map(line => line.replace(/[0-9a-f]{64}/g, "<hex>").replace(/^Output: .*$/, "Output: <path>"))).toEqual([
-      "Signed 3 certificates", "Issuer ID: <hex>", "Collection ID: <hex>", "Output: <path>", "SHA-256: <hex>",
+    expect(result.lines.map(line => line.replace(/[0-9a-f]{64}/g, "<hex>").replace(/^Output: .*$/, "Output: <path>").replace(/^About to sign .* into .*$/, "About to sign <what> into <path>"))).toEqual([
+      "About to sign <what> into <path>", "Signed 3 certificates", "Issuer ID: <hex>", "Collection ID: <hex>", "Output: <path>", "SHA-256: <hex>",
     ]);
     // the SHA-256 printed is the file's
-    expect(result.lines[4]).toBe(`SHA-256: ${createHash("sha256").update(readFileSync(target)).digest("hex")}`);
+    expect(result.lines[5]).toBe(`SHA-256: ${createHash("sha256").update(readFileSync(target)).digest("hex")}`);
     expect(result.lines.every(line => !line.includes(password))).toBe(true);
     expectFolder("printed.json");
   }, 20000);
@@ -238,8 +275,9 @@ describe("sign-coa: every refusal comes before the password, or leaves nothing b
     const target = scratch("testnet.json");
     const result = await cli(sign(target, other(), "--allow-non-mainnet"));
     expect(result.status).toBe(0);
-    expect(result.lines[0]).toBe("Signed 3 certificates");
-    expect(result.lines[2]).toBe(`Collection ID: ${testnet.collection.collectionId}`);
+    expect(result.lines[0]).toBe(summary(target, 3, "Genesis (testnet rehearsal)", "network 01"));
+    expect(result.lines[1]).toBe("Signed 3 certificates");
+    expect(result.lines[3]).toBe(`Collection ID: ${testnet.collection.collectionId}`);
     expect(JSON.parse(readFileSync(target, "utf8")).certificates).toHaveLength(3);
     expectFolder("other.json", "testnet.json");
   }, 20000);
@@ -264,7 +302,8 @@ describe("sign-coa: every refusal comes before the password, or leaves nothing b
     expect(result).toEqual({
       status: 1,
       prompts: ["Password: "],
-      lines: ["Authentication failed: wrong password or damaged identity file. Nothing was signed, nothing was written."],
+      lines: [summary(never()), "Authentication failed: wrong password or damaged identity file. Nothing was signed, nothing was written."],
+      events: expect.any(Array),
     });
     expect(existsSync(never())).toBe(false);
     // and an empty one
@@ -277,7 +316,7 @@ describe("sign-coa: every refusal comes before the password, or leaves nothing b
     const existing = scratch("existing.json");
     writeFileSync(existing, "preserve this");
     const result = await cli(sign(existing));
-    expect(result).toEqual({ status: 1, prompts: [], lines: [`Refused: ${resolve(existing)} already exists. Nothing was signed, nothing was overwritten.`] });
+    expect(result).toEqual({ status: 1, prompts: [], lines: [`Refused: ${resolve(existing)} already exists. Nothing was signed, nothing was overwritten.`], events: expect.any(Array) });
     expect(readFileSync(existing, "utf8")).toBe("preserve this");
     rmSync(existing);
     const { run } = await import("./issuer-key");
@@ -287,7 +326,8 @@ describe("sign-coa: every refusal comes before the password, or leaves nothing b
       return Buffer.from(password);
     }, line => lines.push(line));
     expect(status).toBe(1);
-    expect(lines).toEqual([`Refused: ${resolve(existing)} appeared meanwhile. Nothing was written, nothing was overwritten.`]);
+    // the owner saw the summary line first; then the file that arrived was refused
+    expect(lines).toEqual([summary(existing), `Refused: ${resolve(existing)} appeared meanwhile. Nothing was written, nothing was overwritten.`]);
     expect(readFileSync(existing, "utf8")).toBe("arrived meanwhile");
     rmSync(existing);
     expectFolder();
@@ -375,7 +415,7 @@ describe("sign-coa: every refusal comes before the password, or leaves nothing b
       ["sign-coa", recordPath, "--identity", "--out", never()],
     ];
     for (const args of cases) {
-      expect(await cli(args)).toEqual({ status: 1, prompts: [], lines: [USAGE] });
+      expect(await cli(args)).toEqual({ status: 1, prompts: [], lines: [USAGE], events: expect.any(Array) });
     }
     expect(existsSync(never())).toBe(false);
     expectFolder();

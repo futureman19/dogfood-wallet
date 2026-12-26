@@ -45,6 +45,19 @@ export interface Prepared {
   issuerId: string;
   documents: CoaDocument[];
   outPath: string;
+  /** One public line, printed before the password prompt: what the owner is about to sign. */
+  summary: string;
+}
+
+/** Record text on its way to a terminal: no control character (C0, DEL, C1) can act on the screen. */
+export function plain(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+}
+
+/** The line the owner reads before he types his password: the collection, the count, the network, the issuer ID (short) and the output path. */
+export function aboutToSign(record: MintRecord, count: number, issuerId: string, outPath: string): string {
+  const network = record.collection.network === MAINNET ? "mainnet" : `network ${record.collection.network}`;
+  return `About to sign ${count} certificate${count === 1 ? "" : "s"} for "${plain(record.collection.name)}" (${network}, issuer ID ${issuerId.slice(0, 8)}...) into ${outPath}`;
 }
 
 export type Issue = (document: CoaDocument, key: PrivateKey, identity: CoaIdentity) => CertificateOfAuthenticity;
@@ -66,7 +79,7 @@ const PLACEHOLDER_SIGNATURE = `${"A".repeat(87)}=`;
  * Reads the record and the public part of the identity and refuses, with nothing signed, when the record
  * is not mainnet (unless allowed), when its issuer ID is not the identity's, or when a Box could not be a
  * certificate. Also refuses an output path that exists, so the password is never asked for a run that
- * cannot succeed.
+ * cannot succeed. `summary` is the one line to print before the password prompt.
  */
 export function prepareSigning(recordPath: string, identityPath: string, outPath: string, allowNonMainnet = false): Prepared {
   let record: MintRecord;
@@ -96,7 +109,7 @@ export function prepareSigning(recordPath: string, identityPath: string, outPath
   }
   const target = resolve(outPath);
   if (existsSync(target)) throw new Refusal(`Refused: ${target} already exists. Nothing was signed, nothing was overwritten.`);
-  return { record, identityPath, pubkey: identity.pubkey, issuerId: identity.issuerId, documents, outPath: target };
+  return { record, identityPath, pubkey: identity.pubkey, issuerId: identity.issuerId, documents, outPath: target, summary: aboutToSign(record, documents.length, identity.issuerId, target) };
 }
 
 /**

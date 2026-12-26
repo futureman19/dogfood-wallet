@@ -105,9 +105,10 @@ export async function run(args: string[], ask = hidden, print: (line: string) =>
       print(issuerId);
       print(path);
     } else if (command === "sign-coa") {
-      // Everything public is checked first; the password is asked only for a run that can succeed.
+      // Everything public is checked first and shown to the owner; the password is asked only for a run that can succeed.
       const { record, identity, out, allowNonMainnet } = signArgs(args.slice(1));
       const prepared = prepareSigning(record, identity, out, allowNonMainnet);
+      print(prepared.summary);
       password = await ask("Password: ");
       const signed = signAndWrite(prepared, password);
       print(`Signed ${signed.count} certificate${signed.count === 1 ? "" : "s"}`);
