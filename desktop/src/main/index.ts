@@ -12,6 +12,7 @@ import { ARTIFACT_FILE } from "./collection";
 import { workerThreadsFreshContext } from "./fresh-context";
 import { BoxsvRefused, BoxsvService, type ExportWriter } from "./service";
 import { drive, type DriveStep } from "./smoke-drive";
+import { offlineFetchFor } from "./smoke-chain";
 import { initialRules, applyRule } from '../shared/safety';
 import { renameSync } from 'node:fs';
 
@@ -26,6 +27,13 @@ import { renameSync } from 'node:fs';
 // service's injected reader, and only inside the four explicit owner actions (import by transaction
 // id, switch broadcasting on or off, broadcast, check a broadcast move). Nothing polls, and the
 // renderer cannot reach any network itself.
+//
+// The app's ONE wallet store (wallet-lifecycle.ts) is the BoxSV service's too: the service is opened
+// in WALLET MODE on it (owner decision D20). Box keys are derived from the wallet's seed, a Box move's
+// fee is paid from the wallet's own confirmed BSV (the chain is asked for its coins when a move is
+// planned), and the chain is checked before every owner signature. The wallet's own steps (unlock,
+// restore, lock) call the service's part of them, so the device's records and the wallet's are
+// brought to agree at every unlock and every restore.
 //
 // The data directory is never assumed: BOXSV_DATA_DIR wins; a packaged app uses Electron's userData;
 // a development run uses desktop/.data-dev; the --smoke run REFUSES to start without BOXSV_DATA_DIR
@@ -116,6 +124,11 @@ function publicError(error: unknown): { code: string; message: string } {
 
 let service: BoxsvService | null = null;
 let lifecycle: ReturnType<typeof openWalletLifecycle>;
+/** The service for the wallet's own steps (wallet-lifecycle.ts hooks). It is opened right after the lifecycle, before any step can run. */
+const boxService = (): BoxsvService => {
+  if (!service) throw new BoxsvRefused("STATE", "the wallet is not open");
+  return service;
+};
 let chosenFolder: string | null = null;
 let backupDestination:string|null=null, restoreSource:string|null=null;
 let mainWindow: BrowserWindow | null = null;
@@ -212,11 +225,11 @@ async function dispatch(method: ApiMethod, payload: unknown): Promise<unknown> {
       return;
     }
     case "prepareReceive": return service.prepareReceive(payload as ApiMap["prepareReceive"]["req"]);
-    case "backupBox": return service.backupBox(payload as ApiMap["backupBox"]["req"]);
     case "planAction": return service.planAction(payload as ApiMap["planAction"]["req"]);
     case "signAction": {
+      // wallet mode: the plan carries its funding (the wallet's own coin); a pasted fee or a key-backup password is not a request the bridge can make
       const p = payload as ApiMap["signAction"]["req"];
-      return service.signAction({ planId: p.planId, fee: p.fee, password: p.password });
+      return service.signAction({ planId: p.planId });
     }
     case "exportSigned": {
       const box = service.boxDetail((payload as ApiMap["exportSigned"]["req"]).boxId);
@@ -347,19 +360,12 @@ function installExportWriter(): void {
  * over automatically: the owner is told what it means and decides (the core's forensic option).
  */
 function openWallet(dataDir: string): BoxsvService {
-  // Constructing the reader opens nothing: it sends only when one of the four chain actions runs. The
-  // --smoke run is offline by construction: its reader has no fetch at all, so no chain can be reached
-  // from it even by mistake.
-  // (a plain function is cast: the fetch TYPE also carries a `preconnect` property this stub never uses)
+  // Constructing the reader opens nothing: it sends only when one of the chain actions runs. The
+  // --smoke run is offline by construction: its reader answers from one scripted file and has no
+  // network at all, so no chain can be reached from it even by mistake.
+  // (a plain function is cast: the fetch TYPE also carries a `preconnect` property the stub never uses)
   const APP_NETWORK: WocNetwork = 'main';
-  const offlineFetch = (async (url: string, init?: RequestInit) => {
-    const answer = join(dataDir, 'smoke-chain-answer.json');
-    if (SMOKE && init?.method === 'GET' && existsSync(answer)) {
-      const {txid, hex} = JSON.parse(readFileSync(answer, 'utf8'));
-      if (/^[a-f0-9]{64}$/.test(txid) && String(url).endsWith(`/v1/bsv/main/tx/${txid}/hex`)) return new Response(hex);
-    }
-    throw new Error("the smoke run has no network: nothing is asked of any chain");
-  }) as unknown as typeof fetch;
+  const offlineFetch = offlineFetchFor(dataDir) as unknown as typeof fetch;
   const chainReader = new WocReader({ network: APP_NETWORK, ...(SMOKE ? { fetchFn: offlineFetch } : {}) });
   const rehearsal: Partial<import('./service').ServiceOptions> = {};
   if (SMOKE && process.env.BOXSV_SMOKE_DRIVE && existsSync(join(dataDir,'smoke-chain-answer.json'))) {
@@ -393,12 +399,11 @@ function openWallet(dataDir: string): BoxsvService {
       } catch { throw new ChainError('BROADCAST_REJECTED','Unexpected smoke handoff'); }
     };
   }
-  const base = {
-    dataDir, artifactText: artifactText(), freshContext: workerThreadsFreshContext(join(__dirname, "fresh-context-worker.js")),
-    chainReader, ...rehearsal,
-  };
+  // WALLET MODE on the app's ONE wallet store (wallet-lifecycle.ts opened it on this data directory
+  // before this function ran): both opens below name the same store, the normal one and the reopen
+  // after the owner took over an abandoned ledger lock.
   try {
-    return BoxsvService.open(base);
+    return BoxsvService.open({ dataDir, artifactText: artifactText(), freshContext: workerThreadsFreshContext(join(__dirname, "fresh-context-worker.js")), wallet: { openStore: () => lifecycle.wallet }, chainReader, ...rehearsal });
   } catch (error) {
     if (!(error instanceof BoxsvRefused) || error.code !== "LEDGER_HELD" || SMOKE) throw error;
     const choice = dialog.showMessageBoxSync({
@@ -411,7 +416,7 @@ function openWallet(dataDir: string): BoxsvService {
       detail: `${error.message}\n\nTake it over ONLY when no other Dogfood BoxSV Wallet process is open on this data directory. A reservation that was interrupted is burned and quarantined on opening; nothing is re-signed.`,
     });
     if (choice !== 1) throw new BoxsvRefused("LEDGER_HELD", "the owner declined to take over the ledger lock");
-    return BoxsvService.open({ ...base, ledgerOptions: { takeOverAbandonedLock: true } });
+    return BoxsvService.open({ dataDir, artifactText: artifactText(), freshContext: workerThreadsFreshContext(join(__dirname, "fresh-context-worker.js")), wallet: { openStore: () => lifecycle.wallet }, chainReader, ...rehearsal, ledgerOptions: { takeOverAbandonedLock: true } });
   }
 }
 
@@ -518,9 +523,12 @@ if (!gotLock) {
     hardenSession();
     installIpc();
     if (startupFailed) throw new BoxsvRefused("STATE", startupFailed);
-    service = openWallet(dataDir);
-    lifecycle = openWalletLifecycle(dataDir, () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('boxsv:locked'); }, () => powerMonitor.getSystemIdleTime());
+    // the app's ONE wallet store first (wallet-lifecycle.ts); the BoxSV service is then opened in wallet mode on it.
+    // The wallet's own steps call the service's part of them: the unlock reconcile, the restore's
+    // materialisation, and the lock's audit line. (openWalletLifecycle's last argument is the hooks.)
+    lifecycle = openWalletLifecycle(dataDir, () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('boxsv:locked'); }, () => powerMonitor.getSystemIdleTime(), { unlocked: () => boxService().walletUnlocked(), restored: () => boxService().walletRestored(), lock: (cause) => boxService().lockWallet(cause) });
     onScreenLock(powerMonitor, () => lifecycle.lock());
+    service = openWallet(dataDir);
     mainWindow = createWindow();
     installExportWriter();
     if (SMOKE) await smoke();

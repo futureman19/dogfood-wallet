@@ -1,12 +1,16 @@
-# Dogfood BoxSV Wallet - desktop app (G2 slice 4)
+# Dogfood BoxSV Wallet - desktop app
 
-An Electron + React shell around the BoxSV wallet core in `src/boxsv/core`. It creates your keys,
-writes encrypted backups, plans and signs Box transactions and exports the signed bytes to a file
-you choose. **By default it never broadcasts and never contacts a network service.** One switch in
-Settings - off until you turn it on - lets it send an EXPORTED signed transaction to the BSV **test**
-network, and two explicit owner actions read the chain through WhatsOnChain (test): importing a Box by
-`txid:vout` and checking a move this app broadcast. Nothing is asked or sent otherwise, nothing is
-asked in the background, and nothing is ever sent to mainnet.
+An Electron + React shell around the BoxSV wallet core in `src/boxsv/core`, in **wallet mode** (owner
+decision D20, one backup for everything): the app holds your ONE wallet, every Box key is derived on
+this device from that wallet's seed, and the wallet's ONE backup - made at setup and proven by a real
+restore - covers the money and every Box key. The app plans and signs Box transactions with the
+network fee paid from the wallet's own confirmed BSV (never from the Box), and exports the signed
+bytes to a file you choose. **By default it never broadcasts.** One switch in Settings - off until
+you turn it on - lets it send an EXPORTED signed transaction to the BSV **main** network, only when
+you press Send now. The chain is read through WhatsOnChain (main) only for what the owner is doing:
+the wallet's confirmed coins when a move is planned, one check before every owner signature, importing
+a Box by `txid:vout`, the standing of the Box before a send, and checking a move this app sent.
+Nothing is asked in the background. Real BSV only (mainnet, owner decision of 2026-12-23).
 
 This build recognises the network-0 **fixture** collection only. It is a reference wallet for the
 protocol, not a product for real Boxes.
@@ -15,18 +19,18 @@ protocol, not a product for real Boxes.
 
 | Rule | Where it lives |
 | --- | --- |
-| Buyer-held keys: created locally, one-time; no server, no BoxSV account | `service.prepareReceive` (fresh Lamport key per receive) |
-| "Lost device + lost backup = locked forever. There is no reset and no 12-word recovery." - at first run and before the first backup | `renderer/screens/FirstRun.tsx`, `renderer/screens/BackupFlow.tsx` |
-| A Box cannot move until its current key has a **verified** backup (restore proof in a fresh context) | `service.signAction` refuses `NO_BACKUP`; `service.backupBox`, `service.prepareReceive` set `backupVerified` only after `FreshContext.prove` |
-| Backup + restore check is ONE flow (one password prompt + one confirmation) | `BackupFlow`: choose kind -> password -> save dialogs -> write -> restore check -> verified |
-| A key ID is shown for receiving only after its key has a verified backup | `service.prepareReceive` returns the key only after the proof; the receive key exists nowhere before |
-| Nothing is broadcast unless the owner turns that on: Settings, **off by default**, BSV test network only; then only EXPORTED bytes, once per move, and only when the owner presses Broadcast | `service.setAllowBroadcast` (persisted in `settings.json`, read back as ON only for exactly `true`), `service.broadcastSigned` (refuses `BROADCAST` while off, `STATE` for bytes that were not exported, `BROADCAST` for a move already sent); `renderer/screens/SettingsScreen.tsx` |
+| Buyer-held keys: derived on this device from the wallet's own seed, one key line per Box, one-time; no server, no BoxSV account | `service.prepareReceive` (the wallet's next key line; the key carries `origin: derived`); owner decision D20 |
+| "Lost device + lost backup = locked forever. There is no reset and no 12-word recovery." - at first run | `LOST_WARNING` in `renderer/ui.tsx`, shown by `renderer/screens/FirstRun.tsx` |
+| One backup for everything: a Box key has no backup of its own, and a Box moves only while the wallet is open | `service.backupBox` refuses in wallet mode (`STATE`: "this wallet keeps one backup for everything: a Box key is covered by the wallet backup and has no backup of its own. Back the wallet up instead."); the bridge has no `backupBox` method; plan and sign refuse `WALLET_LOCKED` while the wallet is locked |
+| A backup is proven before it takes its name: written under a temporary name, read back from disk, opened with the owner's password as this wallet, then renamed into place | `wallet-store.ts` (`create` for the first backup, `backupAgain` for a later one); `renderer/screens/WalletFiles.tsx` |
+| A receive ID is issued only by an open wallet, whose backup was proven at setup or at restore; the ID is a key of that wallet and is written into the wallet file before the call returns | `service.prepareReceive` -> `wallet.receiveId` (`wallet-store.ts`); owner decision D19 |
+| Nothing is broadcast unless the owner turns that on: Settings, **off by default**, BSV main network only; then only EXPORTED bytes, once per move, and only when the owner presses Send now | `service.setAllowBroadcast` (persisted in `settings.json`, read back as ON only for exactly `true`), `service.sendNow` (refuses `BROADCAST` while off, `STATE` for bytes that were not exported, `BROADCAST` for a move already sent); `renderer/screens/SettingsScreen.tsx` |
 | A one-time key that signed is never used again - whatever the chain then did | the ledger (unchanged): `released` stays `released`; no method re-signs |
 | The chain is read only when the owner asks: importing by `txid:vout`, or checking a broadcast move. Nothing polls | `service.importBoxFromChain`, `service.applyAfterConfirmation`; the reader is injected (`src/boxsv/woc.ts`) and every chain action is refused (`CHAIN`) without one |
-| The chain decides a broadcast move. Applied only from a transaction with the needed confirmations that carries the planned successor Box; spent by ANOTHER transaction = `raced` = lost, explained, with no retry anywhere | core `chain.ts` (`watchSpend`, pure) through `service.applyAfterConfirmation`; a lost Box refuses `LOST` for plan, sign, broadcast, apply and backup |
+| The chain decides a broadcast move. Applied only from a transaction with the needed confirmations that carries the planned successor Box; spent by ANOTHER transaction = `raced` = lost, explained, with no retry anywhere | core `chain.ts` (`watchSpend`, pure) through `service.applyAfterConfirmation`; a lost Box refuses `LOST` for plan, sign, send and apply |
 | What the chain answers is never trusted on its word: bytes must hash to the id they claim; an answer that cannot be read decides nothing | core `chain.ts` (`parseChainTransaction`, fail-closed steps); `src/boxsv/woc.ts` (redirects are errors, a broadcast is sent once and never retried) |
 | Ledger discipline is surfaced, never "retried": reserve before the secret opens, archive exact bytes before release, a reservation without bytes is burned -> quarantine | core `ledger.ts` through `service.signAction`; `renderer/screens/Ledger.tsx` has no retry button |
-| 2-of-3 shares: the default restores WITHOUT the password; password AND 2 custodians (sealed shares) is an explicit choice | `BackupFlow` variant list; "Two of your three people together can recover this Box - choose people you would trust with the Box itself." |
+| A wallet backup opens with the owner's password only: the two-of-three share form is not built (`SHARE_FORM_NOT_BUILT`); the per-Box share flow left the app with the per-key path | `wallet-store.ts`; `test/per-key-path.test.ts` keeps `BackupFlow` and its share sentences out of `desktop/src` |
 
 ## Architecture
 
@@ -34,22 +38,34 @@ protocol, not a product for real Boxes.
 desktop/
   src/main/        Electron main process
     index.ts         lifecycle, single-instance lock, one BrowserWindow, IPC whitelist, dialogs, --smoke;
-                     wires the one chain reader (src/boxsv/woc.ts, WhatsOnChain test) into the service
+                     wires the one chain reader (src/boxsv/woc.ts, WhatsOnChain main) into the service
+                     and opens it in WALLET MODE on the app's one wallet store, at both opens (the
+                     normal one and the take-over-the-lock reopen)
     service.ts       THE wallet service. No electron import: it takes the data directory as a parameter
     collection.ts    the pinned collection (network-0 fixture) and its compiled-template artifact
     fresh-context.ts       the restore proof: a worker_threads Worker that restores from the files on disk
     fresh-context-worker.ts  the worker entry; its only import is the core's backup module
-    wallet-store.ts   the wallet store (BUILT, NOT WIRED INTO THE APP YET): the one encrypted wallet file
-                      on this device, the unlocked session and the key counter; no electron import. See
-                      "The wallet store" below
+    wallet-store.ts   the wallet store: the one encrypted wallet file on this device, the unlocked
+                      session and the key counter; no electron import. See "The wallet in the app"
+    wallet-lifecycle.ts  the ONE owner of the store on the data directory: setup, unlock, lock (idle,
+                      owner, close), backup again, restore; tells the BoxSV service when the wallet is
+                      open, restored or locked
+    smoke-chain.ts   the --smoke run's chain: one scripted file in the temporary data directory, no network
   src/preload/index.ts   contextBridge: exposes exactly one function, window.boxsv.invoke(method, payload)
   src/shared/       the typed bridge contract (api.ts) and the public DTOs (types.ts) both sides share
-  src/renderer/     React (no framework, no assets): FirstRun, Boxes, BoxDetail, ActionFlow, BackupFlow/Receive, Ledger, Settings
-  test/service.test.ts  the service under plain Bun with a temp data dir and the core's fixture helpers
+  src/renderer/     React (no framework, no assets): FirstRun, the wallet screens (WalletSetup,
+                    WalletHome, WalletFiles), Boxes, BoxDetail, ActionFlow, Receive, SendTicket, Ledger,
+                    Settings, the agents and safety screens
+  test/service.test.ts  the service's NO-wallet mode under plain Bun with a temp data dir and the core's fixture helpers
+  test/service-wallet.test.ts  the service in wallet mode over a SCRIPTED reader: derived keys, the fee from the wallet's own coin, the chain gate
+  test/wallet-lifecycle.test.ts the lifecycle's own calls with a fake store
+  test/wallet-mode-app.test.ts  the APP PATH: the lifecycle's hooks into the service (adoption at unlock and at restore, the locks)
+  test/offline-chain.test.ts   the service on the app's wiring over the --smoke chain's offline reader
+  test/per-key-path.test.ts    source gate: nothing under desktop/src names the per-key path outside the service's no-wallet mode
   test/wallet-store.test.ts       the wallet store under plain Bun, in temp dirs only
   test/wallet-store-gate.test.ts  source gate: only test files can reach the store's speed-for-tests option, and the open session keeps no password
-  test/chain.test.ts    the chain layer in the service over a SCRIPTED reader: import by id, the broadcast
-                        switch, broadcast once, the watch step by step, raced and evicted. Offline
+  test/chain.test.ts    the chain layer in the service's no-wallet mode over a SCRIPTED reader: import by
+                        id, the broadcast switch, send once, the watch step by step, raced and evicted. Offline
   test/smoke.test.ts    the launch smoke test (opt-in: BOXSV_SMOKE=1 after `bun run build`)
   test/drive.test.ts    the end-to-end UI drive (same opt-in); the journey is in drive-journey.ts
   test/drive-journey.ts the owner journey both drives run: the development build and the packaged exe
@@ -62,31 +78,54 @@ machine and `src/boxsv/woc.ts` the WhatsOnChain adapter (both described in `src/
 
 Flow of a move: **plan** (`planAction`: parses the Box script with `state.ts`, checks it against the
 pinned template, builds the move with `plan.ts`, quotes the fee in sats + bytes with `quoteMove`;
-signs nothing, touches no ledger) -> **sign** (`signAction`: refuses without a verified backup, with a
-pending move, with an external holder, when the outpoint changed, when the key already has a ledger
-record, or above the quoted fee; restores the key from the backup material; reserve -> build ->
-archive the exact signed bytes) -> **export** (`exportSigned`: the bytes are written to a file the
-owner chose, read back and compared, and only then the ledger record is released) -> the owner
-broadcasts elsewhere, or - with the switch on - presses Broadcast (`broadcastSigned`: the archived
-exported bytes are sent once, and the move gets a watch record) -> **apply**: the owner's own
+signs nothing, touches no ledger) -> **sign** (`signAction`: refuses while the wallet is locked, with
+a pending move, with an external holder, when the outpoint changed, or when the key already has a
+ledger record; derives the key from the open wallet; checks the chain once - the Box's output known,
+with 6 confirmations, unspent, under this wallet's key - and only then reserve -> build -> archive
+the exact signed bytes) -> **export** (`exportSigned`: the bytes are written to a file the owner
+chose, read back and compared, and only then the ledger record is released) -> the owner broadcasts
+elsewhere, or - with the switch on - presses Send now (`sendNow`: the Box's standing is read once
+more, the archived exported bytes are sent once, and the move gets a watch record) -> **apply**: the owner's own
 confirmation (`applyConfirmedMove`: records the new outpoint and key; signs nothing) or, for a move
 this app sent, **follow** (`applyAfterConfirmation`: one step of the core's watch, per press).
 
-The chain is read in exactly two places, both on an explicit owner action: `importBoxFromChain`
-(`txid:vout`: one read-only lookup, then exactly the import path of the hex import - the bytes must
-hash to that id, the script must be an official Box) and `applyAfterConfirmation`. The switch is
+In wallet mode the plan quotes the fee from the wallet's own confirmed coins under the service's fee
+policy (a pasted fee and its transaction are refused), and the chain is read only on an owner action:
+`planAction` (the wallet's coins), `signAction` (one gate before the owner's signature),
+`importBoxFromChain` (`txid:vout`: one read-only lookup, then exactly the import path of the hex
+import - the bytes must hash to that id, the script must be an official Box), `sendNow` and
+`applyAfterConfirmation`. Nothing polls. The switch is
 `setAllowBroadcast`: one boolean in `settings.json`, off unless the file says exactly `true`; turning
 it on sends nothing. A signed move shows one status line: **Not broadcast** / **Broadcast: waiting for
 confirmation** / **Applied** / **Problem** (with the sentence that says what the chain showed).
 
 The intent id is `intent-<plan digest>`: the same plan can never be signed twice, by construction.
 
-### The wallet store (built, not wired into the app yet)
+### The wallet in the app (wallet mode)
 
-`src/main/wallet-store.ts` is the module that will own the wallet of owner decision D20 (one backup
-for everything): the ONE encrypted wallet file on this device (`wallet.boxw`, the `.boxw` container of
-`src/boxsv/core/wallet-container.ts`), the unlocked session and the key counter. `service.ts` does not
-use it yet, so nothing in this section changes what the app does today; wiring it is a later slice.
+`src/main/wallet-store.ts` owns the wallet of owner decision D20 (one backup for everything): the ONE
+encrypted wallet file on this device (`wallet.boxw`, the `.boxw` container of
+`src/boxsv/core/wallet-container.ts`), the unlocked session and the key counter. `wallet-lifecycle.ts`
+is its one owner on the data directory, and `index.ts` opens the BoxSV service on that same store -
+`BoxsvService.open({ ..., wallet: { openStore: () => lifecycle.wallet } })` at both opens, the normal
+one and the take-over-the-lock reopen - so the app never runs a second store on the same files.
+RULING 25 of dogfood-wallet#4 (the service's wallet mode built but asleep) ended here.
+
+What wallet mode changes in the service (`service.ts`):
+
+- A receive ID is the wallet's next key line (`origin: derived`, covered by the wallet backup). The
+  per-key path is refused: `backupBox` answers that the wallet keeps one backup for everything, and a
+  plan takes no pasted fee.
+- A move's fee input is chosen from the wallet's own confirmed BSV under the service's fee policy,
+  never from the Box. With too little confirmed BSV the plan refuses and nothing is signed.
+- Before every owner signature the chain gate runs once (`chain-gate.ts`). A one-time key signs once.
+- At unlock and at restore the device and the wallet are reconciled: a wallet with no Box mirror
+  adopts the device's records (`wallet.boxes-adopted`), a device ahead of its wallet is mirrored, and
+  no key is derived again for a generation that was already used.
+- Box moves wait behind the unlock flow: while the wallet is locked or missing, plan and sign refuse
+  and the screens show the wallet's own sentences.
+- The service's NO-wallet mode stays for tests and tools. In `desktop/` only `test/chain.test.ts` and
+  `test/service.test.ts` open the service without a wallet (`test/per-key-path.test.ts` names them).
 
 - Two files under the data directory: `wallet.boxw`, sealed under the owner's password, and
   `wallet-store.json`, a PUBLIC record with no secret in it (where the last backup was saved and at
@@ -106,7 +145,7 @@ use it yet, so nothing in this section changes what the app does today; wiring i
 - `erase()` removes the wallet file and the public record from this computer, only while unlocked,
   and touches no backup anywhere.
 - One error class, `WalletStoreError`, with a code; the container's own errors are mapped, never
-  leaked. Refusals the service will show: `WRONG_PASSWORD`, `PASSWORD_TOO_SHORT`, `PROOF_FAILED`,
+  leaked. Refusals the service shows (as `WALLET`, or `WALLET_LOCKED` for `LOCKED`): `WRONG_PASSWORD`, `PASSWORD_TOO_SHORT`, `PROOF_FAILED`,
   `STALE_CONTAINER`, `SHARE_FORM_NOT_BUILT`, `BACKUP_NOT_SAVED` (the new backup did not prove out and
   never took the target's name), `RECORD_BEHIND` (the wallet file or the backup is saved and the public
   record could not follow), `LOCKED`, `WALLET_EXISTS`, `WALLET_NONE`.
@@ -121,24 +160,30 @@ use it yet, so nothing in this section changes what the app does today; wiring i
   every response (`default-src 'self'`, no remote script, style, frame, object or connection; the
   development server adds only what Vite's refresh needs). New windows, navigation, redirects and
   webviews are denied; every permission request is denied.
-- **Main process**: the service is the only code that touches keys, the registry and the ledger. A
-  password or WIF lives in main-process memory for the duration of one call; it is never written to
-  disk, never put in an event or a log, and the renderer only ever receives public data (key IDs,
-  states, paths, refusal messages).
-- **On disk** the data directory holds exactly `registry.json`, `settings.json`, `events.jsonl` and
-  the key ledger under `keys/` (one record per key that was reserved, plus the archived signed bytes
-  of each signature). A private key is never written by this app: the only durable form of a Lamport
-  key is the encrypted backup the owner wrote to a path they chose. Files are written atomically
-  (temp file, fsync, rename) with mode 0600.
+- **Main process**: the service and the wallet store are the only code that touches keys, the
+  registry and the ledger. The owner's password lives in main-process memory for the duration of one
+  call; the open session keeps the file's data key, not the password, and zeroes it at lock. A
+  password is never written to disk, never put in an event or a log, and the renderer only ever
+  receives public data (key IDs, states, paths, refusal messages).
+- **On disk** the data directory holds `wallet.boxw` (sealed under the owner's password),
+  `wallet-store.json` (public: no secret), `registry.json`, `settings.json`, `events.jsonl` and the
+  key ledger under `keys/` (one record per key that was reserved, plus the archived signed bytes of
+  each signature). A Box key is never written as a key anywhere: each is derived when it is needed
+  from the wallet's seed, which exists in clear only inside an open session. Files are written
+  atomically (temp file, fsync, rename) with mode 0600.
 - **One process per ledger**: a single-instance lock; a lock left inside the ledger's critical section
   by a crashed process is never taken over silently - the owner is asked and told what it means.
-- **Fresh-context restore proof**: the backup is restored by a Worker thread that holds nothing of the
-  wallet; only the key ID crosses the thread boundary and is compared to the key that was backed up.
+- **Backup proven by a real restore**: a wallet backup takes its name only after its bytes, read back
+  from disk, open as this wallet with the owner's password (`wallet-store.ts`: at setup for the first
+  backup, at restore for the device copy, at backup again for the new file). That proof runs in the
+  store itself. The Worker thread of the per-key restore proof (`fresh-context.ts`) serves only the
+  service's no-wallet mode.
 - **Chain**: the renderer cannot reach any network (the CSP is `connect-src 'self'`). The chain is
   reached only in the main process, through the injected reader (`src/boxsv/woc.ts`, WhatsOnChain
-  **test**): a fixed host, redirects are errors, a 30 s deadline, an 8 MB response cap, an explicit
+  **main**): a fixed host, redirects are errors, a 30 s deadline, an 8 MB response cap, an explicit
   User-Agent, no API key, reads retried only on HTTP 429, a broadcast sent exactly once and never
-  retried. Nothing polls. A `--smoke` run is offline by construction (its reader has no fetch).
+  retried. Nothing polls. A `--smoke` run is offline by construction: its reader answers only from
+  `smoke-chain-answer.json` in the temporary data directory and has no network.
 
 ### Data directory
 
@@ -150,11 +195,12 @@ touches your real Electron profile.
 
 ## What this app does NOT do
 
-- No broadcast unless you turn it on (Settings, off by default) - and then only to the BSV **test**
-  network, only an exported signed file, only when you press Broadcast. Nothing is ever sent to
-  mainnet by this build.
-- No background chain reading: the chain is asked only for an import by `txid:vout` and for a check
-  you press. No polling, no fees or UTXO lookup: you still supply the transaction that pays the fee.
+- No broadcast unless you turn it on (Settings, off by default) - and then only to the BSV **main**
+  network, only an exported signed file, only when you press Send now. Nothing is ever sent to a
+  test network by this build.
+- No background chain reading: the chain is asked only when you act - a plan (the wallet's confirmed
+  coins), a signature (one gate), an import by `txid:vout`, a Send now, a check you press. No polling.
+  You never supply a fee transaction for a Box move: the fee comes from the wallet's own BSV.
 - No automatic recovery from a race: if the chain shows the Box was spent by another transaction, the
   Box is marked lost and explained; nothing is re-signed, re-sent or retried.
 - No real collection constants: the template is the network-0 fixture
@@ -184,20 +230,27 @@ bun run test:package        # launches the packaged files under release/ with th
 The launch smoke test spawns the built app with `--smoke` and a temporary data directory. The app opens
 its real window and service, verifies through the same dispatch the renderer uses that the bridge is
 exposed and is the only global, that Node is absent from the renderer, that the renderer rendered and
-that the service answers (`broadcast: "never"` with the switch off, the chain reader wired to the test
-network, empty registry, no lock), writes a result file and exits 0 only when all of that holds. The
-smoke run and the drive are started with Chromium switches that leave the renderer no route to any
-network, and the `--smoke` service is built with a chain reader that has no `fetch` at all.
+that the service answers (`broadcast: "never"` with the switch off, the chain reader wired to main,
+empty registry, no lock), writes a result file and exits 0 only when all of that holds. The smoke
+run and the drive are started with Chromium switches that leave the renderer no route to any
+network, and the `--smoke` service is built with a chain reader that answers only from
+`smoke-chain-answer.json` in the temporary data directory (the drive writes it before a launch) and
+has no network.
 
-The UI drive (`test/drive.test.ts`, same opt-in) walks the real screens through the whole owner
-journey - first run, import a fixture Box, create a receive key with plain shares, back up the Box's
-current key with a password, plan a seal, sign, export, read the ledger, turn the broadcast switch on
-and off in Settings, and see the signed move's "Not broadcast" line - against a temporary data
-directory. Its dialogs answer from a scripted queue (`BOXSV_SMOKE_PATHS`, smoke only); set
-`BOXSV_SMOKE_SHOT_DIR` to keep a picture of every screen on the way (that variant shows the window).
+The UI drive (`test/drive.test.ts`, same opt-in) walks the real screens in wallet mode - the wallet
+made in the app and a receive ID taken from it; that wallet restored from the app's own second backup
+copy into a new data directory, where the Box that arrived on the receive ID is imported, a seal is
+planned, signed with the fee from the wallet's own coin and exported, the ledger read, a listed Box
+bought onto a second receive ID, the broadcast switch turned on and off in Settings, and the signed
+move's "Not broadcast" line seen; seven owner moves on a wallet made by the test, one key line each;
+a last launch behind the unlock screen - against temporary data directories. Its dialogs answer from
+a scripted queue (`BOXSV_SMOKE_PATHS`, smoke only) and its chain from one scripted file per launch;
+set `BOXSV_SMOKE_SHOT_DIR` to keep a picture of every screen on the way (that variant shows the
+window).
 **No blockchain API was called while the chain layer was built.** `test/chain.test.ts` runs the service
-over a scripted reader, the adapter's tests run over a scripted `fetch`, and the drive never presses
-Broadcast or Check: the real endpoints have not been exercised from this app.
+over a scripted reader, the adapter's tests run over a scripted `fetch`, and the drive presses Send
+now only against the smoke run's scripted reader and sender: the real endpoints have not been
+exercised from this app.
 
 ## Windows installer
 
@@ -259,10 +312,11 @@ launch:
 
 1. **Portable**: `Dogfood BoxSV Wallet 0.1.0.exe --smoke` exits 0 and the result file reports the
    service answering `broadcast: "never"` (and every other smoke check).
-2. **Portable, the whole owner journey**: the UI drive of `test/drive.test.ts` runs against the
-   packaged exe - first run, import, receive key, backup with restore check, sign, export, ledger -
-   and reports `drive: "ok"`. This is the proof that the restore check's worker thread, the signing
-   and the export work from inside the packaged asar, not only from `out/`.
+2. **Portable, the owner journey**: the Box walk of `test/package.test.ts` (its journey comes from
+   `test/drive-journey.ts`) runs against the packaged exe - a wallet restored from a backup, import,
+   a receive ID, a seal planned, signed with the fee from the wallet's own coin, exported, the ledger
+   - and reports `drive: "ok"`. This is the proof that the wallet restore, the signing and the export
+   work from inside the packaged asar, not only from `out/`.
 3. **Installer**: `Dogfood BoxSV Wallet Setup 0.1.0.exe /S /D=<temp dir>` (silent; the install
    directory; `/D` must be the last argument and unquoted) exits 0 and installs exactly there -
    it is registered in `HKCU` with that `InstallLocation`; the installed
@@ -270,8 +324,9 @@ launch:
    `Uninstall Dogfood BoxSV Wallet.exe /S`, and the exe is gone together with the registry keys
    and the two shortcuts.
 
-All three passed on the artifacts listed above. Nothing was installed into Program Files or the
-owner's profile, and `%APPDATA%\Dogfood BoxSV Wallet` was not created by any of these runs.
+All three passed on the artifacts listed above, which predate wallet mode: re-run the packaged drive
+before a release. Nothing was installed into Program Files or the owner's profile, and
+`%APPDATA%\Dogfood BoxSV Wallet` was not created by any of these runs.
 
 The installer test is skipped when an installation is already registered or one of its shortcuts
 already exists: installing over it would replace it. It cleans up what it created. What a real
@@ -283,9 +338,12 @@ Windows also notes the Start Menu shortcut in its own caches, keyed by the appId
 
 ## Refusal codes
 
-`ARGUMENT`, `NOT_FOUND`, `SCRIPT`, `UNOFFICIAL`, `NETWORK`, `PENDING`, `STATE`, `HOLDER`, `NO_BACKUP`,
-`KEY_USED`, `QUARANTINED`, `LEDGER_HELD`, `EXTERNAL_TARGET`, `PLAN`, `BUILD`, `FEE_QUOTE`, `BACKUP`,
-`BACKUP_PROOF`, `IO`, `CHAIN` (no reader, or the chain could not answer), `BROADCAST` (the switch is
-off, the bytes were not exported, or this move was already sent), `LOST` (the Box was raced away);
+`ARGUMENT`, `NOT_FOUND`, `SCRIPT`, `UNOFFICIAL`, `NETWORK`, `PENDING`, `STATE`, `HOLDER`, `NO_BACKUP`
+and `BACKUP`, `BACKUP_PROOF` (the no-wallet mode only), `KEY_USED`, `QUARANTINED`, `LEDGER_HELD`,
+`EXTERNAL_TARGET`, `PLAN`, `BUILD`, `FEE_QUOTE`, `IO`, `WALLET` (the wallet store refused; the
+sentence carries its own code), `WALLET_LOCKED` (the wallet is locked or not set up: unlock it first),
+`CHAIN` (no reader, or the chain could not answer), `CHAIN_GATE` (the Box's standing on the chain
+failed a check before a signature; nothing was signed), `BROADCAST` (the switch is off, the bytes were
+not exported, or this move was already sent), `LOST` (the Box was raced away);
 the Electron entry adds `REFUSED` (a call this window may not make) and `INTERNAL` (an unexpected
 error). Every refusal carries a sentence that is safe to show.
