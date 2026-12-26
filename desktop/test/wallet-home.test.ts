@@ -13,5 +13,6 @@ test('no backup record leaves the Backup row, waiting pill and backup action', (
 });
 test('recorded backup shows its status, heading, actual date and folder', () => {
   expect(row).toContain("backup.changesBehind === 0 ? 'Backup is up to date'");
-  expect(details!.trim()).toMatch(/^<>\s*<h2>One file for everything<\/h2><p className="muted">Last saved \{new Intl.DateTimeFormat\([^}]+\}\)\.format\(new Date\(backup.savedAt\)\)\} to \{folder\}\. It holds this wallet; Box keys are not in it yet\.<\/p><\/>\}$/);
+  // wallet mode: the ONE backup holds the Box keys too (D20); the design's sentence (whole-app/wallet.html), in place of the paused-mode "Box keys are not in it yet"
+  expect(details!.trim()).toMatch(/^<>\s*<h2>One file for everything<\/h2><p className="muted">Last saved \{new Intl.DateTimeFormat\([^}]+\}\)\.format\(new Date\(backup.savedAt\)\)\} to \{folder\}\. Your money and every Box key are in it\.<\/p><\/>\}$/);
 });

@@ -231,7 +231,7 @@ describe("packaged Windows binaries (opt-in: BOXSV_PACKAGE_TEST=1 on Windows aft
   );
 
   test.skipIf(!runTests || !built)(
-    "the portable exe runs the whole owner journey: the packaged app verifies a backup (worker from inside the asar) and signs",
+    "the portable exe runs the owner journey in wallet mode: the packaged app restores a wallet backup, takes a receive ID and signs",
     async () => {
       const parent = mkdtempSync(join(tmpdir(), "boxsv-pkg-drive-"));
       const dataDir = join(parent, "wallet");
@@ -246,7 +246,7 @@ describe("packaged Windows binaries (opt-in: BOXSV_PACKAGE_TEST=1 on Windows aft
         const result = JSON.parse(readFileSync(resultPath, "utf8")) as { code: number; checks: Record<string, unknown> };
         if (result.checks.drive !== "ok") console.error(JSON.stringify(result, null, 2));
         expect(exitCode).toBe(0);
-        assertDriveJourney(result, journey.files, dataDir);
+        await assertDriveJourney(result, journey.files, dataDir);
         console.log(`drive through the portable exe: ${JSON.stringify(result.checks)}`);
       } finally {
         journey.destroy();

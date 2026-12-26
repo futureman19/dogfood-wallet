@@ -11,9 +11,9 @@ import { executeGenesis } from "../../src/boxsv/core/build";
 import { feeUtxo } from "../../src/boxsv/core/test-support/chain";
 import { ABSENT, MEMPOOL, UNSPENT, ScriptedReader, inBlock, spentBy } from "../../src/boxsv/core/test-support/scripted-reader";
 import { artifactText, fixtureHash, loadPinnedTemplate, testKey } from "../../src/boxsv/core/test-support/fixtures";
-import { BoxsvRefused, BoxsvService, type ServiceOptions } from "../src/main/service";
+import { BoxsvRefused, BoxsvService, type FeeInputRequest, type PlanRequest, type ServiceOptions } from "../src/main/service";
 import { workerThreadsFreshContext, type FreshContext } from "../src/main/fresh-context";
-import type { BoxAction, FeeInputRequest, PlanRequest } from "../src/shared/types";
+import type { BoxAction } from "../src/shared/types";
 
 // The chain layer inside the desktop service, under plain Bun, with a SCRIPTED reader: nothing here
 // opens a socket, nothing is broadcast, no blockchain API is called. Two fixture Boxes are built by

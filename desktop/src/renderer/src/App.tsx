@@ -12,7 +12,7 @@ import { FirstRun } from "./screens/FirstRun";
 import { Boxes, ImportBox } from "./screens/Boxes";
 import { BoxDetail } from "./screens/BoxDetail";
 import { ActionFlow } from "./screens/ActionFlow";
-import { BackupFlow, Receive } from "./screens/BackupFlow";
+import { Receive } from "./screens/Receive";
 import { Ledger } from "./screens/Ledger";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { ComingSoon, soonTitles, isSoon, type SoonPage } from './screens/ComingSoon';
@@ -22,7 +22,6 @@ export type Screen =
   | { name: "import"; chain?: boolean }
   | { name: "box"; boxId: string; ticket?: boolean }
   | { name: "action"; boxId: string; action: BoxAction }
-  | { name: "backup"; boxId: string }
   | { name: "receive" }
   | { name: "ledger" };
 
@@ -43,7 +42,7 @@ export function App() {
   const [fatal, setFatal] = useState<unknown>(null);
   const [screen, setScreen] = useState<Screen>({ name: 'wallet' });
   const [wallet,setWallet]=useState<WalletView|null>(null),[proof,setProof]=useState(false),[redirect,setRedirect]=useState(false);
-  const go=(s:Screen)=>{if(!wallet?.exists&&['receive','backup','action','ledger'].includes(s.name)){setRedirect(true);setScreen({name:'wallet'});return;}setRedirect(false);setScreen(s);};
+  const go=(s:Screen)=>{if(!wallet?.exists&&['receive','action','ledger'].includes(s.name)){setRedirect(true);setScreen({name:'wallet'});return;}setRedirect(false);setScreen(s);};
   const [boxesTick, setBoxesTick] = useState(0);
   const [sectionVisit, visit] = useState(0);
 
@@ -63,7 +62,7 @@ export function App() {
 
   const nav = info.collection.kind === "fixture" ? "Fixture collection (network 0): these are not real, saleable Boxes." : `Collection ${info.collection.collectionId.slice(0, 8)}…`;
   const tabs: [string, Screen][] = [["Boxes", { name: "boxes" }], ["Receive", { name: "receive" }], ["Ledger", { name: "ledger" }], ["Settings", { name: "settings" }]];
-  const active = (s: Screen) => (s.name === "boxes" ? screen.name === "boxes" || screen.name === "box" || screen.name === "action" || screen.name === "backup" || screen.name === "import" : screen.name === s.name);
+  const active = (s: Screen) => (s.name === "boxes" ? screen.name === "boxes" || screen.name === "box" || screen.name === "action" || screen.name === "import" : screen.name === s.name);
 
   return (
     <Nav.Provider value={{ go, settings, reloadSettings: loadSettings, refreshBoxes: () => setBoxesTick((t) => t + 1), boxesTick }}>
@@ -86,8 +85,6 @@ export function App() {
             <BoxDetail boxId={screen.boxId} initialTicket={screen.ticket} />
           ) : screen.name === "action" ? (
             <ActionFlow key={`${screen.boxId}-${screen.action}`} boxId={screen.boxId} action={screen.action} />
-          ) : screen.name === "backup" ? (
-            <BackupFlow boxId={screen.boxId} />
           ) : screen.name === "receive" ? (
             <Receive />
           ) : screen.name === "settings" ? (

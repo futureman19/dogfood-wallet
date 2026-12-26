@@ -14,10 +14,10 @@ import { artifactText, fixtureHash, loadPinnedTemplate, testKey } from "../../sr
 import { ABSENT, MEMPOOL, UNSPENT, ScriptedReader, inBlock, spentBy } from "../../src/boxsv/core/test-support/scripted-reader";
 import { sealDeterministically } from "../../src/boxsv/core/test-support/wallet-container";
 import { MIN_SCRYPT_N, openWalletContainer, WalletContainerError, type ArchiveEntry, type WalletBoxRecord, type WalletPayload } from "../../src/boxsv/core/wallet-container";
-import { BoxsvRefused, BoxsvService, type WalletBoxDto } from "../src/main/service";
+import { BoxsvRefused, BoxsvService, type FeeInputRequest, type WalletBoxDto } from "../src/main/service";
 import { workerThreadsFreshContext, type FreshContext } from "../src/main/fresh-context";
 import { WalletStore, type WalletSealer } from "../src/main/wallet-store";
-import type { BoxDto, FeeInputRequest } from "../src/shared/types";
+import type { BoxDto } from "../src/shared/types";
 
 // The desktop service in WALLET MODE (design/issue42/derived-keys-spec.md; owner decision D20), under
 // plain Bun, with a real WalletStore and a SCRIPTED chain reader. Nothing here opens a socket, nothing

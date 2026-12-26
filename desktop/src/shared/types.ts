@@ -38,13 +38,22 @@ export interface BackupDto {
 export interface KeyDto {
   keyId: string;
   label: string;
-  /** True only after a restore proof in a fresh context succeeded against the files on disk. */
+  /** True only after a restore proof in a fresh context succeeded against the files on disk; in wallet mode true for every key the wallet issued (its backup is the wallet's, proven at setup). */
   backupVerified: boolean;
+  /** A key of the per-key path this device still lists (a receive key made before wallet mode, or by the no-wallet mode the tests and tools run): its backup as public data. A key of wallet mode has none. */
   backup: BackupDto | null;
   createdAt: string;
   ledgerState: LedgerState | null;
   /** Boxes whose current on-chain key this is. */
   usedBy: string[];
+  /** Wallet mode: the key is derived from the wallet's seed and covered by the ONE wallet backup. */
+  origin?: "derived";
+  /** Wallet mode: the key line the key belongs to. */
+  line?: number;
+  /** Wallet mode: K(line, keyIndex). */
+  keyIndex?: number;
+  /** Wallet mode: fixed. */
+  backupNote?: "covered by the wallet backup";
 }
 
 export type WatchStatusDto = "pending" | "seen" | "confirmed" | "applied" | "raced" | "evicted" | "malformed" | "wrong-successor";
@@ -111,6 +120,21 @@ export interface LostDto {
   spentBy: string | null;
 }
 
+/** Wallet mode: where a Box sits on this wallet's key lines (design/issue42/derived-keys-spec.md, 7.7). Absent outside wallet mode. */
+export interface LineBindingDto {
+  kind: "held" | "left" | "none" | "conflict";
+  /** The key line the Box is on, was on, or whose receive key occurs twice in its history; null for `none`. */
+  line: number | null;
+  /** The on-chain generation at which the Box arrived on that line, as decimal digits; null for `none`. */
+  startGen: string | null;
+  /** held only: on-chain generation − start generation, the key index of the Box's current key. */
+  keyIndex: number | null;
+  /** `locked — this wallet cannot sign for it` while the Box is not held; null while it is. */
+  reason: string | null;
+  /** What the bind found, in one sentence. */
+  detail: string;
+}
+
 export interface BoxDto {
   boxId: string;
   label: string;
@@ -123,10 +147,13 @@ export interface BoxDto {
   official: boolean;
   officialReasons: string[];
   currentKeyId: string;
-  /** "self": the current key is one this wallet backed up. "external": moved to a key this wallet does not hold. */
+  /** "self": the current key is one this wallet holds (wallet mode: a key derived from its seed). "external": the key is not one of this wallet's. */
   holder: "self" | "external";
+  /** True while the current key is covered by a backup this device proved: the wallet's (wallet mode), or the key's own (a key of the per-key path this device still lists). */
   backupVerified: boolean;
   currentKeyLedgerState: LedgerState | null;
+  /** Wallet mode: where the Box sits on this wallet's key lines; null where it was not located on this device. */
+  line?: LineBindingDto | null;
   pending: PendingMoveDto | null;
   lost: LostDto | null;
   history: HistoryEntry[];
@@ -220,7 +247,6 @@ export interface ExportedDto {
 
 export interface SettingsDto {
   firstRunAcknowledgedAt: string | null;
-  backupsCreated: number;
   /** The ONE switch for broadcasting. False until the owner turns it on; then BSV mainnet only. */
   allowBroadcast: boolean;
   allowBroadcastAt: string | null;
@@ -265,62 +291,20 @@ export interface BroadcastDto {
   watch: WatchDto;
 }
 
-export interface BackupTargets {
-  backupPath: string;
-  /** Exactly three paths for the share variants: one file per custodian. */
-  sharePaths?: string[];
-}
-
-export interface ReceiveRequest extends BackupTargets {
-  label?: string;
-  variant: BackupVariantName;
-  password?: string;
-}
-
-export interface BackupSource {
-  backupPath: string;
-  password?: string;
-  sharePaths?: string[];
-}
-
-export interface BackupBoxRequest extends BackupTargets {
-  boxId: string;
-  /** Where the current key is recovered from: the backup that already restores it. */
-  source: BackupSource;
-  variant: BackupVariantName;
-  password?: string;
-}
-
-export interface FeeInputRequest {
-  /** The transaction holding the P2PKH output that pays the miner fee, as hex. */
-  fundingTxHex: string;
-  outputIndex: number;
-  /** The WIF private key of that P2PKH output. Used for this call only; never stored. */
-  wif: string;
-  /** The miner-fee quote the owner approved: `rateSats` per `rateBytes` transaction bytes. */
-  rateSats: string;
-  rateBytes: string;
-  /** The highest fee this move may pay. */
-  maxFeeSats: string;
-}
-
 export interface PlanRequest {
   boxId: string;
   action: BoxAction;
+  /** transfer: the recipient's key ID (one of this wallet's receive IDs, or a key the owner confirms). claim: one of this wallet's receive IDs. Every other move: the wallet derives the next key of the Box's line and a request that names one is refused. */
   targetKeyId?: string;
   manifestHash?: string;
   amount?: string;
   payHash160?: string;
-  /** transfer only: the target is a key this wallet did not back up (a buyer's key). */
+  /** transfer only: the target is a key this wallet did not issue (a buyer's key). */
   acknowledgeExternalTarget?: boolean;
-  fee?: FeeInputRequest; // Per-key only; wallet mode supplies its own funding.
 }
 
 export interface SignRequest {
   planId: string;
-  fee?: FeeInputRequest; // Per-key only; wallet mode supplies its own funding.
-  /** The password of the current key's backup, when that backup is password-sealed. */
-  password?: string;
 }
 
 export interface RefusalDto {

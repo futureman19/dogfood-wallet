@@ -48,7 +48,7 @@ export function Ledger() {
       ) : null}
       <div className="panel"><h2>What the states mean</h2>
         <dl className="kv"><dt>Reserved</dt><dd>Set aside before the secret opens. Never sign again.</dd><dt>Signed · Archived</dt><dd>Exact bytes saved. Export those bytes, not a new signature.</dd><dt>Released</dt><dd>Export verified. This is not confirmation.</dd><dt>Quarantined</dt><dd>Reserved key without recoverable bytes. Permanently blocked.</dd></dl>
-        <p>Available: unused with verified backup. Used and waiting: signed; confirmation not established. Done: confirmed move applied. Problem: missing bytes or conflict. Export alone is never Done.</p>
+        <p>Available: unused key of this wallet. Used and waiting: signed; confirmation not established. Done: confirmed move applied. Problem: missing bytes or conflict. Export alone is never Done.</p>
       </div>
       <details className="panel"><summary>Inspect local key records</summary>
         {status.entries.length === 0 ? (

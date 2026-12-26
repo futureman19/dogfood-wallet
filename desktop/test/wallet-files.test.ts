@@ -6,11 +6,18 @@ import {openWalletLifecycle} from '../src/main/wallet-lifecycle';
 import {WalletStore} from '../src/main/wallet-store';
 import {API_METHODS} from '../src/shared/api';
 
-test('two backup calls extend the exact bridge; neither changes the Box service mode',()=>{
-  expect(API_METHODS.map(String).sort()).toEqual('walletStatus setupWallet unlockWallet lockWallet backupWallet restoreWallet walletBalance sendBsv fixtureRules fixtureDecision previewBoxFromChain info settings acknowledgeFirstRun setAllowBroadcast importBox importBoxFromChain listBoxes boxDetail setBoxLabel forgetBox listKeys prepareReceive backupBox planAction signAction exportSigned archivedBytes applyConfirmedMove sendNow applyAfterConfirmation ledgerStatus pickOpenPath pickSavePath readTextFile copyReceivingId'.split(' ').sort());
+test('the exact bridge, and the Box service opened in WALLET MODE on the app\'s ONE wallet store at both call sites',()=>{
+  expect(API_METHODS.map(String).sort()).toEqual('walletStatus setupWallet unlockWallet lockWallet backupWallet restoreWallet walletBalance sendBsv fixtureRules fixtureDecision previewBoxFromChain info settings acknowledgeFirstRun setAllowBroadcast importBox importBoxFromChain listBoxes boxDetail setBoxLabel forgetBox listKeys prepareReceive planAction signAction exportSigned archivedBytes applyConfirmedMove sendNow applyAfterConfirmation ledgerStatus pickOpenPath pickSavePath readTextFile copyReceivingId'.split(' ').sort());
+  // the per-key path has no bridge method: no Box key backup, no pasted fee (test/per-key-path.test.ts names the rest)
+  expect(API_METHODS.map(String)).not.toContain('backupBox');
   const root=resolve(import.meta.dir,'../src');
   const main=readFileSync(join(root,'main/index.ts'),'utf8');
-  const options=main.match(/BoxsvService\.open\(\{([\s\S]*?)\}\);/g);expect(options?.length).toBeGreaterThan(0);expect(options!.join('')).not.toMatch(/\bwallet\s*:/);
+  // both opens (the normal one and the take-over-the-lock reopen) pass the store the lifecycle owns
+  const options=main.match(/BoxsvService\.open\(\{([\s\S]*?)\}\);/g);expect(options).toHaveLength(2);
+  for(const open of options!)expect(open).toContain('wallet: { openStore: () => lifecycle.wallet }');
+  // the lifecycle (and so the store) exists before the service opens, and the wallet's own steps reach the service's part of them
+  expect(main).toMatch(/lifecycle = openWalletLifecycle\([^\n]+\{\s*unlocked: \(\) => boxService\(\)\.walletUnlocked\(\), restored: \(\) => boxService\(\)\.walletRestored\(\), lock: \(cause\) => boxService\(\)\.lockWallet\(cause\)\s*\}\);\s*onScreenLock\(powerMonitor, \(\) => lifecycle\.lock\(\)\);\s*service = openWallet\(dataDir\);/);
+  expect(readFileSync(join(root,'main/wallet-lifecycle.ts'),'utf8')).toMatch(/return \{status, wallet,/);
   const renderer=[...new Bun.Glob('**/*.{ts,tsx}').scanSync({cwd:join(root,'renderer')})].map(f=>readFileSync(join(root,'renderer',f),'utf8')).join('\n');
   for(const method of ['restoreWallet','backupWallet'])expect(renderer.split(method)).toHaveLength(2);
 });
