@@ -2074,7 +2074,7 @@ export class BoxsvService {
     } catch (error) {
       for (const path of written) { try { unlinkSync(path); } catch { /* not written */ } }
       if (error instanceof BoxsvRefused) throw error;
-      return refuse("IO", `a ledger record could not be written to this device (${(error as Error).message}). Nothing of it was kept`);
+      return refuse("IO", `a ledger record could not be written to this device (${(error as Error).message}). Nothing of it was kept.`);
     }
   }
 

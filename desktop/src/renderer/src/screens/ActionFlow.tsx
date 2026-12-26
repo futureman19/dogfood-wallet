@@ -142,7 +142,7 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
     : action === 'transfer' && !external ? 'Transfer to my own key' : `${ACTION_TITLE[action]} ${name}`;
   const outcome = {
     seal: '', claim: `${box.state.price} sats to the listed seller. The Box keeps its value and moves to your verified key. No seller signature.`,
-    transfer: external ? 'Next holder: external recipient. Compare the recipient’s public ID separately. Your wallet cannot prove their backup.' : `Next holder: unused local receiving key with a verified backup. The Box stays under your control.${box.state.phase === 'SEALED' ? ` Seal #${box.state.sealNo} stays intact.` : ''}`,
+    transfer: external ? 'Next holder: external recipient. Compare the recipient’s public ID separately. Your wallet cannot prove their backup.' : `Next holder: a new receive key of this wallet. The Box stays under your control.${box.state.phase === 'SEALED' ? ` Seal #${box.state.sealNo} stays intact.` : ''}`,
     open: `Seal #${box.state.sealNo} will be broken permanently if confirmed. Opening does not withdraw the value.`,
     reseal: `New seal #${BigInt(box.state.sealNo) + 1n} records the remaining contents. Seal #${box.state.sealNo} stays broken in the history.`,
     withdraw: quantity !== null && quantity > 0n && quantity < value ? `${quantity} sats to ${payHash160.trim() || 'your exit address'}; ${value - quantity} stay in the Box. Exit value is no longer protected.` : 'Choose how many sats to withdraw. Exit value is no longer protected.',

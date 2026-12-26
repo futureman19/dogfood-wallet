@@ -57,7 +57,7 @@ export function openWalletLifecycle(dataDir: string, didLock: () => void, idleSe
   const initial = store.status();
   const state = {exists:initial.exists, unlocked:initial.unlocked};
   const activity = walletActivity(store, idleSeconds);
-  function event(name: 'wallet.setup' | 'wallet.locked' | 'wallet.unlocked' | 'wallet.backup-saved' | 'wallet.restored', detail: {path?:string; boxes?:number} = {}) {
+  function event(name: 'wallet.setup' | 'wallet.locked' | 'wallet.unlocked' | 'wallet.backup-saved' | 'wallet.restored' | 'wallet.restore-failed', detail: {path?:string; boxes?:number; code?:string} = {}) {
     try { appendFileSync(join(dataDir, 'events.jsonl'), JSON.stringify({at: new Date().toISOString(), event: name, ...detail}) + '\n'); } catch { /* auditing must not prevent lock */ }
   }
   // with the service attached, every lock's audit line is the service's (it names the cause); this
@@ -105,8 +105,11 @@ export function openWalletLifecycle(dataDir: string, didLock: () => void, idleSe
       // says so); a service that failed before it could is not left behind a wallet this app does not know of
       try { await hooks.restored(); }
       catch (error) {
+        // the audit trail names what happened first; the lock the erasure causes is logged after it
+        event('wallet.restore-failed', error instanceof BoxsvRefused ? {code:error.code} : {});
         if (store.status().unlocked) { try { store.erase(); } catch { /* the refusal is reported as it is; nothing more is done here */ } }
-        if (error instanceof Error) return {refusal:error.message} as const;
+        // a service that failed here holds no wallet this app can use: the next attempt is a fresh start of the app
+        if (error instanceof Error) return {refusal:`${error.message} Close and reopen the app before trying again.`} as const;
         throw error;
       }
     }

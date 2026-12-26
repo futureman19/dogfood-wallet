@@ -379,6 +379,7 @@ describe("the app path of wallet mode: a hook that fails", () => {
     expect(readFileSync(backup).equals(before)).toBe(true);
     // the audit trail says the restore failed, and that the wallet is locked; it does not say a wallet was restored
     expect(events(target).map((entry) => entry.event)).toEqual(["wallet.restore-failed", "wallet.locked"]);
+    expect(events(target)[0]).toMatchObject({ event: "wallet.restore-failed" });
     quit(a);
   }, 120_000);
 
@@ -401,7 +402,8 @@ describe("the app path of wallet mode: a hook that fails", () => {
     expect(readFileSync(backup).equals(before)).toBe(true);
     // GUARD service.ts, writeRestoredWallet, its catch: the service closes itself, so nothing more happens in this process
     expect(() => a.service.listBoxes()).toThrow("the service is closed");
-    expect(events(target).map((entry) => entry.event)).toEqual(["wallet.restore-failed", "wallet.locked"]);
+    // the audit trail names it: the service's erasure locks (its line comes first here), then this module names the failure; nothing says a wallet was restored
+    expect(events(target).map((entry) => entry.event)).toEqual(["wallet.locked", "wallet.restore-failed"]);
     quit(a);
   }, 120_000);
 
