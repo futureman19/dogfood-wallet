@@ -49,8 +49,8 @@ export function ActionFlow({ boxId, action }: { boxId: string; action: BoxAction
   const [refusal, setRefusal] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
-  // a Box may be put only on a receive ID the wallet issued (derived from its seed) whose key has not signed
-  const receiveIds = useMemo(() => (keys ?? []).filter((k) => k.origin === "derived" && k.ledgerState === null && k.keyId !== box?.currentKeyId), [keys, box]);
+  // a Box may be put only on a receive ID the wallet issued (derived from its seed) whose key has not signed and holds no Box yet: a key line holds one Box
+  const receiveIds = useMemo(() => (keys ?? []).filter((k) => k.origin === "derived" && k.ledgerState === null && k.usedBy.length === 0), [keys]);
 
   const doPlan = async () => {
     setBusy(true);
