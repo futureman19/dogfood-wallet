@@ -103,9 +103,11 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         //    (the owner wallet is ahead of its backup after seven moves, so the unlock journey's last wait, "BACKUP IS UP TO DATE", is not part of this launch)
         const registryPath = join(ownerDir, "registry.json");
         const registry2 = JSON.parse(readFileSync(registryPath, "utf8"));
-        // by name, not by place: the listed Box the wallet restored is the first record
+        // by name, not by place. Two different Boxes play the two parts: the one whose move was handed over and is watched
+        // (the transfer), and one whose signed file left this wallet and is applied here on the owner's word (the withdrawal);
+        // the opening that the test applied itself is a third.
         const watched = registry2.boxes.find((box: { label: string }) => box.label === "Archive 1");
-        const outside = registry2.boxes.find((box: { label: string }) => box.label === "Archive 2");
+        const outside = registry2.boxes.find((box: { label: string }) => box.label === "Archive 4");
         const extra = await prepareStatusRecords(parent, ownerDir);
         const apply = "I sent the signed file with another tool and it confirmed — apply it here";
         const provenance = "Applied on your word · not checked by this wallet";
@@ -117,11 +119,33 @@ describe("UI drive (opt-in: BOXSV_SMOKE=1 after bun run build)", () => {
         expect(statusCode).toBe(0);
         expect(status.checks).toMatchObject({ boxes: "locked", keys: "locked", ledgerLock: "locked" });
         expect(status.checks.drive).toBe("ok");
-        const applied = JSON.parse(readFileSync(registryPath, "utf8")).boxes.find((box: { label: string }) => box.label === "Archive 2");
+        // applied on the word, from the file the owner named: the record now holds exactly the signed bytes that file holds
+        const applied = JSON.parse(readFileSync(registryPath, "utf8")).boxes.find((box: { label: string }) => box.label === "Archive 4");
         expect(applied.history.at(-1).signedHex).toBe(readFileSync(outside.pending.exportedTo, "utf8"));
+        // After the restart the wallet file and the device agree on every Box. The audit trail shows why that is a proof:
+        // a wallet locked before its mirror was written leaves the wallet behind ("wallet.mirror-failed"), and the next
+        // unlock brings it level again; the move applied in this launch on the owner's word was mirrored as well.
+        expect(readFileSync(join(ownerDir, "events.jsonl"), "utf8")).toContain('"event":"wallet.mirror-failed"');
+        const device = JSON.parse(readFileSync(registryPath, "utf8")) as { boxes: { boxId: string; history: unknown[]; pending: unknown }[] };
+        const copy = WalletStore.open({ dataDir: ownerDir });
+        try {
+          await copy.unlock(OWNER_PASSWORD);
+          const mirrored = copy.records().registry as unknown as { boxId: string; history: unknown[]; pending: unknown }[];
+          copy.lock();
+          expect(mirrored.length).toBe(device.boxes.length);
+          for (const box of device.boxes) {
+            const inWallet = mirrored.find((record) => record.boxId === box.boxId);
+            expect(inWallet?.history.length).toBe(box.history.length);
+            expect(inWallet?.pending != null).toBe(box.pending != null);
+          }
+        } finally {
+          copy.close();
+        }
       } finally {
         first.destroy();
-        rmSync(parent, { recursive: true, force: true });
+        // BOXSV_SMOKE_KEEP=1 leaves the temporary directory for looking at what a failed run left behind
+        if (process.env.BOXSV_SMOKE_KEEP === "1") console.error(`kept ${parent}`);
+        else rmSync(parent, { recursive: true, force: true });
       }
     },
     { timeout: 420_000 },

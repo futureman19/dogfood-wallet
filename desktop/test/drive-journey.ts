@@ -472,42 +472,75 @@ export function launchDrive(exe: string, args: string[], run: { dataDir: string;
  * scripted handoff and nothing real sent.
  */
 export async function assertDriveJourney(result: { code: number; checks: Record<string, unknown> }, files: string, dataDir: string): Promise<void> {
-  expect(result.code).toBe(0);
-  expect(result.checks.drive).toBe("ok");
-  expect(result.checks.clipboard).toMatch(/^(system|memory-fallback \(OS unavailable\))$/);
+  // every check runs, so that one run reports everything that is off; the function fails on any of them
+  const problems: string[] = [];
+  const check = async (name: string, run: () => void | Promise<void>): Promise<void> => {
+    try {
+      await run();
+    } catch (error) {
+      problems.push(`${name}: ${error instanceof Error ? error.message.slice(0, 700) : String(error)}`);
+    }
+  };
+  await check("the app exits 0 and the drive ran every step", () => {
+    expect(result.code).toBe(0);
+    expect(result.checks.drive).toBe("ok");
+    expect(result.checks.clipboard).toMatch(/^(system|memory-fallback \(OS unavailable\))$/);
+  });
   // what the journey left on disk, in the temporary file area only
-  const outputs = readdirSync(files).map(fwd);
-  expect(outputs).toEqual(["seal.tx.hex"]);
-  expect(readFileSync(join(files, "seal.tx.hex"), "utf8")).toMatch(/^[0-9a-f]+$/);
+  await check("the export", () => {
+    const outputs = readdirSync(files).map(fwd);
+    expect(outputs).toEqual(["seal.tx.hex"]);
+    expect(readFileSync(join(files, "seal.tx.hex"), "utf8")).toMatch(/^[0-9a-f]+$/);
+  });
   // one ledger record (the key that signed the seal) and the archived signed bytes; a purchase signs with no owner key
-  const ledgerFiles = readdirSync(join(dataDir, "keys"));
-  expect(ledgerFiles.filter((name) => name.endsWith(".json"))).toHaveLength(1);
-  expect(ledgerFiles.length).toBe(2);
-  // the wallet and the device agree: the wallet's own copy holds every Box record and ledger record the device does
+  await check("the key ledger", () => {
+    const ledgerFiles = readdirSync(join(dataDir, "keys"));
+    expect(ledgerFiles.filter((name) => name.endsWith(".json"))).toHaveLength(1);
+    expect(ledgerFiles.length).toBe(2);
+  });
   const registry = JSON.parse(readFileSync(join(dataDir, "registry.json"), "utf8")) as { boxes: { label: string; pending: unknown }[]; keys: { label: string; origin?: string; backup: unknown; line?: number }[] };
-  expect(registry.boxes.map((box) => box.label)).toEqual(["Field Notes", "fixture 1", "sealed fixture", "opened fixture", "Marsh Edition"]);
-  expect(registry.keys.map((key) => [key.label, key.origin, key.backup, key.line])).toEqual([["rotation 1", "derived", null, 0], ["rotation 2", "derived", null, 1]]);
-  const store = WalletStore.open({ dataDir });
-  try {
-    await store.unlock(WALLET_FIXTURE);
-    const mirrored = store.records();
-    store.lock();
-    expect(mirrored.registry.length).toBe(registry.boxes.length);
-    expect(mirrored.ledger.length).toBe(1);
-  } finally { store.close(); }
+  await check("the device's records", () => {
+    // four records, not five: the listed Box is the sealed example at its later outpoint. A Box has one record; importing it again re-syncs that record, in its place, and it takes the new name.
+    expect(registry.boxes.map((box) => box.label)).toEqual(["Field Notes", "fixture 1", "Marsh Edition", "opened fixture"]);
+  });
+  await check("the receive keys: the wallet's lines, covered by the wallet backup, none backed up on its own", () => {
+    expect(registry.keys.map((key) => [key.label, key.origin, key.backup, key.line])).toEqual([["rotation 1", "derived", null, 0], ["rotation 2", "derived", null, 1]]);
+  });
+  // the wallet and the device agree: the wallet's own copy holds every Box record and ledger record the device does
+  await check("the wallet's copy of the records", async () => {
+    const store = WalletStore.open({ dataDir });
+    try {
+      await store.unlock(WALLET_FIXTURE);
+      const mirrored = store.records();
+      store.lock();
+      expect(mirrored.registry.length).toBe(registry.boxes.length);
+      expect(mirrored.ledger.length).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
   // the broadcast switch was turned on and off again through the real screen, and is off on disk;
   // one scripted handoff was accepted and remains watched; no real network was used.
-  expect(JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8"))).toMatchObject({ allowBroadcast: false, allowBroadcastAt: null });
-  const events = readFileSync(join(dataDir, "events.jsonl"), "utf8");
-  expect(events).toContain('"event":"broadcast.enabled"');
-  expect(events).toContain('"event":"broadcast.disabled"');
-  expect(events.split('"event":"move.broadcast"').length - 1).toBe(1);
+  await check("the broadcast switch is off on disk", () => {
+    expect(JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8"))).toMatchObject({ allowBroadcast: false, allowBroadcastAt: null });
+  });
+  await check("one handoff in the audit trail, the switch on and off through the screen", () => {
+    const events = readFileSync(join(dataDir, "events.jsonl"), "utf8");
+    expect(events).toContain('"event":"broadcast.enabled"');
+    expect(events).toContain('"event":"broadcast.disabled"');
+    expect(events.split('"event":"move.broadcast"').length - 1).toBe(1);
+  });
   // two moves planned and signed (the seal, the purchase), each asking the chain for the fee coin's standing; the two reads before the two Send now presses
-  const counts = JSON.parse(readFileSync(join(dataDir, "smoke-send-counts.json"), "utf8")) as { reads: number; sends: number; feeReads: number };
-  expect(counts).toMatchObject({ reads: 2, sends: 1 });
-  expect(counts.feeReads).toBeGreaterThanOrEqual(2);
-  const fixture = registry.boxes.find((box) => box.label === "fixture 1");
-  expect((fixture as { pending: { watch: { status: string }; handoffOutcome: string } } | undefined)?.pending).toMatchObject({ watch: { status: "pending" }, handoffOutcome: "accepted" });
+  await check("what the smoke run asked of its chain and its sender", () => {
+    const counts = JSON.parse(readFileSync(join(dataDir, "smoke-send-counts.json"), "utf8")) as { reads: number; sends: number; feeReads: number };
+    expect(counts).toMatchObject({ reads: 2, sends: 1 });
+    expect(counts.feeReads).toBeGreaterThanOrEqual(2);
+  });
+  await check("the sent move stays watched", () => {
+    const fixture = registry.boxes.find((box) => box.label === "fixture 1");
+    expect((fixture as { pending: { watch: { status: string }; handoffOutcome: string } } | undefined)?.pending).toMatchObject({ watch: { status: "pending" }, handoffOutcome: "accepted" });
+  });
+  expect(problems).toEqual([]);
 }
 
 /** What the first launch must have left: a wallet with one receive ID, its backup, two fresh copies made through the real screens. */
