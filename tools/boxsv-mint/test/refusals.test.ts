@@ -68,6 +68,8 @@ describe("a bad descriptor is refused, by field", () => {
     ["not JSON at all", "{ this is not json", /DESCRIPTOR_FORMAT/],
     ["an unknown field", descriptorWith((d) => { d.extra = 1; }), /DESCRIPTOR_FORMAT/],
     ["a TEST issuer identity on network 02 (mainnet)", descriptorWith((d) => { d.network = "02"; }), /DESCRIPTOR_NETWORK/],
+    ["a prototype key as the network (\"constructor\")", descriptorWith((d) => { d.network = "constructor"; }), /DESCRIPTOR_NETWORK/],
+    ["a prototype key as the network (\"toString\")", descriptorWith((d) => { d.network = "toString"; }), /DESCRIPTOR_NETWORK/],
     ["an artifact md5 that is not the compiled contract this repository carries", descriptorWith((d) => { d.artifactMd5 = "00".repeat(16); }), /DESCRIPTOR_TEMPLATE/],
     ["a masked template hash that is not the compiled contract's", descriptorWith((d) => { d.maskedTemplateHash = "33".repeat(32); d.classicPin = "33".repeat(32); }), /DESCRIPTOR_TEMPLATE/],
     ["a public key that is not a point of the curve", descriptorWith((d) => { d.issuer = { kind: "key", publicKey: `02${"00".repeat(32)}` }; }), /DESCRIPTOR_FIELD/],

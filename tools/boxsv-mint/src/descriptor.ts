@@ -158,7 +158,8 @@ export function loadDescriptor(text: string, artifact: string): LoadedCollection
   const d = value as Record<string, unknown>;
   exactKeys(d, ["format", "version", "label", "network", "issuer", "issuerId", "collectionId", "name", "size", "maskedTemplateHash", "classicPin", "artifactMd5", "offsets", "sampleBoxIds"], "the descriptor");
   if (d.format !== DESCRIPTOR_FORMAT || d.version !== DESCRIPTOR_VERSION) refuse("DESCRIPTOR_FORMAT", `not a ${DESCRIPTOR_FORMAT} v${DESCRIPTOR_VERSION} descriptor`);
-  if (typeof d.network !== "string" || !(d.network in NETWORK_NUMBER)) refuse("DESCRIPTOR_NETWORK", "network must be 00 (fixture), 01 (testnet) or 02 (mainnet)");
+  // a plain object lookup would accept "constructor" or "toString": the network is exactly one of the three codes
+  if (typeof d.network !== "string" || !/^(00|01|02)$/.test(d.network)) refuse("DESCRIPTOR_NETWORK", "network must be 00 (fixture), 01 (testnet) or 02 (mainnet)");
   const network = NETWORK_NUMBER[d.network]!;
   if (typeof d.label !== "string" || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(d.label)) refuse("DESCRIPTOR_FIELD", "label must match /^[a-z0-9][a-z0-9-]{0,39}$/");
   const name = checkText(d.name, "name");
