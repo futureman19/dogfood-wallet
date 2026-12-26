@@ -75,6 +75,8 @@ export interface PlanSplit {
   input: PlanCoin;
   coins: number;
   txHex: string | null;
+  /** build: ACCEPTED by the pinned contract in the Script VM. plan: null (nothing built). */
+  vm: string | null;
 }
 
 export interface PlanTotals {

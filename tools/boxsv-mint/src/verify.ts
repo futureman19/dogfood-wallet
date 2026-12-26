@@ -164,6 +164,7 @@ export function verifyPlan(planText: string, descriptor: LoadedCollection | null
     const expectedInput = index === 0 ? root.txid : previousSplit;
     if (split.input.txid !== expectedInput) refuse(`${what} spends ${split.input.txid}, not ${index === 0 ? "the root" : `the previous split's change ${previousSplit}`}`);
     const { id, tx } = run(what, split.txHex!, [parents.get(split.input.txid)!]);
+    if (split.vm !== "ACCEPTED") refuse(`${what}: the build did not record a Script VM acceptance for it`);
     if (id !== split.txid) refuse(`${what}: its bytes hash to ${id}, the plan names ${split.txid}`);
     if (split.txHex!.length / 2 !== split.bytes) refuse(`${what}: the plan says ${split.bytes} bytes, the transaction is ${split.txHex!.length / 2}`);
     // the split's fee is its size at the stated rate (its quote is the transaction at its widest: up to 10 bytes over)

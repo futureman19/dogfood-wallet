@@ -204,6 +204,14 @@ export async function runMint(collection: LoadedCollection, content: LoadedConte
   });
   const rootValue = allCoinValues.reduce((a, b) => a + b, 0n) + splitQuotes.reduce((a, q) => a + q.feeSats, 0n) + MIN_CHANGE_SATS;
   const root = syntheticRoot(wallet.hash160, rootValue, "root");
+  // every transaction the build makes goes through the Script VM against the pinned contract, splits included
+  const vmOf = (what: string, txHex: string, parents: string[], oneTime = false): string => {
+    const result = io.vm(txHex, parents);
+    if (!result.success) {
+      refuse("MINT_VM", `the pinned contract REJECTED the ${what} this wallet built (${result.error ?? "script failed"}${result.input === null ? "" : `, at input ${result.input}`}). Nothing was sent${oneTime ? "; the key that signed is used and stays archived in the key ledger, never signed again" : ""}`);
+    }
+    return "ACCEPTED";
+  };
   const splits: PlanSplit[] = [];
   const coins: Coin[] = [];
   if (params.mode === "build") {
@@ -211,9 +219,10 @@ export async function runMint(collection: LoadedCollection, content: LoadedConte
     let offset = 0;
     for (const q of splitQuotes) {
       const built = await buildSplit({ input, key: wallet.key, values: allCoinValues.slice(offset, offset + q.count), feeRate: params.feeRate, feeSats: q.feeSats });
-      splits.push({ txid: built.txid, bytes: built.bytes, feeSats: built.feeSats.toString(), changeSats: built.changeSats.toString(), input: coinRecord(input), coins: q.count, txHex: built.hex });
+      const vm = vmOf(`split ${splits.length + 1} (an ordinary P2PKH transaction)`, built.hex, [input.hex]);
+      splits.push({ txid: built.txid, bytes: built.bytes, feeSats: built.feeSats.toString(), changeSats: built.changeSats.toString(), input: coinRecord(input), coins: q.count, txHex: built.hex, vm });
       coins.push(...built.coins);
-      io.log(`split ${splits.length}: ${built.txid}, ${built.bytes} bytes, fee ${built.feeSats} sats, ${q.count} coins, change ${built.changeSats} sats`);
+      io.log(`split ${splits.length}: ${built.txid}, ${built.bytes} bytes, fee ${built.feeSats} sats, ${q.count} coins, change ${built.changeSats} sats - Script VM ${vm}`);
       input = built.coin;
       offset += q.count;
     }
@@ -221,7 +230,7 @@ export async function runMint(collection: LoadedCollection, content: LoadedConte
     let satoshis = rootValue;
     for (const q of splitQuotes) {
       satoshis -= allCoinValues.slice(splits.length * params.splitOutputs, splits.length * params.splitOutputs + q.count).reduce((a, b) => a + b, 0n) + q.feeSats;
-      splits.push({ txid: "00".repeat(32), bytes: q.bytes, feeSats: q.feeSats.toString(), changeSats: satoshis.toString(), input: { txid: "00".repeat(32), vout: 0, satoshis: "0" }, coins: q.count, txHex: null });
+      splits.push({ txid: "00".repeat(32), bytes: q.bytes, feeSats: q.feeSats.toString(), changeSats: satoshis.toString(), input: { txid: "00".repeat(32), vout: 0, satoshis: "0" }, coins: q.count, txHex: null, vm: null });
     }
   }
 
@@ -234,13 +243,7 @@ export async function runMint(collection: LoadedCollection, content: LoadedConte
     return coin;
   };
   const fundingWith = (coin: Coin, cap: bigint): Funding => ({ quote: { rate: params.feeRate, maxFeeSats: cap }, input: { source: coin.tx, outputIndex: coin.vout }, key: wallet.key, changeHash160: wallet.hash160 });
-  const checkVm = (what: string, receipt: BoxReceipt, parents: string[]): string => {
-    const result = io.vm(receipt.txHex, parents);
-    if (!result.success) {
-      refuse("MINT_VM", `the pinned contract REJECTED the ${what} this wallet built for Box (${result.error ?? "script failed"}${result.input === null ? "" : `, at input ${result.input}`}). Nothing was sent${receipt.lamport ? "; the key that signed is used and stays archived in the key ledger, never signed again" : ""}`);
-    }
-    return "ACCEPTED";
-  };
+  const checkVm = (what: string, receipt: BoxReceipt, parents: string[]): string => vmOf(what, receipt.txHex, parents, true);
   const recordOf = (box: BoxWork, action: PlanMove["action"], quoted: Quoted, plan: BoxPlan, coin: Coin | null, coinValue: bigint, receipt: BoxReceipt | null, vm: string | null): PlanMove => {
     const lamport = receipt?.lamport ?? null;
     return {

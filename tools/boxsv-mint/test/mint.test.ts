@@ -90,6 +90,9 @@ describe("build: three Boxes of the rehearsal collection (testnet descriptor, di
     expect(BigInt(split.feeSats) >= BigInt(split.bytes)).toBe(true);
     expect(BigInt(split.feeSats) <= BigInt(split.bytes) + 107n).toBe(true);
     expect(split.changeSats).toBe("1000");
+    // build ran the split through the Script VM too, with the never-funded root as its parent
+    expect(split.vm).toBe("ACCEPTED");
+    expect(run.text).toMatch(/split 1: [0-9a-f]{64}, \d+ bytes, fee \d+ sats, 6 coins, change 1000 sats - Script VM ACCEPTED/);
     expect(plan.root.label).toBe("root");
     expect(plan.root.txid).toMatch(HEX64);
     expect(BigInt(plan.totals.issuerNeedsSats)).toBe(BigInt(plan.totals.coinsSats) + BigInt(plan.totals.splitFeeSats) + 1000n);
