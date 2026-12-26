@@ -231,7 +231,7 @@ describe("packaged Windows binaries (opt-in: BOXSV_PACKAGE_TEST=1 on Windows aft
   );
 
   test.skipIf(!runTests || !built)(
-    "the portable exe runs the owner journey in wallet mode: the packaged app restores a backup (the proof runs in the worker inside the asar) and signs",
+    "the portable exe runs the owner journey in wallet mode: the packaged app restores a wallet backup, takes a receive ID and signs",
     async () => {
       const parent = mkdtempSync(join(tmpdir(), "boxsv-pkg-drive-"));
       const dataDir = join(parent, "wallet");
