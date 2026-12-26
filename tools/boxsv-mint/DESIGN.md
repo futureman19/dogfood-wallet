@@ -442,9 +442,11 @@ Commands (from the repository root, `--descriptor tools/boxsv-mint/test/fixtures
 | `build --boxes 1-201` | 402 moves built and **ACCEPTED** by the pinned contract in the Script VM; deposits 37,294–37,296 B; seals 100,054–100,055 B; split 13,861 B; signed total 27,607,356 B; per Box exactly 137,357 sats of fees; 46 s |
 | `verify --plan build.json` | 403 transactions re-checked and accepted; totals are the sums; 14.5 s |
 
-Tests: `bun test tools/boxsv-mint` — 42 pass, 0 fail (3 Boxes built with every move accepted; a tampered seal
-rejected by the contract; a tampered plan refused by `verify`; totals equal to the per-move sums; the
-refusals; no network import in any runtime file, directly or through the core modules it uses).
+Tests: `bun test tools/boxsv-mint` — 53 pass, 0 fail (3 Boxes built with every move accepted; tampered seals
+rejected by the contract at their named checks; a tampered plan refused by `verify`, also when re-hashed;
+totals equal to the per-move sums; the intent hash shared by two wallets; key lines outside the wallet
+app's search window refused; the ledger bound to its wallet; the descriptor's inputs compared by hash;
+the refusals; no network import in any runtime file, directly or through the core modules it uses).
 
 What the negative Script-VM tests prove, exactly (`mint.test.ts` "tampered transactions are rejected, each
 at its named check"; the spent lock script's checks are located by shape as the research harness does in
