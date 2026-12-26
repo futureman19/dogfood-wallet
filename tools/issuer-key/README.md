@@ -28,17 +28,17 @@
 
 Do this yourself, once per collection, in private, only after the lane has reviewed and approved the `sign-coa` command and has given you the collection's **mint record**: a small public file with the collection's IDs and one line per Box (its Box ID and its deposit transaction). The record is public data, so the lanes prepare it and you may keep it anywhere. Your password and identity file stay yours.
 
-1. On the same trusted computer, offline, with the reviewed Dogfood Wallet source, save the mint record (the examples use your home folder). Plug in the backup drive and replace `E:` with its letter. Open PowerShell in the wallet folder.
+1. On the same trusted computer, offline, with the reviewed Dogfood Wallet source, save the mint record in your home folder (the examples use it). Plug in the backup drive, which holds the identity file, and replace `E:` with its letter. Open PowerShell in the wallet folder. The certificates file is written to your home folder, never to the backup drive.
 2. Run:
 
    ```powershell
-   bun tools/issuer-key/issuer-key.ts sign-coa "$HOME\boxsv-country-mint-record.json" --identity "E:\boxsv-issuer-identity.json" --out "E:\boxsv-country-certificates.json"
+   bun tools/issuer-key/issuer-key.ts sign-coa "$HOME\boxsv-country-mint-record.json" --identity "E:\boxsv-issuer-identity.json" --out "$HOME\boxsv-country-certificates.json"
    ```
 
    Type the password and press Enter. Nothing appears while you type. Wait a moment: one certificate is signed for every Box.
 3. Before you type the password, read the line that starts **About to sign**: it names the collection, the number of certificates (**201**), **mainnet**, a short issuer ID (the first eight characters of the one you recorded when you created the identity) and where the file will go. If anything on that line is not what you expect, close the window: nothing has been signed. The tool cannot check the deposit transaction ids in the record. Before this step, spot-check two or three of them against the mint list the lanes published, and ask the lanes about any difference.
 4. After the password, you should see five lines: **Signed 201 certificates**, the **issuer ID** (the same one you recorded when you created the identity; if it differs, stop), the **collection ID**, the **file location**, and a long **hash**. A line starting with **Refused**, **Failed** or **Authentication failed** means nothing was signed and nothing was written: read the sentence, correct what it names (usually the record file or a path), and run again. Never add `--allow-non-mainnet` for the real collection. If the count is not 201, a file with the wrong certificates **was** written where the line says: do not use it or share it, delete it, check which record file you passed, and run again.
-5. Send the lanes the certificates file (or its location) and the hash. Both are public. The identity file and the password never leave you, and the password never goes in chat. Disconnect and secure the backup drive.
+5. Copy the certificates file from your home folder and send the lanes the copy and the hash. Both are public. Never point a lane at the backup drive. Disconnect and secure the drive before you hand anything to a lane. The identity file and the password never leave you, and the password never goes in chat.
 
 The tool checks everything it can before it asks for your password: the record must be for mainnet and for your issuer ID, every Box must be listed exactly once with the Box ID that follows from the collection, and the certificates file must not exist yet. It never overwrites a file.
 
