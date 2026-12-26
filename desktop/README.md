@@ -59,7 +59,8 @@ desktop/
   test/service.test.ts  the service's NO-wallet mode under plain Bun with a temp data dir and the core's fixture helpers
   test/service-wallet.test.ts  the service in wallet mode over a SCRIPTED reader: derived keys, the fee from the wallet's own coin, the chain gate
   test/wallet-lifecycle.test.ts the lifecycle's own calls with a fake store
-  test/wallet-mode-app.test.ts  the APP PATH: the lifecycle's hooks into the service (adoption at unlock and at restore, the locks)
+  test/wallet-mode-app.test.ts  the APP PATH: the lifecycle's hooks into the service (adoption at unlock and at restore, the locks,
+                                 and a hook that fails)
   test/offline-chain.test.ts   the service on the app's wiring over the --smoke chain's offline reader
   test/per-key-path.test.ts    source gate: nothing under desktop/src names the per-key path outside the service's no-wallet mode
   test/wallet-store.test.ts       the wallet store under plain Bun, in temp dirs only
@@ -122,6 +123,9 @@ What wallet mode changes in the service (`service.ts`):
 - At unlock and at restore the device and the wallet are reconciled: a wallet with no Box mirror
   adopts the device's records (`wallet.boxes-adopted`), a device ahead of its wallet is mirrored, and
   no key is derived again for a generation that was already used.
+- A restore whose service part fails leaves no wallet on the computer: the device copy is erased
+  again, the audit trail says `wallet.restore-failed`, and the refusal ends with "Close and reopen
+  the app before trying again." An unlock whose service part fails leaves the wallet locked.
 - Box moves wait behind the unlock flow: while the wallet is locked or missing, plan and sign refuse
   and the screens show the wallet's own sentences.
 - The service's NO-wallet mode stays for tests and tools. In `desktop/` only `test/chain.test.ts` and
