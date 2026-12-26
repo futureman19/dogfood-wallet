@@ -12,7 +12,7 @@ const ACTION_HELP: Record<BoxAction, string> = {
   open: "SEALED to OPENED: breaks the seal publicly and irreversibly.",
   withdraw: "OPENED only: takes sats out to an exit address. Keeps 1 sat in the Box.",
   reseal: "OPENED to SEALED: seal #n+1 with a new manifest hash.",
-  addValue: "Any phase: adds sats to the Box from the fee input.",
+  addValue: "Any phase: adds sats to the Box from this wallet.",
   list: "SEALED or OPENED: sets a price and your payout address.",
   delist: "SEALED or OPENED: removes the listing.",
   claim: "No owner signature: you pay the price inside the transaction and the Box becomes yours.",
@@ -142,7 +142,7 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
         <span className="badge">generation {box.state.gen}</span>
         <span className="badge">{BigInt(box.outpoint.satoshis).toLocaleString('en-US')} sats</span>
         {box.state.price !== "0" ? <span className="badge warn">listed for {box.state.price} sats</span> : null}
-        {box.holder === "self" ? <span className="badge ok">Key held on this device</span> : null}
+        {box.holder === "self" ? <span className="badge ok">In this wallet</span> : null}
 
         {box.lost ? <span className="badge bad">raced away: lost to this wallet</span> : null}
       </div>
@@ -171,7 +171,7 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
       ) : null}
       <section className="panel"><span className="box-seal" aria-hidden="true">◇</span><h2>{({PACKED:"Packed · Not sealed yet",SEALED:`Sealed · Seal #${box.state.sealNo} intact`,OPENED:`Opened · Seal #${box.state.sealNo} permanently broken`})[box.state.phase]}</h2>
         <h3>Inside this Box</h3><p>{BigInt(box.outpoint.satoshis).toLocaleString('en-US')} sats. No item list supplied; a contents fingerprint is not proof that a particular card is inside.</p>
-        <p>{box.official?'Matches the official fixture collection':'Does not match the official fixture collection'} · Not a real collectible</p><p>Tier: Quantum-Sealed design · Value inside: {BigInt(box.outpoint.satoshis).toLocaleString('en-US')} sats · {box.state.price === '0' ? 'Not listed' : `Listed for ${box.state.price} sats`}</p>{box.state.phase==='OPENED' && <p>{box.backupVerified?'Current key backup verified on this device.':'No verified backup for the current key on this device.'}</p>}{box.state.phase==='OPENED'?<span className="badge">Certificate and chain history not verified.</span>:<p className="muted small">Certificate and chain history not verified.</p>}
+        <p>{box.official?'Matches the official fixture collection':'Does not match the official fixture collection'} · Not a real collectible</p><p>Tier: Quantum-Sealed design · Value inside: {BigInt(box.outpoint.satoshis).toLocaleString('en-US')} sats · {box.state.price === '0' ? 'Not listed' : `Listed for ${box.state.price} sats`}</p>{box.state.phase==='OPENED' && <p>{box.holder==='self'?'Keys come from your wallet backup.':'The key of this Box is not in this wallet.'}</p>}{box.state.phase==='OPENED'?<span className="badge">Certificate and chain history not verified.</span>:<p className="muted small">Certificate and chain history not verified.</p>}
       </section>
       {box.official && box.state.phase === 'SEALED' && <div className="actions"><button onClick={() => setExplainer('unavailable')}>Why can't I withdraw?</button><button onClick={() => setExplainer('protection')}>Understand the protection</button></div>}
       <details className="panel">
@@ -196,22 +196,13 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
       {!box.lost && box.holder === "self" ? (
         <div className="panel">
           <h2>Current key</h2>
-          {box.backupVerified ? (
-            <OkBox>✓ Current key backup verified on this device.</OkBox>
-          ) : (
-            <Warning>
-              Movement locked. Verify a backup of the current key first.
-            </Warning>
-          )}
+          <OkBox>✓ Keys come from your wallet backup.</OkBox>
           {box.currentKeyLedgerState ? (
             <Warning>
               This key's ledger state is <StateBadge state={box.currentKeyLedgerState} />. A one-time key signs once: there is no retry and nothing is ever re-signed.
             </Warning>
           ) : null}
           <div className="actions">
-            <button disabled={busy} onClick={() => go({ name: "backup", boxId })}>
-              {box.backupVerified ? 'Manage backups' : 'Verify current key backup'}
-            </button>
             <label className="field" style={{ flex: 1, maxWidth: 360, minWidth: 200, margin: 0 }}>
               <span>Label</span>
               <input type="text" value={label || box.label} onChange={(e) => setLabel(e.target.value)} />
@@ -225,7 +216,11 @@ export function BoxDetail({ boxId, initialTicket=false }: { boxId: string; initi
           </div>
         </div>
       ) : box.lost ? null : (
-        <Warning><strong>Imported · ownership not verified</strong><p>The file identifies this Box. This device has no verified backup for the key named in it.</p></Warning>
+        <Warning>
+          <strong>Imported · ownership not verified</strong>
+          <p>The key of this Box is not in this wallet. It belongs to another wallet, or to no wallet yet.</p>
+          {box.line?.detail ? <p className="small">{box.line.detail}</p> : null}
+        </Warning>
       )}
 
       {box.lost ? null : pending ? (

@@ -11,7 +11,7 @@ export function Boxes() {
   const [attentionId, inspectAttention] = useState<string|null>(null);
   const { value: boxes, error } = useLoad(() => api.invoke("listBoxes", undefined), [boxesTick]);
   const waiting=boxes?.find(b=>b.boxId===attentionId);
-  if(waiting) return <section><p className="eyebrow">Your collection / Needs attention</p><Title>One Box is waiting</Title><article className="panel"><p>{waiting.label || `Box ${short(waiting.boxId)}`} · {waiting.state.phase}. This device has no verified backup for its current key. A chain confirmation alone does not grant ownership.</p><div className="actions"><button className="primary" onClick={()=>go({name:'box',boxId:waiting.boxId})}>Inspect {waiting.label || 'Box'}</button><button onClick={()=>inspectAttention(null)}>Show the collection</button></div></article></section>;
+  if(waiting) return <section><p className="eyebrow">Your collection / Needs attention</p><Title>One Box is waiting</Title><article className="panel"><p>{waiting.label || `Box ${short(waiting.boxId)}`} · {waiting.state.phase}. The key of this Box is not in this wallet. It belongs to another wallet, or to no wallet yet. A chain confirmation alone does not grant ownership.</p>{waiting.line?.reason ? <p className="small muted">{waiting.line.reason}</p> : null}<div className="actions"><button className="primary" onClick={()=>go({name:'box',boxId:waiting.boxId})}>Inspect {waiting.label || 'Box'}</button><button onClick={()=>inspectAttention(null)}>Show the collection</button></div></article></section>;
 
   return (
     <div>
@@ -23,13 +23,13 @@ export function Boxes() {
       ) : boxes.length === 0 ? (
         <div className="panel">
           <p className="muted small">
-            Expecting a Box? Prepare a receiving key first. Already have the transaction that holds one? Import its file to inspect it here.
+            Expecting a Box? Take a receive ID and give it to the sender. Already have the transaction that holds one? Import its file to inspect it here.
           </p>
           <div className="actions">
             <button className="primary" onClick={() => go({ name: "import" })}>
               Import a Box
             </button>
-            <button onClick={() => go({ name: "receive" })}>Prepare to receive</button>
+            <button onClick={() => go({ name: "receive" })}>Get a receive ID</button>
             <button onClick={() => go({ name: 'import', chain: true })}>Find by chain ID</button>
           </div>
         </div>
@@ -39,12 +39,12 @@ export function Boxes() {
             <button className="primary" onClick={() => go({ name: "import" })}>
               Import a Box
             </button>
-            <button onClick={() => go({ name: "receive" })}>Prepare to receive</button>
+            <button onClick={() => go({ name: "receive" })}>Get a receive ID</button>
             <button onClick={() => go({ name: 'import', chain: true })}>Find by chain ID</button>
           </div>
           {(["self", "external"] as const).map(holder => <section key={holder}>
-            <h2>{holder === "self" ? "Key held on this device" : "Needs attention"} · {boxes.filter(box => box.holder === holder).length}</h2>
-            {holder==='external' && boxes.filter(b=>b.holder==='external'&&!b.backupVerified).map(b=><button key={b.boxId} onClick={()=>inspectAttention(b.boxId)}>Inspect backup warning: {b.label || short(b.boxId)}</button>)}
+            <h2>{holder === "self" ? "In this wallet" : "Needs attention"} · {boxes.filter(box => box.holder === holder).length}</h2>
+            {holder==='external' && boxes.filter(b=>b.holder==='external'&&!b.backupVerified).map(b=><button key={b.boxId} onClick={()=>inspectAttention(b.boxId)}>Inspect locked Box: {b.label || short(b.boxId)}</button>)}
           <div className="box-tiles">{boxes.filter(box => box.holder === holder).map((box) => {
             const cover = lookupBoxCover(box.collectionId, box.boxId);
             return (
@@ -64,10 +64,8 @@ export function Boxes() {
                   <span className="badge warn">{box.pending.action}: {box.pending.watch ? moveStatus(box.pending).label : "awaiting send"}</span>
                 ) : box.holder === "external" ? (
                   <span className="badge warn">Imported · ownership not verified</span>
-                ) : box.backupVerified ? (
-                  <span className="badge ok">In this wallet</span>
                 ) : (
-                  <span className="badge bad">Backup needed</span>
+                  <span className="badge ok">In this wallet</span>
                 )}
               </div>
               <div className="muted small" style={{ marginTop: 4 }}>
