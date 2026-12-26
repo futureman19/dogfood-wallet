@@ -186,17 +186,37 @@ describe("sign-coa: the round trip", () => {
     withIdentity(identityPath, Buffer.from(password), key => {
       const bytes = key.toArray("be", 32);
       const raw = Buffer.from(bytes);
+      const hex = raw.toString("hex");
+      // the standard ASN.1 DER encodings of a secp256k1 private key, written out from the rule (the SDK has
+      // no toDER for a private key): the scalar alone, then with the compressed and the uncompressed point
+      const point = key.toPublicKey();
+      const der = (publicKey: string) => `0201010420${hex}a006052b8104000a${publicKey}`;
+      const ders = [
+        `302d${der("")}`,
+        `3065${der(`a136033400${point.toString()}`)}`,
+        `3073${der(`a144034200${String(point.encode(false, "hex"))}`)}`,
+      ];
+      const arrays = [key.toArray("be", 32), key.toArray("le", 32)];
       const secrets = [
-        raw, Buffer.from(raw.toString("hex")), Buffer.from(raw.toString("hex").toUpperCase()), Buffer.from(raw.toString("base64")),
+        raw, Buffer.from(hex), Buffer.from(hex.toUpperCase()), Buffer.from(raw.toString("base64")),
+        // the SDK's number-array forms, as compact and as indented JSON
+        ...arrays.flatMap(array => [Buffer.from(JSON.stringify(array)), Buffer.from(JSON.stringify(array, null, 2))]),
+        // every DER form, as hex, uppercase hex and bytes
+        ...ders.flatMap(encoding => [Buffer.from(encoding), Buffer.from(encoding.toUpperCase()), Buffer.from(Buffer.from(encoding, "hex"))]),
+        // the scalar as the SDK prints it, and in decimal
+        Buffer.from(key.toHex()), Buffer.from(key.toBigInt().toString()),
         // every WIF encoding: mainnet and testnet, compressed and uncompressed
         Buffer.from(key.toWif()), Buffer.from(key.toWif([239])), Buffer.from(Utils.toBase58Check(bytes, [128])), Buffer.from(Utils.toBase58Check(bytes, [239])),
       ];
       for (const secret of secrets) {
+        expect(secret.length).toBeGreaterThan(0);
         expect(file.includes(secret)).toBe(false);
         expect(printed.includes(secret.toString())).toBe(false);
+        expect(printed.includes(secret.toString("hex"))).toBe(false);
+        expect(printed.includes(secret.toString("base64"))).toBe(false);
       }
       // the public key is public and present
-      expect(key.toPublicKey().toString()).toBe(pubkey);
+      expect(point.toString()).toBe(pubkey);
       expect(text).toContain(pubkey);
     });
     expect(printed).not.toContain(password);
