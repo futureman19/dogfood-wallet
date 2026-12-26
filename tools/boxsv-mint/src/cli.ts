@@ -191,7 +191,15 @@ async function run(args: Args, log: (line: string) => void): Promise<{ exit: num
       writeFileSync(mdPath, `${renderMarkdown(plan)}\n`, { flag: "wx" });
       log(`${stem}: ${jsonPath} and ${mdPath}`);
       log(`${plan.totals.moves} moves, ${plan.totals.bytes} bytes, fee ${plan.totals.feeSats} sats; the issuer wallet needs one confirmed coin of ${plan.totals.issuerNeedsSats} sats (splits: ${plan.splits.length}, ${plan.totals.splitFeeSats} sats)`);
-      log(`plan hash ${plan.planHash}`);
+      if (command === "build") {
+        // the hash of the file as written: what a funded run's owner approves (the dry run prints it to show the rule)
+        const fileHash = toHex(sha256(Uint8Array.from(Buffer.from(json, "utf8"))));
+        log(`plan hash ${plan.planHash} (of the plan's canonical fields)`);
+        log(`file sha256 ${fileHash} (of ${jsonPath} as written; a funded run's owner approves this exact value, and nothing is rebuilt or re-signed after it)`);
+      } else {
+        log(`plan hash ${plan.planHash}`);
+      }
+      log(`intent hash ${plan.intentHash} (wallet-independent: a dry run and a funded run of the same mint share it)`);
       log("Nothing is sent.");
       return { exit: 0, files: [jsonPath, mdPath] };
     } finally {
@@ -207,7 +215,7 @@ async function run(args: Args, log: (line: string) => void): Promise<{ exit: num
     const descriptor = descriptorPath === undefined ? null : loadDescriptorFile(descriptorPath);
     const result = verifyPlan(readFileSync(planFile, "utf8"), descriptor);
     for (const line of result.lines) log(line);
-    log(`VERIFIED: ${result.boxes} Boxes, ${result.moves} moves and ${result.splits} split transactions; plan hash ${result.planHash}`);
+    log(`VERIFIED: ${result.boxes} Boxes, ${result.moves} moves and ${result.splits} split transactions; plan hash ${result.planHash}; intent hash ${result.intentHash}`);
     log("Nothing is sent.");
     return { exit: 0 };
   }

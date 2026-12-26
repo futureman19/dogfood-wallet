@@ -25,7 +25,7 @@ import type { VmResult } from "../../../src/boxsv/core/vm";
 import { contentRefOf, type ContentEntry, type LoadedContent } from "./content";
 import { buildSplit, outputScriptHex, quoteSplit, syntheticRoot, type Coin, RICH_SATS, QUOTE_CAP_SATS } from "./coins";
 import { NETWORK_NAME, type LoadedCollection } from "./descriptor";
-import { PLAN_FORMAT, PLAN_VERSION, planHashOf, short, totalsOf, type MintMode, type MintPlan, type MintPlanBody, type PlanBox, type PlanMove, type PlanSplit } from "./planfile";
+import { PLAN_FORMAT, PLAN_VERSION, intentHashOf, planHashOf, short, totalsOf, type MintMode, type MintPlan, type MintPlanBody, type PlanBox, type PlanMove, type PlanSplit } from "./planfile";
 import type { OpenedWallet } from "./wallet";
 import { walletFingerprint } from "./wallet";
 
@@ -305,7 +305,7 @@ export async function runMint(collection: LoadedCollection, content: LoadedConte
   }
   if (params.mode === "build" && coinIndex !== coins.length) refuse("MINT_QUOTE", `the split made ${coins.length} coins and the moves used ${coinIndex}`);
 
-  const body: MintPlanBody = {
+  const body: Omit<MintPlanBody, "intentHash"> = {
     format: PLAN_FORMAT, version: PLAN_VERSION, mode: params.mode, createdAt: io.now().toISOString(),
     tool: { name: "boxsv-mint", repository: "futureman19/dogfood-wallet", contractArtifactMd5: collection.template.artifactMd5 },
     dryRun: { nothingSent: true, note: "Nothing is sent. A dry run: planned, built with disposable keys and checked in the Script VM; this tool has no broadcast code." },
@@ -325,6 +325,8 @@ export async function runMint(collection: LoadedCollection, content: LoadedConte
     totals: { boxes: 0, moves: 0, bytes: 0, feeSats: "0", splitFeeSats: "0", splitBytes: 0, coinsSats: "0", boxValueSats: "0", issuerNeedsSats: "0", changeReturnedSats: "0" },
   };
   const totals = totalsOf(body);
-  const plan: MintPlan = { ...body, totals, planHash: planHashOf({ ...body, totals }) };
+  const withTotals = { ...body, totals };
+  const plan: MintPlan = { ...withTotals, intentHash: intentHashOf(withTotals), planHash: "" };
+  plan.planHash = planHashOf(plan);
   return plan;
 }

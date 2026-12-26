@@ -5,8 +5,18 @@
 // what the plan claims (owner key ID, phase, seal number, contentRef, price, seller), that each move
 // spends the previous one, and that the totals are the sums of the moves.
 //
-// In the funded run this is the second pair of eyes before anything is sent: the plan hash the owner
-// confirms is the hash this command recomputes, and a plan file edited by one byte fails here.
+// What the hashes mean. The PLAN hash is the SHA-256 of the plan file as built: it covers the signed
+// bytes, the key IDs, the wallet fingerprint, the timestamps and the paths, so it is unique to one build
+// with one wallet. In the funded run the tool builds and signs ONCE, archives the bytes and prints that
+// hash; the owner approves it; nothing is rebuilt or re-signed; the send is gated on this command
+// passing and on the archived file hashing to the approved value. A plan file edited by one byte fails
+// the hash check HERE (the recomputed hash differs); a file edited AND re-hashed is caught by the
+// Script VM and the state checks below, not by the hash.
+//
+// The INTENT hash is wallet-independent (planfile.ts MintIntent): the collection, the content file, the
+// parameters, and per Box the line, the boxId and the contentRef. A dry run and a funded run of the same
+// mint share it, so a dry run's intent hash is what the owner reads to approve the INTENT; the funded
+// run's exact bytes are approved separately, by the plan hash.
 import { Transaction } from "@bsv/sdk";
 import { sha256, isHex20, isHex32, toHex, utf8 } from "../../../src/boxsv/core/bytes";
 import { loadTemplate, parseBoxScript, recogniseBox, type BoxState, type BoxTemplate } from "../../../src/boxsv/core/state";
@@ -14,7 +24,7 @@ import { verifyInVm } from "../../../src/boxsv/core/vm";
 import { syntheticRoot } from "./coins";
 import { manifestJson } from "./content";
 import { ARTIFACT_FILE, artifactText, boxIdOf, type LoadedCollection } from "./descriptor";
-import { PLAN_FORMAT, PLAN_VERSION, planHashOf, short, totalsOf, type MintPlan, type PlanBox, type PlanCoin, type PlanMove } from "./planfile";
+import { PLAN_FORMAT, PLAN_VERSION, intentHashOf, planHashOf, short, totalsOf, type MintPlan, type PlanBox, type PlanCoin, type PlanMove } from "./planfile";
 
 export class VerifyRefused extends Error {
   constructor(message: string) {
@@ -32,6 +42,7 @@ export interface VerifyResult {
   splits: number;
   boxes: number;
   planHash: string;
+  intentHash: string;
   lines: string[];
 }
 
@@ -95,6 +106,9 @@ export function verifyPlan(planText: string, descriptor: LoadedCollection | null
   const body = rest as Omit<MintPlan, "planHash">;
   const recomputed = planHashOf(body);
   if (stored !== recomputed) refuse(`the plan hash is ${String(stored)}, but the file's bytes hash to ${recomputed}: the file was changed after it was built, or was not written by this tool`);
+  if (!isHex32(plan.intentHash)) refuse("the plan carries no intent hash");
+  const intent = intentHashOf(plan);
+  if (plan.intentHash !== intent) refuse(`the plan's intent hash is ${plan.intentHash}, but its collection, content, parameters and Boxes hash to ${intent}: the plan was assembled, not built`);
   const template = templateOf(plan, descriptor);
   const lines: string[] = [];
   const payHash160 = plan.issuerWallet?.payHash160;
@@ -195,8 +209,8 @@ export function verifyPlan(planText: string, descriptor: LoadedCollection | null
     if (totals[key] !== plan.totals[key]) refuse(`totals.${key}: the moves sum to ${String(totals[key])}, the plan says ${String(plan.totals[key])}`);
   }
   if (plan.totals.moves !== moves) refuse(`the plan says ${String(plan.totals.moves)} moves, there are ${moves}`);
-  lines.push(`${vmChecks} transactions accepted by the pinned contract in the Script VM (artifact md5 ${template.artifactMd5}); the totals are the sums of the moves; plan hash ${stored}`);
-  return { moves, splits: plan.splits.length, boxes: plan.boxes.length, planHash: stored, lines };
+  lines.push(`${vmChecks} transactions accepted by the pinned contract in the Script VM (artifact md5 ${template.artifactMd5}); the totals are the sums of the moves; plan hash ${stored}; intent hash ${intent}`);
+  return { moves, splits: plan.splits.length, boxes: plan.boxes.length, planHash: stored, intentHash: intent, lines };
 }
 
 /** The sats of every output but the first (the change is output 0). */

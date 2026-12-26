@@ -15,7 +15,7 @@ contract accepts every byte. What you get is:
 
 - the exact fee bill at the rate you name, per Box and in total, and the one coin the issuer wallet
   must hold before a real run;
-- every Box ID, every key ID, every transaction id, and the plan hash that a real run must reproduce;
+- every Box ID, every key ID, every transaction id, an **intent hash** (wallet-independent: what a real run of the same mint must reproduce) and the **plan hash** and file hash of this exact build (what the owner of a real run approves, after that run has built and signed once; nothing is rebuilt afterwards);
 - a `verify` command that re-checks a built plan without any key, as a second pair of eyes.
 
 For the 201 launch Boxes of `BoxSV Country` this tool measured, at 1 sat/byte (testnet descriptor,
@@ -128,8 +128,15 @@ question** — this format is a proposal.
   Use a new workdir and a new disposable wallet to run again.
 - **One coin per move.** Each transaction spends one P2PKH coin of exactly `fee + 1,000` sats (+ the Box
   value for a deposit), made by the split; the change comes back to the issuer.
-- **A plan is never overwritten**, and `verify` recomputes its hash: one byte changed anywhere and it is
-  refused.
+- **A plan is never overwritten.** `verify` recomputes the plan hash: one byte changed anywhere and
+  it is refused. A file changed *and* re-hashed is not caught by the hash; it is caught by the Script
+  VM and the state checks, and by `--descriptor`/`--content`, which compare the inputs' hashes.
+- **Two hashes mean two things.** The *intent hash* is wallet-independent (collection, contract,
+  content file, parameters, per Box the line, boxId and contentRef): a dry run and a funded run of
+  the same mint share it. The *plan hash* covers the signed bytes, the key IDs, the wallet
+  fingerprint and the timestamps, so it is unique to one build with one wallet and cannot be
+  reproduced by a later run. A funded run therefore builds and signs once, prints the hash of the
+  file it wrote, and the owner approves that exact value; `build` prints both here to show the rule.
 - **Mainnet**: a network-02 descriptor is dry-run like any other, and the tool says it is a dry run on
   mainnet. It reads no real issuer key; the issuer identity key never enters this tool.
 

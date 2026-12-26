@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Transaction, UnlockingScript } from "@bsv/sdk";
-import { toHex } from "../../../src/boxsv/core/bytes";
+import { sha256, toHex, utf8 } from "../../../src/boxsv/core/bytes";
 import { KeyLedger } from "../../../src/boxsv/core/ledger";
 import { parseBoxScript, recogniseBox } from "../../../src/boxsv/core/state";
 import { verifyInVm } from "../../../src/boxsv/core/vm";
@@ -214,7 +214,29 @@ describe("plan quotes what build then measures", () => {
     expect(quoted.totals.feeSats).toBe(built.totals.feeSats);
     expect(quoted.totals.issuerNeedsSats).toBe(built.totals.issuerNeedsSats);
     expect(quoted.planHash).not.toBe(built.planHash);
+    // the plan hash is unique to one build with one wallet; the intent hash is what both runs share
+    expect(quoted.intentHash).toMatch(HEX64);
+    expect(quoted.intentHash).toBe(built.intentHash);
   });
+
+  test("the intent hash does not depend on the wallet: another disposable wallet, same intent, same intent hash, another plan hash", async () => {
+    const other = await workdir();
+    try {
+      const run = await runCli(buildArgs(other.dir, [], "1-3"));
+      expect(run.exit, run.text).toBe(0);
+      const builtHere = readPlan(join(other.dir, "build.json"));
+      const built = readPlan(join(dir, "build.json"));
+      expect(builtHere.issuerWallet.payHash160).not.toBe(built.issuerWallet.payHash160);
+      expect(builtHere.intentHash).toBe(built.intentHash);
+      expect(builtHere.planHash).not.toBe(built.planHash);
+      // build prints the hash of the file as written, the value a funded run's owner approves
+      expect(run.text).toMatch(/file sha256 [0-9a-f]{64} \(of /);
+      const fileHash = toHex(sha256(utf8(readFileSync(join(other.dir, "build.json"), "utf8"))));
+      expect(run.text).toContain(`file sha256 ${fileHash}`);
+    } finally {
+      other.cleanup();
+    }
+  }, 300_000);
 });
 
 describe("tampered transactions are rejected, each at its named check", () => {

@@ -273,14 +273,17 @@ bsv-vault-box issue #42 defines G5 as the mainnet canary: "one box, trivial valu
    (`tools/issuer-key`, PR #69), glm derives the mainnet descriptor with `collection.js --network 02
    --name "BoxSV Country" --size 201`, and the owner fixes the open product questions (§10).
 2. **Dry run on the real descriptor** with this tool: `plan`, then `build`, then `verify`, over all
-   201 Boxes (or `--boxes 1` first). The owner reads the plan and the fee bill; the plan hash is shown.
-3. **Canary**: a funded run of **Box #1 only**, with trivial value, after the owner's explicit go on the
-   canary's plan hash (§7). Wait for the deposit to confirm, then the seal; check inclusion, block times
-   and fees actually paid. If the seal is not mined at 1 sat/byte within the owner's patience, stop:
-   the fee rate is the knob, not the contract.
+   201 Boxes (or `--boxes 1` first). The owner reads the plan and the fee bill and approves the
+   **intent hash** (wallet-independent, §7).
+3. **Canary**: a funded run of **Box #1 only**, with trivial value. The funded tool builds and signs
+   once, archives the bytes and prints the hash of that file; the owner approves that exact hash
+   (§7). Wait for the deposit to confirm, then the seal; check inclusion, block times and fees
+   actually paid. If the seal is not mined at 1 sat/byte within the owner's patience, stop: the fee
+   rate is the knob, not the contract.
 4. **A small batch** (for example Boxes 2–21) with the measured rate, observed through one full
    round of confirmations.
-5. **The rest** (22–201), same procedure. Each batch has its own plan hash and its own go.
+5. **The rest** (22–201), same procedure. Each batch is its own intent, its own built file, its own
+   approved hash and its own go.
 
 The funded slice must make the batch size a flag with a default of one Box, so the canary is the path of
 least resistance and the full run needs an explicit `--boxes 1-201`.
@@ -289,20 +292,36 @@ least resistance and the full run needs an explicit `--boxes 1-201`.
 
 Nothing here is built; this is the list the funded slice must satisfy before its first real send.
 
-1. **The owner's go.** No send without an explicit instruction from the owner for *this* plan, in a
-   form the funded tool can check (a signed approval file or a typed confirmation of the plan hash).
-   The dry-run plan hash (`SHA-256` of the canonical plan, `planfile.ts`) is the thing approved.
-2. **The exact plan hash shown and confirmed.** The funded tool rebuilds from the same inputs, recomputes
-   the hash, and refuses to proceed if it differs from the approved one by one byte. `verify` is the
-   independent re-check (no key, no wallet): plan hash, every transaction in the Script VM, every Box
-   state, the totals. Both must pass.
+1. **The owner's go, twice: the intent, then the exact bytes.**
+   - *The intent.* The dry run (this tool) on the real descriptor and content produces an **intent hash**
+     (`planfile.ts` `MintIntent`): the collection ids and the compiled contract, the content file's
+     SHA-256, the parameters (Boxes, value, price, seller, fee rate, first line), and per Box the line,
+     the boxId and the contentRef. It is wallet-independent by construction — no key ID, no address, no
+     timestamp, no path, no signed byte — so the funded run of the same mint computes the same value.
+     The owner reads the dry run's bill and approves this intent.
+   - *The exact bytes.* A plan hash cannot be reproduced between the dry run and the funded run, and must
+     not be: it covers the signed transaction bytes (ECDSA signatures differ per signing), the key IDs
+     (the issuer wallet's seed), the wallet fingerprint (random salt and IV), `createdAt` and the
+     absolute paths (the dry run's own test shows `plan.intentHash` equal and `plan.planHash` different
+     across two builds). So the **funded tool builds and signs ONCE** under the ledger, archives the
+     signed bytes, and prints the **SHA-256 of that built plan file**. The owner approves that exact
+     value. Nothing is rebuilt or re-signed afterwards. The send is gated on (a) `verify` passing on the
+     archived file and (b) the archived file hashing to the approved value.
+2. **Approval is checked, not assumed.** The funded tool takes the approved hash as an input, recomputes
+   the file's hash and the plan's own hash, and refuses to proceed if either differs by one byte.
+   `verify` is the independent re-check (no key, no wallet, no network): hashes, every transaction in
+   the Script VM, every Box state, the totals, and — with `--descriptor` and `--content` — the inputs'
+   hashes and every contentRef.
 3. **The one-send rule.** Each transaction is broadcast exactly once, never retried; an ambiguous
    outcome (HTTP 500, dropped connection) stops the run and is resolved by reading the chain
    (`tools/g3-rehearsal/README.md` step rules; evidence README line 89). A one-time key that has
-   signed is never signed with again (`KeyLedger`, `build.ts`).
+   signed is never signed with again (`KeyLedger`, `build.ts`), and the ledger is bound to the wallet
+   container it was opened with (§7.10).
 4. **Restart from the chain.** On restart the funded tool reads the chain for every Box — which moves
    are confirmed, which are in the mempool, which were never sent — and resumes from there, never from
    its own memory of what it did. A Box whose seal is in flight is left alone until the chain says.
+   Re-signing is never the recovery: the archived bytes are re-sent only when the chain shows them
+   unconfirmed and the mempool has dropped them, under the same one-send accounting.
 5. **The chain gate before every signature** (derived-keys-spec.md §6.2; rehearsal row d): unspent,
    confirmations, byte-equal official Box, owner = `K(N, j)`, empty ledger record.
 6. **Fee cap per move = the plan's quoted fee** (`maxFeeSats`), never a floating rate; coins sized
@@ -314,6 +333,18 @@ Nothing here is built; this is the list the funded slice must satisfy before its
    seed or password appears in any file or line).
 9. **Batch default of one Box** (§6), so the canary is the default and the full run is a deliberate
    act.
+10. **The ledger is bound to the wallet container.** The one-time-key ledger is opened with the wallet
+    it belongs to: the funded tool writes the wallet container's identity into the ledger at first
+    use and refuses to open or sign with a ledger that belongs to another wallet (the dry run already
+    does this with its disposable wallet's fingerprint, `keys/wallet`).
+11. **The issuer's real wallet must be able to hold the Boxes afterwards** (§8, line binding): the
+    funded mint either writes into the issuer's real wallet container (its line map, ledger records
+    for `K(N,0)` and `K(N,1)`, the Box history), or the app implements the spec §3.6 locate-to-genesis
+    walk before binding. Without one of the two, the Boxes this path mints show as **locked** in the
+    issuer's wallet app.
+12. **Lines within the wallet's reach.** The key lines used must be among the wallet's issued lines
+    or inside the app's 1,024-line search window beyond its counter (`desktop/src/main/line-bind.ts`
+    `SEARCH_WINDOW`), or the app will never find the Box on import.
 
 ## 8. What this design does NOT establish
 

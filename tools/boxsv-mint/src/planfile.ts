@@ -145,17 +145,68 @@ export interface MintPlan {
   splits: PlanSplit[];
   boxes: PlanBox[];
   totals: PlanTotals;
+  /**
+   * SHA-256 of the INTENT (see `MintIntent`): everything a dry run and a funded run of the same mint must
+   * agree on, and nothing that depends on the wallet or the moment. A dry run approves the intent; the
+   * funded run's plan carries the same intent hash when it is the same mint.
+   */
+  intentHash: string;
+  /** SHA-256 of this plan file, byte for byte (canonical JSON without this field). What a funded run's owner approves: the exact bytes. */
   planHash: string;
 }
 
+/**
+ * The intent of a mint: the collection (its ids and the compiled contract), the content file, the
+ * parameters, and per Box the line, the boxId and the contentRef. Wallet-independent by construction: no
+ * key ID, no address, no timestamp, no path, no signed byte. `seller: "issuer-wallet"` means the list
+ * pays the issuer wallet's own address (whatever that wallet is).
+ */
+export interface MintIntent {
+  format: "boxsv-mint-intent";
+  version: 1;
+  collection: { issuerId: string; collectionId: string; network: string; artifactMd5: string; maskedTemplateHash: string };
+  contentSha256: string;
+  parameters: {
+    boxes: number[];
+    boxValue: string;
+    listPrice: string | null;
+    seller: string;
+    feeRate: { sats: string; bytes: string };
+    firstLine: number;
+    splitOutputs: number;
+  };
+  boxes: { n: number; boxId: string; line: number; contentRef: string }[];
+}
+
 export type MintPlanBody = Omit<MintPlan, "planHash">;
+
+export function intentOf(plan: Pick<MintPlan, "collection" | "content" | "parameters" | "boxes">): MintIntent {
+  const p = plan.parameters;
+  return {
+    format: "boxsv-mint-intent", version: 1,
+    collection: {
+      issuerId: plan.collection.issuerId, collectionId: plan.collection.collectionId, network: plan.collection.network,
+      artifactMd5: plan.collection.artifactMd5, maskedTemplateHash: plan.collection.maskedTemplateHash,
+    },
+    contentSha256: plan.content.sha256,
+    parameters: {
+      boxes: p.boxes, boxValue: p.boxValue, listPrice: p.listPrice, seller: p.sellerHash160 ?? "issuer-wallet",
+      feeRate: { sats: p.feeRate.sats, bytes: p.feeRate.bytes }, firstLine: p.firstLine, splitOutputs: p.splitOutputs,
+    },
+    boxes: plan.boxes.map((box) => ({ n: box.n, boxId: box.boxId, line: box.line, contentRef: box.contentRef })),
+  };
+}
+
+export function intentHashOf(plan: Pick<MintPlan, "collection" | "content" | "parameters" | "boxes">): string {
+  return canonicalSha256(intentOf(plan));
+}
 
 export function planHashOf(body: MintPlanBody): string {
   const { planHash: _ignored, ...rest } = body as MintPlan;
   return canonicalSha256(rest);
 }
 
-export function totalsOf(body: Omit<MintPlanBody, "totals">): PlanTotals {
+export function totalsOf(body: Omit<MintPlanBody, "totals" | "intentHash">): PlanTotals {
   let moves = 0;
   let bytes = 0;
   let fee = 0n;
@@ -226,6 +277,7 @@ export function renderMarkdown(plan: MintPlan): string {
   lines.push(`| Issuer wallet | a disposable dry-run wallet, pay key hash160 ${plan.issuerWallet.payHash160}, address ${plan.issuerWallet.address} |`);
   lines.push(`| Line index of Box n | N = ${p.firstLine} + (n - 1): the issuer wallet issues one key line per Box, in Box order |`);
   lines.push(`| Plan hash | ${plan.planHash} |`);
+  lines.push(`| Intent hash | ${plan.intentHash} (wallet-independent: what a dry run and a funded run of the same mint share; the plan hash covers the exact bytes of this file) |`);
   lines.push("");
   lines.push(`## The bill`);
   lines.push("");
