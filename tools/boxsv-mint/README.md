@@ -56,8 +56,8 @@ bun run tools/boxsv-mint/src/cli.ts plan  --workdir <dir> --descriptor <file> --
 # 3. the build: every transaction built with disposable keys and checked in the Script VM
 bun run tools/boxsv-mint/src/cli.ts build --workdir <dir> ...the same flags...
 
-# 4. the second pair of eyes: no key, no wallet
-bun run tools/boxsv-mint/src/cli.ts verify --plan <dir>/build.json [--descriptor <file>]
+# 4. the second pair of eyes: no key, no wallet; with --descriptor/--content it also compares the files' hashes
+bun run tools/boxsv-mint/src/cli.ts verify --plan <dir>/build.json [--descriptor <file>] [--content <file>]
 ```
 
 | flag | meaning |

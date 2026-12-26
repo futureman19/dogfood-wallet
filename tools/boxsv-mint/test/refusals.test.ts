@@ -10,7 +10,8 @@ import { fromHex, sha256, toHex, utf8 } from "../../../src/boxsv/core/bytes";
 import { maskedTemplateHashOf } from "../../../src/boxsv/core/state";
 import { parseContent } from "../src/content";
 import { RELEASE_OFFSETS, boxIdOf, collectionIdOf, issuerIdOfKey, loadDescriptorFile } from "../src/descriptor";
-import { buildArgs, filesUnder, planArgs, readPlan, runCli, workdir } from "./support/harness";
+import { intentHashOf, planHashOf, type MintPlan } from "../src/planfile";
+import { CONTENT, G3_DESCRIPTOR, buildArgs, filesUnder, planArgs, readPlan, runCli, workdir } from "./support/harness";
 
 const SRC = join(import.meta.dir, "..", "src");
 const RUNTIME_FILES = ["cli.ts", "coins.ts", "content.ts", "descriptor.ts", "mint.ts", "planfile.ts", "verify.ts", "wallet.ts"];
@@ -397,4 +398,93 @@ describe("verify refuses", () => {
       cleanup();
     }
   });
+
+  test("a plan that was edited AND re-hashed is refused by the checks behind the hash, each with its own sentence", async () => {
+    const { dir, cleanup } = await workdir();
+    try {
+      const built = await runCli(buildArgs(dir, [], "1-3"));
+      expect(built.exit, built.text).toBe(0);
+      const original = readPlan(join(dir, "build.json"));
+      // a forger who recomputes both hashes: the fields agree with the hashes, so only the checks behind them can refuse
+      const rehash = (plan: MintPlan): MintPlan => {
+        const { planHash: _p, intentHash: _i, ...rest } = plan;
+        const withIntent = { ...rest, intentHash: intentHashOf(rest) };
+        return { ...withIntent, planHash: planHashOf(withIntent) };
+      };
+      const forged = (name: string, edit: (plan: MintPlan) => void): string => {
+        const plan = JSON.parse(JSON.stringify(original)) as MintPlan;
+        edit(plan);
+        const file = join(dir, `${name}.json`);
+        writeFileSync(file, `${JSON.stringify(rehash(plan), null, 2)}\n`);
+        return file;
+      };
+      const cases: [name: string, file: string, sentence: RegExp][] = [
+        ["keyIds", forged("keyIds", (p) => { p.boxes[0]!.keyIds[1] = "11".repeat(32); }), /Box #1 seal: the output's owner is [0-9a-f]+, the plan says 1111/],
+        ["line", forged("line", (p) => { p.boxes[0]!.line = 5; }), /Box #1: the line index is not firstLine \+ \(n - 1\)/],
+        ["files", forged("files", (p) => { p.boxes[0]!.files[0]!.sha256 = "22".repeat(32); }), /Box #1: the files listed do not hash to the contentRef the seal carries/],
+        ["feeSats", forged("feeSats", (p) => { p.boxes[1]!.seal.feeSats = (BigInt(p.boxes[1]!.seal.feeSats) + 1n).toString(); }), /Box #2 seal: the fee \d+ sats is not the quoted budget of \d+ bytes at 1 sat per 1 bytes/],
+        ["totals", forged("totals", (p) => { p.totals.bytes += 1; }), /totals\.bytes: the moves sum to \d+, the plan says \d+/],
+        ["coinTwice", forged("coinTwice", (p) => { p.boxes[1]!.seal.coin = { ...p.boxes[0]!.seal.coin }; }), /Box #2 seal: the coin [0-9a-f]+:\d+ is spent by two moves/],
+        ["boxList", forged("boxList", (p) => { p.parameters.boxes = [1, 2]; }), /the plan's Box list \[1, 2\] does not match its Box records \[1, 2, 3\]/],
+      ];
+      for (const [name, file, sentence] of cases) {
+        const run = await runCli(["verify", "--plan", file]);
+        expect(run.exit, `${name}: ${run.text}`).toBe(1);
+        expect(run.text, name).toMatch(sentence);
+      }
+      // the untouched plan, re-hashed the same way, still passes: the refusals above come from the checks, not the re-hash
+      const same = await runCli(["verify", "--plan", forged("same", () => {})]);
+      expect(same.exit, same.text).toBe(0);
+      // a signing key that is not the owner of the spent output: the plan's key list and the output's owner both changed to agree
+      const wrongSigner = forged("wrongSigner", (p) => {
+        p.boxes[0]!.seal.signingKeyId = "33".repeat(32);
+      });
+      const signer = await runCli(["verify", "--plan", wrongSigner]);
+      expect(signer.exit).toBe(1);
+      expect(signer.text).toMatch(/Box #1 seal: the signing key 33333333…3333 is not the owner of the spent output \([0-9a-f]{8}…[0-9a-f]{4}\)/);
+    } finally {
+      cleanup();
+    }
+  }, 300_000);
+
+  test("with --descriptor and --content, verify compares the files' SHA-256 and every manifest", async () => {
+    const { dir, cleanup } = await workdir();
+    const relabelled = scratch("descriptor-relabelled.json", JSON.stringify({ ...JSON.parse(readFileSync(G3_DESCRIPTOR, "utf8")), label: "g3-testnet-relabelled" }, null, 1));
+    const doc = JSON.parse(readFileSync(CONTENT, "utf8")) as { boxes: { files: { sha256: string }[] }[] };
+    const changedFile = scratch("content-changed.json", JSON.stringify({ ...doc, boxes: doc.boxes.map((box, i) => (i === 0 ? { ...box, files: box.files.map((file, j) => (j === 0 ? { ...file, sha256: "44".repeat(32) } : file)) } : box)) }, null, 1));
+    try {
+      const built = await runCli(buildArgs(dir, [], "1-3"));
+      expect(built.exit, built.text).toBe(0);
+      const planFile = join(dir, "build.json");
+      // the files the plan was built from: accepted, and it says what it compared
+      const okDescriptor = await runCli(["verify", "--plan", planFile, "--descriptor", G3_DESCRIPTOR]);
+      expect(okDescriptor.exit, okDescriptor.text).toBe(0);
+      expect(okDescriptor.text).toContain("(SHA-256 compared)");
+      const okContent = await runCli(["verify", "--plan", planFile, "--content", CONTENT]);
+      expect(okContent.exit, okContent.text).toBe(0);
+      expect(okContent.text).toContain("SHA-256 and every manifest compared");
+      // another descriptor for the same collection (only the label differs): its SHA-256 is not the plan's
+      const otherDescriptor = await runCli(["verify", "--plan", planFile, "--descriptor", relabelled.path]);
+      expect(otherDescriptor.exit).toBe(1);
+      expect(otherDescriptor.text).toMatch(/the descriptor file's SHA-256 is [0-9a-f]+, the plan was built from a descriptor whose SHA-256 is [0-9a-f]+/);
+      // another content file: its SHA-256 is not the plan's
+      const otherContent = await runCli(["verify", "--plan", planFile, "--content", changedFile.path]);
+      expect(otherContent.exit).toBe(1);
+      expect(otherContent.text).toMatch(/the content file's SHA-256 is [0-9a-f]+, the plan was built from a content file whose SHA-256 is [0-9a-f]+/);
+      // a forger who writes the changed file's hash into the plan and re-hashes: the manifest of Box 1 no longer matches
+      const plan = readPlan(planFile);
+      plan.content.sha256 = toHex(sha256(utf8(readFileSync(changedFile.path, "utf8"))));
+      const { planHash: _p, intentHash: _i, ...rest } = plan;
+      const withIntent = { ...rest, intentHash: intentHashOf(rest) };
+      const forgedFile = join(dir, "forged-content.json");
+      writeFileSync(forgedFile, `${JSON.stringify({ ...withIntent, planHash: planHashOf(withIntent) }, null, 2)}\n`);
+      const forged = await runCli(["verify", "--plan", forgedFile, "--content", changedFile.path]);
+      expect(forged.exit).toBe(1);
+      expect(forged.text).toMatch(/Box #1: the content file's manifest hashes to [0-9a-f]+, the plan's Box carries [0-9a-f]+: the plan was not built from this content file/);
+    } finally {
+      cleanup();
+      relabelled.cleanup();
+      changedFile.cleanup();
+    }
+  }, 300_000);
 });

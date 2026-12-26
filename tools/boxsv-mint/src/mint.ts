@@ -251,6 +251,7 @@ export async function runMint(collection: LoadedCollection, content: LoadedConte
       planDigest: plan.digest,
       coin: coin ? coinRecord(coin) : { txid: "00".repeat(32), vout: 0, satoshis: coinValue.toString() },
       bytes: receipt ? receipt.bytes : quoted.budgetBytes,
+      quotedBytes: quoted.budgetBytes,
       feeSats: (receipt ? receipt.feeSats : quoted.feeSats).toString(),
       changeSats: MIN_CHANGE_SATS.toString(),
       txid: receipt?.txid ?? null, txHex: receipt?.txHex ?? null, vm,

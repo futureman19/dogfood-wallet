@@ -22,7 +22,7 @@ import { sha256, isHex20, isHex32, toHex, utf8 } from "../../../src/boxsv/core/b
 import { loadTemplate, parseBoxScript, recogniseBox, type BoxState, type BoxTemplate } from "../../../src/boxsv/core/state";
 import { verifyInVm } from "../../../src/boxsv/core/vm";
 import { syntheticRoot } from "./coins";
-import { manifestJson } from "./content";
+import { contentRefOf, manifestJson, type LoadedContent } from "./content";
 import { ARTIFACT_FILE, artifactText, boxIdOf, type LoadedCollection } from "./descriptor";
 import { SEARCH_WINDOW } from "./mint";
 import { PLAN_FORMAT, PLAN_VERSION, intentHashOf, planHashOf, short, totalsOf, type MintPlan, type PlanBox, type PlanCoin, type PlanMove } from "./planfile";
@@ -94,8 +94,16 @@ function satsOf(output: { satoshis?: number } | undefined): bigint {
   return BigInt(output.satoshis);
 }
 
+/** What `verify` may compare the plan against: the inputs the plan says it was built from. */
+export interface VerifyInputs {
+  /** SHA-256 of the descriptor file as read (`--descriptor`): must be the file the plan was built from. */
+  descriptorSha256?: string;
+  /** The content file (`--content`): its hash and every entry's manifest must match the plan. */
+  content?: LoadedContent;
+}
+
 /** Verifies a built plan. `descriptor`, when given, must be the collection the plan was built for. */
-export function verifyPlan(planText: string, descriptor: LoadedCollection | null): VerifyResult {
+export function verifyPlan(planText: string, descriptor: LoadedCollection | null, inputs: VerifyInputs = {}): VerifyResult {
   let value: unknown;
   try { value = JSON.parse(planText); } catch { refuse("the plan file is not JSON"); }
   const plan = value as MintPlan;
@@ -111,13 +119,27 @@ export function verifyPlan(planText: string, descriptor: LoadedCollection | null
   const intent = intentHashOf(plan);
   if (plan.intentHash !== intent) refuse(`the plan's intent hash is ${plan.intentHash}, but its collection, content, parameters and Boxes hash to ${intent}: the plan was assembled, not built`);
   const template = templateOf(plan, descriptor);
+  if (inputs.descriptorSha256 !== undefined && inputs.descriptorSha256 !== plan.collection.descriptorSha256) {
+    refuse(`the descriptor file's SHA-256 is ${inputs.descriptorSha256}, the plan was built from a descriptor whose SHA-256 is ${plan.collection.descriptorSha256}: it is not the file this plan was built from`);
+  }
   const lines: string[] = [];
   const payHash160 = plan.issuerWallet?.payHash160;
   if (!isHex20(payHash160)) refuse("the plan's issuer wallet has no pay key hash160");
   if (!isHex32(plan.content?.sha256)) refuse("the plan names no content file hash");
   if (!plan.parameters || !Array.isArray(plan.boxes) || !Array.isArray(plan.splits) || !plan.root) refuse("the plan lacks its parameters, Boxes, splits or root");
-  if (!Array.isArray(plan.parameters.boxes) || plan.parameters.boxes.length !== plan.boxes.length) refuse("the plan's Box list and its Box records disagree");
+  if (!Array.isArray(plan.parameters.boxes)) refuse("the plan's parameters carry no Box list");
+  if (plan.parameters.boxes.join(",") !== plan.boxes.map((box) => box.n).join(",")) {
+    refuse(`the plan's Box list [${plan.parameters.boxes.join(", ")}] does not match its Box records [${plan.boxes.map((box) => box.n).join(", ")}]`);
+  }
+  if (inputs.content) {
+    if (inputs.content.fileSha256 !== plan.content.sha256) refuse(`the content file's SHA-256 is ${inputs.content.fileSha256}, the plan was built from a content file whose SHA-256 is ${plan.content.sha256}: it is not the file this plan was built from`);
+    if (inputs.content.entries.size !== plan.boxes.length) refuse(`the content file lists ${inputs.content.entries.size} Boxes, the plan has ${plan.boxes.length}`);
+  }
   const boxValue = BigInt(plan.parameters.boxValue);
+  // the fee of `bytes` bytes at the plan's stated rate, rounded up, as the wallet core computes it (plan.ts quotedFee)
+  const rate = { sats: BigInt(plan.parameters.feeRate.sats), bytes: BigInt(plan.parameters.feeRate.bytes) };
+  if (rate.bytes < 1n) refuse("the plan's fee rate names no byte count");
+  const ceilFee = (bytes: number): bigint => (BigInt(bytes) * rate.sats + rate.bytes - 1n) / rate.bytes;
 
   // the never-funded root, rebuilt from the file's public facts
   const root = syntheticRoot(payHash160, BigInt(plan.root.satoshis), plan.root.label);
@@ -144,6 +166,8 @@ export function verifyPlan(planText: string, descriptor: LoadedCollection | null
     const { id, tx } = run(what, split.txHex!, [parents.get(split.input.txid)!]);
     if (id !== split.txid) refuse(`${what}: its bytes hash to ${id}, the plan names ${split.txid}`);
     if (split.txHex!.length / 2 !== split.bytes) refuse(`${what}: the plan says ${split.bytes} bytes, the transaction is ${split.txHex!.length / 2}`);
+    // the split's fee is its size at the stated rate (its quote is the transaction at its widest: up to 10 bytes over)
+    if (BigInt(split.feeSats) < ceilFee(split.bytes) || BigInt(split.feeSats) > ceilFee(split.bytes + 10)) refuse(`${what}: the fee ${split.feeSats} sats is not ${split.bytes} bytes at ${rate.sats} sat per ${rate.bytes} bytes`);
     const incoming = index === 0 ? root.satoshis : BigInt(plan.splits[index - 1]!.changeSats);
     const outgoing = tx.outputs.reduce((sum, output) => sum + satsOf(output), 0n);
     if (incoming - outgoing !== BigInt(split.feeSats)) refuse(`${what}: the transaction pays ${incoming - outgoing} sats of fee, the plan says ${split.feeSats}`);
@@ -168,7 +192,16 @@ export function verifyPlan(planText: string, descriptor: LoadedCollection | null
     if (!Array.isArray(box.files) || box.files.length === 0) refuse(`Box #${box.n}: the plan lists no files`);
     const contentRef = toHex(sha256(utf8(manifestJson(plan.collection.collectionId, { n: box.n, label: box.label, files: box.files }))));
     if (contentRef !== box.contentRef) refuse(`Box #${box.n}: the files listed do not hash to the contentRef the seal carries`);
+    if (inputs.content) {
+      let entry: ReturnType<LoadedContent["entryOf"]>;
+      try { entry = inputs.content.entryOf(box.n); } catch (error) { return refuse(`Box #${box.n}: the content file has no manifest for it (${(error as Error).message})`); }
+      const fromFile = contentRefOf(plan.collection.collectionId, entry);
+      if (fromFile !== box.contentRef) refuse(`Box #${box.n}: the content file's manifest hashes to ${fromFile}, the plan's Box carries ${box.contentRef}: the plan was not built from this content file`);
+      const filesOf = (files: { path: string; sha256: string; bytes: number }[]): string => JSON.stringify([...files].sort((a, b) => (a.path < b.path ? -1 : 1)));
+      if (filesOf(entry.files) !== filesOf(box.files)) refuse(`Box #${box.n}: the plan's files are not the content file's entry`);
+    }
     let spent: PlanMove | null = null;
+    let spentOwner: string | null = null;
     for (const move of [box.deposit, box.seal, box.list]) {
       if (!move) continue;
       moves++;
@@ -176,6 +209,11 @@ export function verifyPlan(planText: string, descriptor: LoadedCollection | null
       const coin = coins.get(`${move.coin.txid}:${move.coin.vout}`);
       if (!coin) refuse(`${what}: the fee coin ${move.coin.txid}:${move.coin.vout} is not an output of the plan's splits`);
       if (coin.satoshis !== move.coin.satoshis) refuse(`${what}: the coin holds ${coin.satoshis} sats, the plan says ${move.coin.satoshis}`);
+      if (listedCoins.includes(`${move.coin.txid}:${move.coin.vout}`)) refuse(`${what}: the coin ${move.coin.txid}:${move.coin.vout} is spent by two moves`);
+      listedCoins.push(`${move.coin.txid}:${move.coin.vout}`);
+      // the fee is the quote's budget at the stated rate, exactly; the budget stands over the signed size by 0 to 10 bytes
+      if (BigInt(move.feeSats) !== ceilFee(move.quotedBytes)) refuse(`${what}: the fee ${move.feeSats} sats is not the quoted budget of ${String(move.quotedBytes)} bytes at ${rate.sats} sat per ${rate.bytes} bytes (${ceilFee(Number(move.quotedBytes))} sats)`);
+      if (move.quotedBytes < move.bytes || move.quotedBytes - move.bytes > 10) refuse(`${what}: the quoted budget of ${move.quotedBytes} bytes does not stand over the transaction's ${move.bytes} bytes by 0 to 10`);
       const { id, tx } = run(what, move.txHex!, [parents.get(move.coin.txid)!, ...(spent ? [parents.get(spent.txid!)!] : [])]);
       if (id !== move.txid) refuse(`${what}: its bytes hash to ${id}, the plan names ${move.txid}`);
       if (move.txHex!.length / 2 !== move.bytes) refuse(`${what}: the plan says ${move.bytes} bytes, the transaction is ${move.txHex!.length / 2}`);
@@ -197,10 +235,11 @@ export function verifyPlan(planText: string, descriptor: LoadedCollection | null
       if (parsed.identity.collectionId !== plan.collection.collectionId) refuse(`${what}: the output's collectionId is not the plan's`);
       checkState(box, move, parsed.state);
       if (move.action === "deposit" ? move.signingKeyId !== null : move.signingKeyId === null) refuse(`${what}: the signing key is recorded wrongly`);
-      if (listedCoins.includes(`${move.coin.txid}:${move.coin.vout}`)) refuse(`${what}: the coin ${move.coin.txid}:${move.coin.vout} is spent by two moves`);
-      listedCoins.push(`${move.coin.txid}:${move.coin.vout}`);
+      // an owner move is signed by the key that owns the SPENT output, compared with the output itself, not with the plan's key list
+      if (spent && move.signingKeyId !== spentOwner) refuse(`${what}: the signing key ${short(String(move.signingKeyId))} is not the owner of the spent output (${spentOwner === null ? "none" : short(spentOwner)})`);
       lines.push(`${what} ${id}: ${move.bytes} bytes, fee ${move.feeSats} sats, owner ${short(move.targetKeyId)} - ACCEPTED`);
       spent = move;
+      spentOwner = parsed.state.owner;
       parents.set(id, move.txHex!);
     }
     if (spent === null) refuse(`Box #${box.n}: the plan has no deposit`);

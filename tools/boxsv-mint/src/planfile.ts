@@ -42,6 +42,8 @@ export interface PlanMove {
   coin: PlanCoin;
   /** plan: the quoted upper bound. build: the signed size. */
   bytes: number;
+  /** The quote's budget: the transaction at its widest. The fee is exactly this at the stated rate. */
+  quotedBytes: number;
   feeSats: string;
   changeSats: string;
   /** null in a plan: `plan` quotes an owner move, it never signs one. */

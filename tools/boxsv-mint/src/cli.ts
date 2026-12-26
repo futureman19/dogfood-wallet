@@ -211,13 +211,19 @@ async function run(args: Args, log: (line: string) => void): Promise<{ exit: num
   }
   if (command === "verify") {
     const planFile = resolve(need(args, "--plan"));
-    const known = new Set(["--plan", "--descriptor"]);
+    const known = new Set(["--plan", "--descriptor", "--content"]);
     for (const flag of args.flags.keys()) if (!known.has(flag)) throw new Usage(`unknown flag ${flag}`);
     if (!existsSync(planFile)) throw new Usage(`there is no plan file at ${planFile}`);
     const descriptorPath = args.flags.get("--descriptor");
     const descriptor = descriptorPath === undefined ? null : loadDescriptorFile(descriptorPath);
-    const result = verifyPlan(readFileSync(planFile, "utf8"), descriptor);
+    const contentPath = args.flags.get("--content");
+    const content = contentPath === undefined ? undefined : loadContentFile(contentPath);
+    const result = verifyPlan(readFileSync(planFile, "utf8"), descriptor, {
+      ...(descriptorPath === undefined ? {} : { descriptorSha256: toHex(sha256(utf8(readFileSync(descriptorPath, "utf8")))) }),
+      ...(content === undefined ? {} : { content }),
+    });
     for (const line of result.lines) log(line);
+    log(`checked against:${descriptorPath === undefined ? " no descriptor (the plan's own ids and the pinned contract)" : ` descriptor ${descriptorPath} (SHA-256 compared)`}${content === undefined ? "" : ` and content file ${contentPath} (SHA-256 and every manifest compared)`}`);
     log(`VERIFIED: ${result.boxes} Boxes, ${result.moves} moves and ${result.splits} split transactions; plan hash ${result.planHash}; intent hash ${result.intentHash}`);
     log("Nothing is sent.");
     return { exit: 0 };
